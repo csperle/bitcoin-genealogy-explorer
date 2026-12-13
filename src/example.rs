@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use bitcoin::{Address, Network};
 use bitcoin_genealogy_explorer::{
     AddressHistory, AddressHistorySource, ChainCutoff, HistoricalTransaction, HistoryIssue,
@@ -40,15 +42,15 @@ pub(crate) fn graph() -> bitcoin_genealogy_explorer::Ancestry {
     bitcoin_genealogy_explorer::Ancestry::new(OUTPUTS[..2].iter().copied())
 }
 
-pub(crate) fn label(output: &Output) -> &'static str {
-    match (output.txid[0], output.id.index) {
-        (0xa1, 0) => "Ausgang A",
-        (0xa1, 1) => "Ausgang B",
-        (0xc3, 0) => "Gemeinsamer Vorfahr",
-        (0xc3, 2) => "Weiterer Vorfahr",
-        (0xe5, 0) => "Coinbase",
-        _ => "Output",
-    }
+pub(crate) fn output_labels() -> HashMap<OutputId, &'static str> {
+    [
+        (OUTPUTS[0].id, "Ausgang A"),
+        (OUTPUTS[1].id, "Ausgang B"),
+        (OUTPUTS[2].id, "Gemeinsamer Vorfahr"),
+        (OUTPUTS[3].id, "Weiterer Vorfahr"),
+        (OUTPUTS[4].id, "Coinbase"),
+    ]
+    .into()
 }
 
 impl Source for ExampleSource {

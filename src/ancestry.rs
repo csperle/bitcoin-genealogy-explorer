@@ -147,7 +147,7 @@ impl Ancestry {
         self.nodes.iter().all(|node| node.inspection.is_complete())
     }
 
-    pub fn trace_layer(&mut self, layer: usize, source: &mut impl Source) {
+    pub fn trace_layer(&mut self, layer: usize, source: &mut (impl Source + ?Sized)) {
         let work: Vec<_> = self
             .nodes
             .iter()
@@ -165,7 +165,7 @@ impl Ancestry {
         self.update_layers();
     }
 
-    fn trace_node(&mut self, index: usize, source: &mut impl Source) {
+    fn trace_node(&mut self, index: usize, source: &mut (impl Source + ?Sized)) {
         let output = self.nodes[index].output;
         let spending = output.id.transaction;
         let mut inputs =

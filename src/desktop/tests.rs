@@ -1,0 +1,312 @@
+use std::{cell::Cell, rc::Rc};
+
+use bitcoin_genealogy_explorer::{
+    AddressHistory, HistoricalTransaction, HistoryIssue, HistoryStatus, OpenReason, OutPoint,
+    Output,
+};
+use egui::{Role, vec2};
+
+use crate::example::{self, ExampleSource};
+use egui_kittest::{Harness, kittest::Queryable};
+
+use super::{analysis_view::NEXT_LAYER, *};
+
+fn build_app(
+    history: impl AddressHistorySource + 'static,
+    ancestry: impl Source + 'static,
+) -> Harness<'static, ExplorerApp> {
+    Harness::builder()
+        .with_size(vec2(850.0, 620.0))
+        .build_eframe(|_| {
+            ExplorerApp::new(
+                DesktopConfig {
+                    initial_address: example::ADDRESS,
+                    cutoff: example::CUTOFF,
+                    source_label: "Offline-Beispiel",
+                    output_labels: example::output_labels(),
+                },
+                Box::new(history),
+                Box::new(ancestry),
+            )
+        })
+}
+
+struct HistoryFixture {
+    calls: Rc<Cell<usize>>,
+    status: Rc<Cell<HistoryStatus>>,
+    with_outputs: bool,
+}
+
+impl AddressHistorySource for HistoryFixture {
+    fn history(&mut self, script_pubkey: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+        self.calls.set(self.calls.get() + 1);
+        assert_eq!(cutoff, example::CUTOFF);
+        assert_eq!(
+            script_pubkey,
+            hex::decode(format!("5220{}", "11".repeat(32))).unwrap()
+        );
+        let outputs = if self.with_outputs {
+            example::graph()
+                .nodes()
+                .iter()
+                .map(|node| node.output)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        AddressHistory {
+            cutoff,
+            outputs,
+            status: self.status.get(),
+        }
+    }
+}
+
+fn harness(source: HistoryFixture) -> Harness<'static, ExplorerApp> {
+    build_app(source, ExampleSource)
+}
+
+#[test]
+fn validates_address_input_before_calling_the_source() {
+    let calls = Rc::new(Cell::new(0));
+    let mut app = harness(HistoryFixture {
+        calls: Rc::clone(&calls),
+        status: Rc::new(Cell::new(HistoryStatus::CompleteAccordingToSource)),
+        with_outputs: true,
+    });
+    for (address, message) in [
+        ("invalid", "Ungültige Bitcoin-Adresse."),
+        (
+            "mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn",
+            "Die Adresse gehört nicht zum Bitcoin Mainnet.",
+        ),
+    ] {
+        app.get_by_role_and_label(egui::accesskit::Role::TextInput, "Mainnet-Adresse")
+            .click();
+        app.run();
+        app.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        app.event(egui::Event::Text(address.to_owned()));
+        app.run();
+        app.key_press(egui::Key::Enter);
+        app.run();
+        app.get_by_label(message);
+        assert_eq!(calls.get(), 0);
+    }
+}
+
+#[test]
+fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() {
+    let status = Rc::new(Cell::new(HistoryStatus::Interrupted(
+        HistoryIssue::Unavailable,
+    )));
+    let mut app = harness(HistoryFixture {
+        calls: Rc::new(Cell::new(0)),
+        status: Rc::clone(&status),
+        with_outputs: true,
+    });
+    for (coverage, message) in [
+        (
+            status.get(),
+            "Abruf der Historie unterbrochen. Keine Daten aus der Quelle verfügbar.",
+        ),
+        (
+            HistoryStatus::Unverifiable(HistoryIssue::CoverageMismatch),
+            "Vollständigkeit der Historie nicht überprüfbar. Die Treffer stimmen nicht mit den Quellenstatistiken überein.",
+        ),
+    ] {
+        status.set(coverage);
+        app.get_by_label(LOAD_HISTORY).click();
+        app.run();
+        app.get_by_label(message);
+        app.get_by_label("Vorläufiger Layer 0 · Rückverfolgung gesperrt.");
+        app.get_by_label("Ausgang A").click();
+        app.run();
+        app.get_by_label("Ausgang A · Output-Index 0 · Layer 0");
+        app.get_by_label("Ausgang B");
+        assert!(app.query_by_label("Nächsten Layer untersuchen").is_none());
+        assert!(app.query_by_label("Offene Layer").is_none());
+    }
+
+    status.set(HistoryStatus::CompleteAccordingToSource);
+    app.get_by_label(LOAD_HISTORY).click();
+    app.run();
+    app.get_by_label("Historie vollständig gemäss Datenquelle.");
+    app.get_by_label("Ausgang A");
+    app.get_by_label("Ausgang B");
+    app.get_by_label("Nächsten Layer untersuchen").click();
+    app.run();
+    app.get_by_label("Gemeinsamer Vorfahr");
+    assert!(app.query_by_label("Coinbase").is_none());
+}
+
+#[test]
+fn reports_no_historical_hits_only_for_confirmed_coverage() {
+    let status = Rc::new(Cell::new(HistoryStatus::Unverifiable(
+        HistoryIssue::Unavailable,
+    )));
+    let mut app = harness(HistoryFixture {
+        calls: Rc::new(Cell::new(0)),
+        status: Rc::clone(&status),
+        with_outputs: false,
+    });
+    app.get_by_label(LOAD_HISTORY).click();
+    app.run();
+    app.get_by_label(
+        "Vollständigkeit der Historie nicht überprüfbar. Keine Daten aus der Quelle verfügbar.",
+    );
+    assert!(app.query_by_label("Keine historischen Treffer.").is_none());
+    assert!(app.query_by_label("Nächsten Layer untersuchen").is_none());
+
+    status.set(HistoryStatus::CompleteAccordingToSource);
+    app.get_by_label(LOAD_HISTORY).click();
+    app.run();
+    app.get_by_label("Keine historischen Treffer.");
+    assert!(app.query_by_label("Nächsten Layer untersuchen").is_none());
+}
+
+fn example_harness() -> Harness<'static, ExplorerApp> {
+    let mut app = build_app(ExampleSource, ExampleSource);
+    app.get_by_label(LOAD_HISTORY).click();
+    app.run();
+    app
+}
+
+fn analysis(app: &ExplorerApp) -> &Analysis {
+    app.analysis.as_ref().unwrap().as_ref().unwrap()
+}
+
+#[test]
+fn tracing_layers_preserves_selection_and_visible_layout() {
+    let mut app = example_harness();
+    app.get_by_role_and_label(Role::Label, APP_TITLE);
+    let root = app.get_by_label("Ausgang A").rect();
+    app.get_by_label("Ausgang B");
+    assert!(app.query_by_label("Gemeinsamer Vorfahr").is_none());
+    assert!(app.query_by_label("Coinbase").is_none());
+    assert_eq!(analysis(app.state()).graph().edges().count(), 0);
+
+    app.get_by_label("Ausgang A").click();
+    app.run();
+    app.get_by_label("Ausgang A · Output-Index 0 · Layer 0");
+    app.get_by_label(&hex::encode(
+        analysis(app.state()).graph().nodes()[0].output.txid,
+    ));
+
+    app.get_by_label(NEXT_LAYER).click();
+    app.run();
+    let shared = app.get_by_label("Gemeinsamer Vorfahr").rect();
+    app.get_by_label("Weiterer Vorfahr");
+    assert!(app.query_by_label("Coinbase").is_none());
+    let state = analysis(app.state());
+    assert_eq!(state.graph().next_layer(), Some(1));
+    assert_eq!(
+        state.graph().edges().collect::<Vec<_>>(),
+        [(0, 2), (0, 3), (1, 2), (1, 3)]
+    );
+    assert_eq!(app.get_by_label("Ausgang A").rect(), root);
+
+    app.get_by_label(NEXT_LAYER).click();
+    app.run();
+    app.get_by_label("Coinbase");
+    assert_eq!(app.get_by_label("Gemeinsamer Vorfahr").rect(), shared);
+    assert_eq!(app.get_by_label("Ausgang A").rect(), root);
+    app.get_by_label("Ausgang A · Output-Index 0 · Layer 0");
+    let state = analysis(app.state());
+    assert!(state.graph().paths_complete());
+    assert_eq!(
+        state.graph().edges().collect::<Vec<_>>(),
+        [(0, 2), (0, 3), (1, 2), (1, 3), (2, 4), (3, 4)]
+    );
+}
+
+#[test]
+fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
+    struct AmbiguousSource {
+        ambiguous: Rc<Cell<bool>>,
+    }
+
+    impl Source for AmbiguousSource {
+        fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
+            example::ExampleSource.inputs(transaction)
+        }
+
+        fn resolve(
+            &mut self,
+            spending: HistoricalTransaction,
+            input_index: usize,
+            previous: OutPoint,
+        ) -> Result<Output, OpenReason> {
+            if self.ambiguous.get() && previous.index == 2 {
+                Err(OpenReason::Ambiguous)
+            } else {
+                example::ExampleSource.resolve(spending, input_index, previous)
+            }
+        }
+    }
+
+    let ambiguous = Rc::new(Cell::new(true));
+    let mut app = build_app(
+        ExampleSource,
+        AmbiguousSource {
+            ambiguous: Rc::clone(&ambiguous),
+        },
+    );
+    app.get_by_label(LOAD_HISTORY).click();
+    app.run();
+    app.get_by_label(NEXT_LAYER).click();
+    app.run();
+    app.get_by_label("Ausgang A").click();
+    app.run();
+    app.get_by_label(&format!("Input 1 · mehrdeutig · {}:2", "c3".repeat(32)));
+    assert!(app.query_by_label("Weiterer Vorfahr").is_none());
+
+    app.get_by_label(NEXT_LAYER).click();
+    app.run();
+    app.get_by_label("Coinbase");
+    assert!(!analysis(app.state()).graph().paths_complete());
+
+    ambiguous.set(false);
+    app.get_by_label("Offene Layer").click();
+    app.run();
+    app.get_by_label("Layer 0 untersuchen").click();
+    app.run();
+    app.get_by_label("Weiterer Vorfahr");
+    assert_eq!(analysis(app.state()).graph().next_layer(), Some(1));
+}
+
+#[test]
+fn canvas_preserves_pan_and_cursor_centered_zoom_when_extending() {
+    let mut app = example_harness();
+    let root = app.get_by_label("Ausgang A").rect();
+    let start = root.center() + vec2(0.0, 42.0);
+    let shift = vec2(28.0, 22.0);
+    app.hover_at(start - vec2(85.0, 12.0));
+    app.run();
+    app.hover_at(start);
+    app.drag_at(start);
+    app.run();
+    assert_eq!(app.get_by_label("Ausgang A").rect(), root);
+    app.hover_at(start + shift);
+    app.run();
+    app.drop_at(start + shift);
+    app.run();
+    assert_eq!(app.get_by_label("Ausgang A").rect(), root.translate(shift));
+
+    let center = root.center() + shift;
+    app.hover_at(center);
+    app.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, 1.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    app.run();
+    let zoomed = app.get_by_label("Ausgang A").rect();
+    assert!(zoomed.width() > root.width());
+    assert!(zoomed.center().distance(center) < 0.01);
+
+    app.get_by_label(NEXT_LAYER).click();
+    app.run();
+    assert_eq!(app.get_by_label("Ausgang A").rect(), zoomed);
+}

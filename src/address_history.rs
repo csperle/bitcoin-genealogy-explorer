@@ -29,6 +29,12 @@ pub enum HistoryStatus {
     Superseded,
 }
 
+impl HistoryStatus {
+    pub(crate) fn permits_tracing(self) -> bool {
+        self == Self::CompleteAccordingToSource
+    }
+}
+
 #[derive(Debug)]
 pub struct AddressHistory {
     pub cutoff: ChainCutoff,
@@ -39,7 +45,8 @@ pub struct AddressHistory {
 impl AddressHistory {
     /// Opens the graph for regular tracing once the source's coverage has been established.
     pub fn starting_graph(&self) -> Option<Ancestry> {
-        (self.status == HistoryStatus::CompleteAccordingToSource)
+        self.status
+            .permits_tracing()
             .then(|| Ancestry::new(self.outputs.iter().copied()))
     }
 }
