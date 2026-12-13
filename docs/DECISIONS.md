@@ -14,6 +14,8 @@ Die Engine schlägt den niedrigsten Layer mit noch nicht untersuchten Outputs vo
 
 ## Adresshistorie und Esplora-Transport
 
+Der [Bibliothekseinstieg](../src/address_history.rs) verwendet rust-bitcoin zur Adressvalidierung, Mainnet-Prüfung und Ableitung des exakten Ausgabeskripts. Formal gültige Witness-Programme werden unabhängig vom bekannten Skripttyp abgefragt. Eingabefehler und der Abdeckungsstatus der Quelle haben getrennte Rückgabetypen. [Adress-API von rust-bitcoin](https://docs.rs/bitcoin/0.32.102/bitcoin/struct.Address.html)
+
 Die [Schnittstelle für die Adresshistorie](../src/address_history.rs) erhält ein validiertes Mainnet-Ausgabeskript und den Stichtagsblock. Sie liefert historische Outputs samt Status und gibt den regulären Graphen bei ausreichend belegter Abdeckung frei. Die Schnittstelle für die Input-Auflösung bleibt davon unabhängig.
 
 Der [Esplora-Adapter](../src/esplora.rs) liest bestätigte Transaktionsseiten, Skriptstatistiken und Blockdaten über einen injizierten Transport. JSON-Fixtures und ein späterer REST-Transport verwenden denselben Decoder. Der Adapter bestimmt die historische Transaktionsposition aus der TXID-Liste des jeweiligen Blocks. Er veröffentlicht eine Seite erst nach Prüfung der Blockzugehörigkeit und des Stichtags. Für die Abdeckung gleicht er Transaktionszahl, Anzahl empfangener Outputs und deren Summe mit den bestätigten Skriptstatistiken vor und nach dem Abruf ab und prüft, ob die anfängliche Kettenspitze noch aktiv ist. Geänderte Summen erfordern eine erneute Abfrage am selben Stichtag. [Esplora HTTP API](https://github.com/Blockstream/esplora/blob/master/API.md)

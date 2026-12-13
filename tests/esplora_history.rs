@@ -3,9 +3,11 @@ use std::collections::{HashMap, VecDeque};
 use bitcoin_genealogy_explorer::esplora::{Esplora, Transport, TransportError};
 use bitcoin_genealogy_explorer::{
     AddressHistory, AddressHistorySource, ChainCutoff, HistoryIssue, HistoryStatus, Inspection,
+    MainnetAddressError, load_address_history,
 };
 use serde_json::{Value, json};
 
+const ADDRESS: &str = "bc1zzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygsjg4mh7";
 const SCRIPT_HASH: &str = "d6e232ee36e1356d2b73afe9d4e19fc2bf63e47114e49fead5a0ca5f52675d02";
 const CUTOFF: ChainCutoff = ChainCutoff {
     height: 101,
@@ -83,10 +85,8 @@ impl FixtureTransport {
     }
 
     fn load(self) -> AddressHistory {
-        let script = hex::decode(format!("5220{}", "11".repeat(32))).unwrap();
         let mut source = Esplora::new(self);
-        let source: &mut dyn AddressHistorySource = &mut source;
-        source.history(&script, CUTOFF)
+        load_address_history(ADDRESS, CUTOFF, &mut source).unwrap()
     }
 }
 
@@ -120,6 +120,104 @@ fn full_page() -> Vec<Value> {
         input_only
     }));
     page
+}
+
+#[test]
+fn rejects_invalid_and_non_mainnet_addresses_before_contacting_the_source() {
+    let mut source = Esplora::new(FixtureTransport::default());
+    let cases = [
+        ("", MainnetAddressError::InvalidAddress),
+        (
+            "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb",
+            MainnetAddressError::InvalidAddress,
+        ),
+        (
+            "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd",
+            MainnetAddressError::InvalidAddress,
+        ),
+        (
+            "mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn",
+            MainnetAddressError::WrongNetwork,
+        ),
+        (
+            "tb1zzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygs9qr5d3",
+            MainnetAddressError::WrongNetwork,
+        ),
+        (
+            "bcrt1zzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygsgefjct",
+            MainnetAddressError::WrongNetwork,
+        ),
+    ];
+    for (address, expected) in cases {
+        assert_eq!(
+            load_address_history(address, CUTOFF, &mut source).unwrap_err(),
+            expected,
+            "{address}"
+        );
+    }
+}
+
+#[test]
+fn passes_exact_scripts_for_legacy_and_witness_addresses() {
+    #[derive(Default)]
+    struct RecordingSource(Vec<Vec<u8>>);
+
+    impl AddressHistorySource for RecordingSource {
+        fn history(&mut self, script_pubkey: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+            self.0.push(script_pubkey.to_vec());
+            AddressHistory {
+                cutoff,
+                outputs: Vec::new(),
+                status: HistoryStatus::CompleteAccordingToSource,
+            }
+        }
+    }
+
+    // Witness vectors from BIP 350, including a two-byte program at version 16.
+    let cases = [
+        (
+            " 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa\n",
+            "76a91462e907b15cbf27d5425399ebf6f0fb50ebb88f1888ac",
+        ),
+        (
+            "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
+            "a914b472a266d0bd89c13706a4132ccfb16f7c3b9fcb87",
+        ),
+        (
+            "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "0014751e76e8199196d454941c45d1b3a323f1433bd6",
+        ),
+        (
+            "bc1qzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygsszvapf",
+            "00201111111111111111111111111111111111111111111111111111111111111111",
+        ),
+        (
+            "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+            "512079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        ),
+        ("BC1SW50QGDZ25J", "6002751e"),
+    ];
+    for (address, expected) in cases {
+        let mut source = RecordingSource::default();
+        let report = load_address_history(address, CUTOFF, &mut source).unwrap();
+        assert_eq!(report.cutoff, CUTOFF);
+        assert_eq!(source.0, [hex::decode(expected).unwrap()], "{address}");
+    }
+}
+
+#[test]
+fn reports_an_unsupported_script_lookup_as_a_source_outcome() {
+    let mut fixture = FixtureTransport::new(0, 0, 0);
+    let path = format!("/scripthash/{SCRIPT_HASH}");
+    fixture.responses.remove(&path);
+    fixture.reply(&path, Err(TransportError::HttpStatus(404)));
+
+    let report = fixture.load();
+    assert_eq!(
+        report.status,
+        HistoryStatus::Unverifiable(HistoryIssue::HttpStatus(404))
+    );
+    assert!(report.starting_graph().is_none());
 }
 
 #[test]
