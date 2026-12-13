@@ -1,6 +1,6 @@
 use std::fmt;
 
-use bitcoin::{Address, Network};
+use bitcoin::{Address, Network, ScriptBuf};
 
 use crate::{Ancestry, Output};
 
@@ -82,11 +82,16 @@ pub fn load_address_history(
     cutoff: ChainCutoff,
     source: &mut dyn AddressHistorySource,
 ) -> Result<AddressHistory, MainnetAddressError> {
+    let script = mainnet_output_script(address)?;
+    Ok(source.history(script.as_bytes(), cutoff))
+}
+
+pub(crate) fn mainnet_output_script(address: &str) -> Result<ScriptBuf, MainnetAddressError> {
     let address = address
         .trim()
         .parse::<Address<_>>()
         .map_err(|_| MainnetAddressError::InvalidAddress)?
         .require_network(Network::Bitcoin)
         .map_err(|_| MainnetAddressError::WrongNetwork)?;
-    Ok(source.history(address.script_pubkey().as_bytes(), cutoff))
+    Ok(address.script_pubkey())
 }

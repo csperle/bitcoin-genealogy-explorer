@@ -1,11 +1,14 @@
+use std::sync::mpsc::TryRecvError;
+
 use bitcoin_genealogy_explorer::{
-    AddressHistorySource, Analysis, ChainCutoff, MainnetAddressError, Source,
+    AddressHistorySource, Analysis, ChainCutoff, HistoryRequest, MainnetAddressError, Source,
 };
 use eframe::egui;
 
 mod analysis_view;
 mod graph_layout;
 mod graph_view;
+mod history_loader;
 mod output_details;
 mod output_format;
 mod theme;
@@ -14,10 +17,13 @@ mod theme;
 mod tests;
 
 use graph_view::GraphView;
+use history_loader::HistoryLoader;
 
 pub(crate) const APP_TITLE: &str = "Bitcoin Genealogy Explorer";
 pub(crate) const DEFAULT_WINDOW_SIZE: [f32; 2] = [1242.0, 720.0];
 const LOAD_HISTORY: &str = "Historie laden";
+const HISTORY_LOADING: &str = "Historie wird geladen …";
+const CANCEL_HISTORY: &str = "Abbrechen";
 const WELCOME_TITLE: &str = "Entdecke die Herkunft von Bitcoin";
 const WELCOME_SUMMARY: &str = "Verfolge die Zahlungseingänge einer Bitcoin-Adresse im interaktiven Graphen bis zu den Coinbase-Transaktionen zurück.";
 
@@ -47,6 +53,14 @@ pub(crate) struct DesktopConfig {
     pub(crate) source_label: &'static str,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HistoryLoad {
+    Idle,
+    Loading,
+    Cancelling,
+    Unavailable,
+}
+
 pub(crate) struct ExplorerApp {
     config: DesktopConfig,
     title_icon: egui::TextureHandle,
@@ -55,7 +69,8 @@ pub(crate) struct ExplorerApp {
     analysis: Option<Analysis>,
     address_error: Option<MainnetAddressError>,
     graph_view: GraphView,
-    history_source: Box<dyn AddressHistorySource>,
+    history_loader: Option<HistoryLoader>,
+    history_load: HistoryLoad,
     ancestry_source: Box<dyn Source>,
 }
 
@@ -63,11 +78,17 @@ impl ExplorerApp {
     pub(crate) fn new(
         context: &egui::Context,
         config: DesktopConfig,
-        history_source: Box<dyn AddressHistorySource>,
+        history_source: Box<dyn AddressHistorySource + Send>,
         ancestry_source: Box<dyn Source>,
     ) -> Self {
         let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/title-icon.png"))
             .expect("embedded title icon must be a valid PNG");
+        let history_loader = HistoryLoader::new(history_source, context.clone()).ok();
+        let history_load = if history_loader.is_some() {
+            HistoryLoad::Idle
+        } else {
+            HistoryLoad::Unavailable
+        };
         Self {
             address: config.initial_address.to_owned(),
             config,
@@ -76,24 +97,52 @@ impl ExplorerApp {
             analysis: None,
             address_error: None,
             graph_view: GraphView::default(),
-            history_source,
+            history_loader,
+            history_load,
             ancestry_source,
         }
     }
 
     fn load_history(&mut self) {
-        let result = Analysis::load(
-            &self.address,
-            self.config.cutoff,
-            self.history_source.as_mut(),
-        );
-        match result {
-            Ok(analysis) => {
+        if self.history_load != HistoryLoad::Idle {
+            return;
+        }
+        match HistoryRequest::new(&self.address, self.config.cutoff) {
+            Ok(request) => {
                 self.address_error = None;
-                self.graph_view.reset_analysis(analysis.graph());
-                self.analysis = Some(analysis);
+                let loader = self.history_loader.as_ref().expect("idle history worker");
+                self.history_load = if loader.requests.send(request).is_ok() {
+                    HistoryLoad::Loading
+                } else {
+                    HistoryLoad::Unavailable
+                };
             }
             Err(error) => self.address_error = Some(error),
+        }
+    }
+
+    fn poll_history(&mut self, context: &egui::Context) {
+        if !matches!(
+            self.history_load,
+            HistoryLoad::Loading | HistoryLoad::Cancelling
+        ) {
+            return;
+        }
+        let loader = self.history_loader.as_ref().expect("active history worker");
+        match loader.results.try_recv() {
+            Ok(analysis) => {
+                if self.history_load == HistoryLoad::Loading {
+                    self.graph_view.reset_analysis(analysis.graph());
+                    self.analysis = Some(analysis);
+                }
+                self.history_load = HistoryLoad::Idle;
+                context.request_repaint();
+            }
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => {
+                self.history_load = HistoryLoad::Unavailable;
+                context.request_repaint();
+            }
         }
     }
 
@@ -130,10 +179,13 @@ impl ExplorerApp {
                         if field.changed() {
                             self.address_error = None;
                         }
-                        ui.add_sized(
-                            [button_width, ui.spacing().interact_size.y],
-                            theme::primary(LOAD_HISTORY),
-                        )
+                        ui.add_enabled_ui(self.history_load == HistoryLoad::Idle, |ui| {
+                            ui.add_sized(
+                                [button_width, ui.spacing().interact_size.y],
+                                theme::primary(LOAD_HISTORY),
+                            )
+                        })
+                        .inner
                         .clicked()
                             || (field.lost_focus()
                                 && ui.input(|input| input.key_pressed(egui::Key::Enter)))
@@ -141,6 +193,23 @@ impl ExplorerApp {
                     .inner;
                 if submitted {
                     self.load_history();
+                }
+                match self.history_load {
+                    HistoryLoad::Idle => {}
+                    HistoryLoad::Loading => {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(HISTORY_LOADING);
+                            if ui.button(CANCEL_HISTORY).clicked() {
+                                self.history_load = HistoryLoad::Cancelling;
+                            }
+                        });
+                    }
+                    HistoryLoad::Cancelling => {
+                        ui.weak("Abgebrochen. Warte auf das Ende der laufenden Abfrage.");
+                    }
+                    HistoryLoad::Unavailable => {
+                        ui.colored_label(theme::ERROR, "Die Historienabfrage ist nicht verfügbar.");
+                    }
                 }
                 if let Some(error) = &self.address_error {
                     let message = match error {
@@ -212,6 +281,7 @@ impl eframe::App for ExplorerApp {
                 }
                 ui.add_space(4.0);
                 self.address_form(ui);
+                self.poll_history(ui.ctx());
                 ui.add_space(4.0);
 
                 if let Some(analysis) = &mut self.analysis {

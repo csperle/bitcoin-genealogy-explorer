@@ -1,9 +1,43 @@
 use std::time::SystemTime;
 
+use bitcoin::ScriptBuf;
+
 use crate::{
     AddressHistorySource, Ancestry, ChainCutoff, HistoryStatus, MainnetAddressError, Source,
-    load_address_history,
+    address_history::mainnet_output_script,
 };
+
+/// A validated history request that retains its cutoff and age reference while queued.
+pub struct HistoryRequest {
+    address: String,
+    script: ScriptBuf,
+    cutoff: ChainCutoff,
+    started_at: SystemTime,
+}
+
+impl HistoryRequest {
+    pub fn new(address: &str, cutoff: ChainCutoff) -> Result<Self, MainnetAddressError> {
+        let started_at = SystemTime::now();
+        let address = address.trim();
+        Ok(Self {
+            address: address.to_owned(),
+            script: mainnet_output_script(address)?,
+            cutoff,
+            started_at,
+        })
+    }
+
+    pub fn load(self, source: &mut dyn AddressHistorySource) -> Analysis {
+        let history = source.history(self.script.as_bytes(), self.cutoff);
+        Analysis {
+            address: self.address,
+            cutoff: history.cutoff,
+            history_status: history.status,
+            started_at: self.started_at,
+            graph: Ancestry::new(history.outputs),
+        }
+    }
+}
 
 /// The state and commands for one analysis at a fixed chain cutoff.
 pub struct Analysis {
@@ -20,16 +54,7 @@ impl Analysis {
         cutoff: ChainCutoff,
         source: &mut dyn AddressHistorySource,
     ) -> Result<Self, MainnetAddressError> {
-        let started_at = SystemTime::now();
-        let address = address.trim();
-        let history = load_address_history(address, cutoff, source)?;
-        Ok(Self {
-            address: address.to_owned(),
-            cutoff: history.cutoff,
-            history_status: history.status,
-            started_at,
-            graph: Ancestry::new(history.outputs),
-        })
+        Ok(HistoryRequest::new(address, cutoff)?.load(source))
     }
 
     pub fn address(&self) -> &str {

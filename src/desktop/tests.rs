@@ -1,4 +1,14 @@
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant, SystemTime},
+};
 
 use bitcoin_genealogy_explorer::{
     AddressHistory, HistoricalTransaction, HistoryIssue, HistoryStatus, OpenReason, OutPoint,
@@ -21,7 +31,7 @@ const PREDECESSOR_B: &str = "Skript 51 · Output #1 · Block 840’100 · Positi
 const COINBASE: &str = "bc1qft5p…2gp3gp · Output #0 · Block 840’000 · Position 0";
 
 fn build_app(
-    history: impl AddressHistorySource + 'static,
+    history: impl AddressHistorySource + Send + 'static,
     ancestry: impl Source + 'static,
 ) -> Harness<'static, ExplorerApp> {
     Harness::builder()
@@ -38,6 +48,31 @@ fn build_app(
                 Box::new(ancestry),
             )
         })
+}
+
+const HISTORY_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn submit_history(app: &mut Harness<'_, ExplorerApp>) {
+    app.get_by_label(LOAD_HISTORY).click();
+    app.run();
+}
+
+fn finish_history(app: &mut Harness<'_, ExplorerApp>) {
+    let deadline = Instant::now() + HISTORY_TIMEOUT;
+    while matches!(
+        app.state().history_load,
+        HistoryLoad::Loading | HistoryLoad::Cancelling
+    ) {
+        assert!(Instant::now() < deadline, "history request did not finish");
+        thread::yield_now();
+        app.run();
+    }
+    assert!(app.state().history_load == HistoryLoad::Idle);
+}
+
+fn load_history(app: &mut Harness<'_, ExplorerApp>) {
+    submit_history(app);
+    finish_history(app);
 }
 
 #[test]
@@ -72,8 +107,7 @@ fn welcomes_the_user_until_an_analysis_is_loaded() {
         assert!(summary.bottom() < size.y);
     }
 
-    app.get_by_label(LOAD_HISTORY).click();
-    app.run();
+    load_history(&mut app);
     app.get_by_role_and_label(Role::Button, ROOT_A);
     assert!(app.query_by_label(WELCOME_TITLE).is_none());
     assert!(painted_icon(&app, texture).is_none());
@@ -90,14 +124,14 @@ fn painted_icon(app: &Harness<'_, ExplorerApp>, texture: egui::TextureId) -> Opt
 }
 
 struct HistoryFixture {
-    calls: Rc<Cell<usize>>,
-    status: Rc<Cell<HistoryStatus>>,
+    calls: Arc<AtomicUsize>,
+    status: Arc<Mutex<HistoryStatus>>,
     with_outputs: bool,
 }
 
 impl AddressHistorySource for HistoryFixture {
     fn history(&mut self, script_pubkey: &[u8], cutoff: ChainCutoff) -> AddressHistory {
-        self.calls.set(self.calls.get() + 1);
+        self.calls.fetch_add(1, Ordering::Relaxed);
         assert_eq!(cutoff, example::CUTOFF);
         assert_eq!(
             script_pubkey,
@@ -115,7 +149,7 @@ impl AddressHistorySource for HistoryFixture {
         AddressHistory {
             cutoff,
             outputs,
-            status: self.status.get(),
+            status: *self.status.lock().unwrap(),
         }
     }
 }
@@ -126,10 +160,10 @@ fn harness(source: HistoryFixture) -> Harness<'static, ExplorerApp> {
 
 #[test]
 fn validates_address_input_before_calling_the_source() {
-    let calls = Rc::new(Cell::new(0));
+    let calls = Arc::new(AtomicUsize::new(0));
     let mut app = harness(HistoryFixture {
-        calls: Rc::clone(&calls),
-        status: Rc::new(Cell::new(HistoryStatus::CompleteAccordingToSource)),
+        calls: Arc::clone(&calls),
+        status: Arc::new(Mutex::new(HistoryStatus::CompleteAccordingToSource)),
         with_outputs: true,
     });
     for (address, message) in [
@@ -148,23 +182,22 @@ fn validates_address_input_before_calling_the_source() {
         app.key_press(egui::Key::Enter);
         app.run();
         app.get_by_label(message);
-        assert_eq!(calls.get(), 0);
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
     }
 }
 
 #[test]
 fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() {
-    let status = Rc::new(Cell::new(HistoryStatus::Interrupted(
-        HistoryIssue::Unavailable,
-    )));
+    let interrupted = HistoryStatus::Interrupted(HistoryIssue::Unavailable);
+    let status = Arc::new(Mutex::new(interrupted));
     let mut app = harness(HistoryFixture {
-        calls: Rc::new(Cell::new(0)),
-        status: Rc::clone(&status),
+        calls: Arc::new(AtomicUsize::new(0)),
+        status: Arc::clone(&status),
         with_outputs: true,
     });
     for (coverage, message) in [
         (
-            status.get(),
+            interrupted,
             "Abruf der Historie unterbrochen. Keine Daten aus der Quelle verfügbar.",
         ),
         (
@@ -172,9 +205,8 @@ fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() 
             "Vollständigkeit der Historie nicht überprüfbar. Die Treffer stimmen nicht mit den Quellenstatistiken überein.",
         ),
     ] {
-        status.set(coverage);
-        app.get_by_label(LOAD_HISTORY).click();
-        app.run();
+        *status.lock().unwrap() = coverage;
+        load_history(&mut app);
         app.get_by_label(message);
         app.get_by_label("Vorläufiger Layer 0 · Rückverfolgung gesperrt.");
         app.get_by_role_and_label(Role::Button, ROOT_A).click();
@@ -185,9 +217,8 @@ fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() 
         assert!(app.query_by_label("Offene Layer").is_none());
     }
 
-    status.set(HistoryStatus::CompleteAccordingToSource);
-    app.get_by_label(LOAD_HISTORY).click();
-    app.run();
+    *status.lock().unwrap() = HistoryStatus::CompleteAccordingToSource;
+    load_history(&mut app);
     app.get_by_label("Historie vollständig gemäss Datenquelle.");
     app.get_by_role_and_label(Role::Button, ROOT_A);
     app.get_by_label(ROOT_B);
@@ -202,33 +233,122 @@ fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() 
 
 #[test]
 fn reports_no_historical_hits_only_for_confirmed_coverage() {
-    let status = Rc::new(Cell::new(HistoryStatus::Unverifiable(
+    let status = Arc::new(Mutex::new(HistoryStatus::Unverifiable(
         HistoryIssue::Unavailable,
     )));
     let mut app = harness(HistoryFixture {
-        calls: Rc::new(Cell::new(0)),
-        status: Rc::clone(&status),
+        calls: Arc::new(AtomicUsize::new(0)),
+        status: Arc::clone(&status),
         with_outputs: false,
     });
-    app.get_by_label(LOAD_HISTORY).click();
-    app.run();
+    load_history(&mut app);
     app.get_by_label(
         "Vollständigkeit der Historie nicht überprüfbar. Keine Daten aus der Quelle verfügbar.",
     );
     assert!(app.query_by_label("Keine historischen Treffer.").is_none());
     assert!(app.query_by_label(FIRST_LAYER).is_none());
 
-    status.set(HistoryStatus::CompleteAccordingToSource);
-    app.get_by_label(LOAD_HISTORY).click();
-    app.run();
+    *status.lock().unwrap() = HistoryStatus::CompleteAccordingToSource;
+    load_history(&mut app);
     app.get_by_label("Keine historischen Treffer.");
     assert!(app.query_by_label(FIRST_LAYER).is_none());
 }
 
+#[test]
+fn keeps_the_graph_interactive_and_discards_a_cancelled_history_response() {
+    struct ControlledHistory {
+        started: mpsc::Sender<(Vec<u8>, ChainCutoff)>,
+        response: mpsc::Receiver<AddressHistory>,
+    }
+
+    impl AddressHistorySource for ControlledHistory {
+        fn history(&mut self, script: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+            self.started.send((script.to_vec(), cutoff)).unwrap();
+            self.response.recv_timeout(HISTORY_TIMEOUT).unwrap()
+        }
+    }
+
+    let (started, requests) = mpsc::channel();
+    let (respond, response) = mpsc::channel();
+    let mut app = build_app(
+        ControlledHistory { started, response },
+        ExampleSource::default(),
+    );
+    let submitted_at = SystemTime::now();
+    submit_history(&mut app);
+    let (script, cutoff) = requests.recv_timeout(HISTORY_TIMEOUT).unwrap();
+    assert_eq!(cutoff, example::CUTOFF);
+    let before_response = SystemTime::now();
+    respond
+        .send(ExampleSource::default().history(&script, cutoff))
+        .unwrap();
+    finish_history(&mut app);
+    let initial_start = analysis(app.state()).started_at();
+    assert!((submitted_at..=before_response).contains(&initial_start));
+
+    let other_address = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa";
+    let address_field = app.get_by_role_and_label(Role::TextInput, "Mainnet-Adresse");
+    address_field.click();
+    app.run();
+    app.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    app.event(egui::Event::Text(other_address.to_owned()));
+    app.run();
+    submit_history(&mut app);
+    let (script, cutoff) = requests.recv_timeout(HISTORY_TIMEOUT).unwrap();
+    assert_eq!(
+        hex::encode(script),
+        "76a91462e907b15cbf27d5425399ebf6f0fb50ebb88f1888ac"
+    );
+    assert_eq!(cutoff, example::CUTOFF);
+    app.get_by_label(HISTORY_LOADING);
+    let root = app.get_by_role_and_label(Role::Button, ROOT_A);
+    let initial_size = root.rect().size();
+    root.click();
+    app.run();
+    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_role_and_label(Role::Button, "Vergrössern")
+        .click();
+    app.run();
+    let zoomed_size = app
+        .get_by_role_and_label(Role::Button, ROOT_A)
+        .rect()
+        .size();
+    assert!(zoomed_size.x > initial_size.x);
+
+    app.get_by_role_and_label(Role::Button, CANCEL_HISTORY)
+        .click();
+    app.run();
+    assert!(app.state().history_load == HistoryLoad::Cancelling);
+    assert!(app.query_by_label(HISTORY_LOADING).is_none());
+    assert!(app.query_by_label(CANCEL_HISTORY).is_none());
+    let empty_history = || AddressHistory {
+        cutoff,
+        outputs: Vec::new(),
+        status: HistoryStatus::CompleteAccordingToSource,
+    };
+    respond.send(empty_history()).unwrap();
+    finish_history(&mut app);
+    assert_eq!(analysis(app.state()).address(), example::ADDRESS);
+    assert_eq!(analysis(app.state()).started_at(), initial_start);
+    app.get_by_label("Output #0  ·  Layer 0");
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, ROOT_A)
+            .rect()
+            .size(),
+        zoomed_size
+    );
+
+    submit_history(&mut app);
+    requests.recv_timeout(HISTORY_TIMEOUT).unwrap();
+    respond.send(empty_history()).unwrap();
+    finish_history(&mut app);
+    assert_eq!(analysis(app.state()).address(), other_address);
+    app.get_by_label("Keine historischen Treffer.");
+}
+
 fn example_harness() -> Harness<'static, ExplorerApp> {
     let mut app = build_app(ExampleSource::default(), ExampleSource::default());
-    app.get_by_label(LOAD_HISTORY).click();
-    app.run();
+    load_history(&mut app);
     app
 }
 
@@ -322,8 +442,7 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
             example: ExampleSource::default(),
         },
     );
-    app.get_by_label(LOAD_HISTORY).click();
-    app.run();
+    load_history(&mut app);
     app.get_by_label(FIRST_LAYER).click();
     app.run();
     app.get_by_role_and_label(Role::Button, ROOT_A).click();

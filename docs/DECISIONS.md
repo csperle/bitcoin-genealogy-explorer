@@ -28,7 +28,9 @@ Der [Desktop-Einstieg](../src/main.rs) wählt die beiden Quellen und übergibt d
 
 Der [fensterlose Analyseablauf](../src/analysis.rs) hält die Adresse, den Stichtag, den zeitlichen Bezugspunkt für das Output-Alter, den Historienstatus und den Graphen. Er stellt auch vorläufige Outputs lesend bereit und prüft bei jedem Layer-Befehl die Freigabe. Graph und Quellen werden über Bibliothekstypen und die vorhandenen Quellenschnittstellen verwendet. [Vollständigkeit der Adresshistorie](SPEC.md#121-vollständigkeit-der-adresshistorie)
 
-Die lokalen Quellen werden synchron aufgerufen. Vor dem Einsatz von Netzwerkquellen müssen Abrufe ausserhalb des UI-Threads laufen und Fortschritt, Unterbrechung sowie die Zuordnung verspäteter Ergebnisse zum aktiven Analysestand unterstützen. [Reorganisationen](SPEC.md#102-reorganisationen) · [Bedienbarkeit](SPEC.md#13-performance-und-benutzerfreundlichkeit)
+Die Adresseingabe validiert den Auftrag vor dem Quellenaufruf. Der Auftrag hält Adresse, Stichtag und Altersbezugspunkt fest. Ein [Hintergrundthread](../src/desktop/history_loader.rs) lädt die Historie und meldet das Ergebnis an die Desktop-App. Währenddessen bleibt der bisherige Graph bedienbar. Nach einem Abbruch verwirft die App das Ergebnis. Die synchrone Quellenschnittstelle läuft bis zur Rückkehr weiter und steht danach für den nächsten Abruf zur Verfügung.
+
+Layer-Schritte rufen die lokale Quelle weiterhin synchron auf. Vor dem Einsatz von Netzwerkquellen sind auch Layer-Abfragen in den Hintergrund zu verlagern und Quellenabrufe mit Fortschritt und kooperativer Unterbrechung auszustatten. [Reorganisationen](SPEC.md#102-reorganisationen) · [Bedienbarkeit](SPEC.md#13-performance-und-benutzerfreundlichkeit)
 
 ## Graphansicht
 
