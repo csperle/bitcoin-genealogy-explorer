@@ -125,6 +125,48 @@ fn traces_one_layer_and_keeps_each_siblings_edges_to_shared_predecessors() {
 }
 
 #[test]
+fn stops_between_outputs_and_resumes_with_the_same_graph() {
+    let roots = [output(4, 1, 0), output(5, 1, 0)];
+    let ancestors = [output(2, 0, 0), output(3, 0, 0)];
+    let mut source = LocalSource::default();
+    source.link(&roots[0], &ancestors);
+    source.link(&roots[1], &ancestors);
+    let mut graph = Ancestry::new(roots.clone());
+    let mut started = 0;
+
+    graph.trace_layer_while(0, &mut source, || {
+        started += 1;
+        started == 1
+    });
+
+    assert_eq!(source.lookups, [roots[0].id.transaction]);
+    assert_eq!(source.attempts.len(), 2);
+    assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 2), (0, 3)]);
+    assert!(graph.nodes()[0].inspection.is_complete());
+    assert_eq!(graph.nodes()[1].inspection, Inspection::Pending);
+    assert_eq!(graph.next_layer(), Some(0));
+    assert_eq!(graph.nodes()[2].layer, 1);
+    assert!(!graph.paths_complete());
+
+    graph.trace_layer(0, &mut source);
+    assert_eq!(
+        source.lookups,
+        roots.each_ref().map(|root| root.id.transaction)
+    );
+    assert_eq!(source.attempts.len(), 4);
+    let mut uninterrupted = Ancestry::new(roots);
+    uninterrupted.trace_layer(0, &mut source);
+    assert!(graph.edges().eq(uninterrupted.edges()));
+    assert_eq!(graph.nodes().len(), uninterrupted.nodes().len());
+    for (actual, expected) in graph.nodes().iter().zip(uninterrupted.nodes()) {
+        assert_eq!(actual.output, expected.output);
+        assert_eq!(actual.layer, expected.layer);
+        assert_eq!(actual.inspection, expected.inspection);
+    }
+    assert!(graph.paths_complete());
+}
+
+#[test]
 fn keeps_a_root_in_layer_zero_when_it_is_also_an_ancestor() {
     let root = output(2, 1, 0);
     let coinbase_root = output(1, 0, 0);

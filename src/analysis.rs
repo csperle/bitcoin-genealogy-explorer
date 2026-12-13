@@ -40,6 +40,7 @@ impl HistoryRequest {
 }
 
 /// The state and commands for one analysis at a fixed chain cutoff.
+#[derive(Clone)]
 pub struct Analysis {
     address: String,
     cutoff: ChainCutoff,
@@ -84,10 +85,21 @@ impl Analysis {
     /// Runs the requested layer when history coverage permits tracing.
     /// Returns whether the command was accepted.
     pub fn trace_layer(&mut self, layer: usize, source: &mut dyn Source) -> bool {
+        self.trace_layer_while(layer, source, || true)
+    }
+
+    /// Runs the requested layer while permitted to start another output.
+    /// Returns whether history coverage allowed the command.
+    pub fn trace_layer_while(
+        &mut self,
+        layer: usize,
+        source: &mut dyn Source,
+        should_continue: impl FnMut() -> bool,
+    ) -> bool {
         if !self.can_trace() {
             return false;
         }
-        self.graph.trace_layer(layer, source);
+        self.graph.trace_layer_while(layer, source, should_continue);
         true
     }
 }

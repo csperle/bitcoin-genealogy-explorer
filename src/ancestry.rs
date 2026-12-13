@@ -41,14 +41,14 @@ pub trait Source {
     ) -> Result<Output, OpenReason>;
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Input {
     pub previous: OutPoint,
     /// A successful resolution holds the predecessor's stable index in the graph.
     pub predecessor: Result<usize, OpenReason>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Inspection {
     Pending,
     Coinbase,
@@ -67,7 +67,7 @@ impl Inspection {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Node {
     pub output: Output,
     pub layer: usize,
@@ -92,6 +92,7 @@ impl Node {
     }
 }
 
+#[derive(Clone)]
 pub struct Ancestry {
     nodes: Vec<Node>,
     indices: HashMap<OutputId, usize>,
@@ -150,6 +151,16 @@ impl Ancestry {
     }
 
     pub fn trace_layer(&mut self, layer: usize, source: &mut (impl Source + ?Sized)) {
+        self.trace_layer_while(layer, source, || true);
+    }
+
+    /// Checks before starting each output and retains the results of finished outputs.
+    pub fn trace_layer_while(
+        &mut self,
+        layer: usize,
+        source: &mut (impl Source + ?Sized),
+        mut should_continue: impl FnMut() -> bool,
+    ) {
         let work: Vec<_> = self
             .nodes
             .iter()
@@ -157,14 +168,17 @@ impl Ancestry {
             .filter(|(_, node)| node.layer == layer && !node.inspection.is_complete())
             .map(|(index, _)| index)
             .collect();
-        if work.is_empty() {
-            return;
-        }
-
+        let mut changed = false;
         for index in work {
+            if !should_continue() {
+                break;
+            }
             self.trace_node(index, source);
+            changed = true;
         }
-        self.update_layers();
+        if changed {
+            self.update_layers();
+        }
     }
 
     fn trace_node(&mut self, index: usize, source: &mut (impl Source + ?Sized)) {

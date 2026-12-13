@@ -1,7 +1,9 @@
+use std::sync::atomic::Ordering;
+
 use bitcoin_genealogy_explorer::{Analysis, Ancestry, HistoryIssue, HistoryStatus};
 use eframe::egui::{self, RichText, vec2};
 
-use super::{graph_view::GraphView, output_format::number, theme};
+use super::{graph_view::GraphView, layer_worker::LayerTrace, output_format::number, theme};
 
 const MIN_INSPECTOR_WIDTH: f32 = 278.0;
 const MAX_INSPECTOR_WIDTH: f32 = 400.0;
@@ -12,6 +14,8 @@ pub(super) fn show(
     analysis: &Analysis,
     draft_address: &str,
     view: &mut GraphView,
+    trace: &LayerTrace,
+    history_running: bool,
 ) -> Option<usize> {
     let graph = analysis.graph();
     let can_trace = analysis.can_trace();
@@ -43,7 +47,25 @@ pub(super) fn show(
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 if can_trace && !graph.nodes().is_empty() {
-                    let requested = layer_controls(ui, graph);
+                    let requested = match trace {
+                        LayerTrace::Idle if !history_running => layer_controls(ui, graph),
+                        LayerTrace::Idle => None,
+                        LayerTrace::Running { layer, cancelled } => {
+                            ui.label(format!("Layer {} wird untersucht …", number(*layer)));
+                            if cancelled.load(Ordering::Relaxed) {
+                                ui.weak("Abbruch angefordert. Der laufende Output wird fertig untersucht.");
+                            } else if ui.button("Abbrechen").clicked() {
+                                cancelled.store(true, Ordering::Relaxed);
+                                ui.ctx().request_repaint();
+                            }
+                            None
+                        }
+                        LayerTrace::Unavailable => {
+                            ui.colored_label(theme::ERROR, "Die Layer-Untersuchung ist nicht verfügbar.");
+                            None
+                        }
+                    };
+                    show_path_status(ui, graph);
                     ui.add_space(4.0);
                     ui.label(RichText::new(history).small().color(theme::MUTED));
                     requested
@@ -166,6 +188,10 @@ fn layer_controls(ui: &mut egui::Ui, graph: &Ancestry) -> Option<usize> {
             }
         });
     }
+    requested_layer
+}
+
+fn show_path_status(ui: &mut egui::Ui, graph: &Ancestry) {
     if graph.paths_complete() {
         ui.label(
             RichText::new("Abstammungspfade vollständig")
@@ -175,7 +201,6 @@ fn layer_controls(ui: &mut egui::Ui, graph: &Ancestry) -> Option<usize> {
     } else {
         ui.weak("Abstammungspfade offen");
     }
-    requested_layer
 }
 
 fn history_issue(issue: HistoryIssue) -> String {

@@ -1,9 +1,7 @@
 use std::{
-    cell::Cell,
-    rc::Rc,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
     thread,
@@ -32,7 +30,7 @@ const COINBASE: &str = "bc1qft5p…2gp3gp · Output #0 · Block 840’000 · Pos
 
 fn build_app(
     history: impl AddressHistorySource + Send + 'static,
-    ancestry: impl Source + 'static,
+    ancestry: impl Source + Send + 'static,
 ) -> Harness<'static, ExplorerApp> {
     Harness::builder()
         .with_size(vec2(850.0, 620.0))
@@ -50,7 +48,7 @@ fn build_app(
         })
 }
 
-const HISTORY_TIMEOUT: Duration = Duration::from_secs(5);
+const WORKER_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn submit_history(app: &mut Harness<'_, ExplorerApp>) {
     app.get_by_label(LOAD_HISTORY).click();
@@ -58,7 +56,7 @@ fn submit_history(app: &mut Harness<'_, ExplorerApp>) {
 }
 
 fn finish_history(app: &mut Harness<'_, ExplorerApp>) {
-    let deadline = Instant::now() + HISTORY_TIMEOUT;
+    let deadline = Instant::now() + WORKER_TIMEOUT;
     while matches!(
         app.state().history_load,
         HistoryLoad::Loading | HistoryLoad::Cancelling
@@ -73,6 +71,26 @@ fn finish_history(app: &mut Harness<'_, ExplorerApp>) {
 fn load_history(app: &mut Harness<'_, ExplorerApp>) {
     submit_history(app);
     finish_history(app);
+}
+
+fn submit_layer(app: &mut Harness<'_, ExplorerApp>, label: &str) {
+    app.get_by_label(label).click();
+    app.run();
+}
+
+fn finish_layer(app: &mut Harness<'_, ExplorerApp>) {
+    let deadline = Instant::now() + WORKER_TIMEOUT;
+    while app.state().layer_trace.is_running() {
+        assert!(Instant::now() < deadline, "layer request did not finish");
+        thread::yield_now();
+        app.run();
+    }
+    assert!(matches!(app.state().layer_trace, LayerTrace::Idle));
+}
+
+fn trace_layer(app: &mut Harness<'_, ExplorerApp>, label: &str) {
+    submit_layer(app, label);
+    finish_layer(app);
 }
 
 #[test]
@@ -222,8 +240,7 @@ fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() 
     app.get_by_label("Historie vollständig gemäss Datenquelle.");
     app.get_by_role_and_label(Role::Button, ROOT_A);
     app.get_by_label(ROOT_B);
-    app.get_by_label(FIRST_LAYER).click();
-    app.run();
+    trace_layer(&mut app, FIRST_LAYER);
     app.get_by_label(PREDECESSOR_A);
     assert!(
         app.query_by_role_and_label(Role::Button, COINBASE)
@@ -264,7 +281,7 @@ fn keeps_the_graph_interactive_and_discards_a_cancelled_history_response() {
     impl AddressHistorySource for ControlledHistory {
         fn history(&mut self, script: &[u8], cutoff: ChainCutoff) -> AddressHistory {
             self.started.send((script.to_vec(), cutoff)).unwrap();
-            self.response.recv_timeout(HISTORY_TIMEOUT).unwrap()
+            self.response.recv_timeout(WORKER_TIMEOUT).unwrap()
         }
     }
 
@@ -276,7 +293,7 @@ fn keeps_the_graph_interactive_and_discards_a_cancelled_history_response() {
     );
     let submitted_at = SystemTime::now();
     submit_history(&mut app);
-    let (script, cutoff) = requests.recv_timeout(HISTORY_TIMEOUT).unwrap();
+    let (script, cutoff) = requests.recv_timeout(WORKER_TIMEOUT).unwrap();
     assert_eq!(cutoff, example::CUTOFF);
     let before_response = SystemTime::now();
     respond
@@ -294,7 +311,7 @@ fn keeps_the_graph_interactive_and_discards_a_cancelled_history_response() {
     app.event(egui::Event::Text(other_address.to_owned()));
     app.run();
     submit_history(&mut app);
-    let (script, cutoff) = requests.recv_timeout(HISTORY_TIMEOUT).unwrap();
+    let (script, cutoff) = requests.recv_timeout(WORKER_TIMEOUT).unwrap();
     assert_eq!(
         hex::encode(script),
         "76a91462e907b15cbf27d5425399ebf6f0fb50ebb88f1888ac"
@@ -339,7 +356,7 @@ fn keeps_the_graph_interactive_and_discards_a_cancelled_history_response() {
     );
 
     submit_history(&mut app);
-    requests.recv_timeout(HISTORY_TIMEOUT).unwrap();
+    requests.recv_timeout(WORKER_TIMEOUT).unwrap();
     respond.send(empty_history()).unwrap();
     finish_history(&mut app);
     assert_eq!(analysis(app.state()).address(), other_address);
@@ -350,6 +367,97 @@ fn example_harness() -> Harness<'static, ExplorerApp> {
     let mut app = build_app(ExampleSource::default(), ExampleSource::default());
     load_history(&mut app);
     app
+}
+
+#[test]
+fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
+    struct ControlledSource {
+        started: mpsc::Sender<()>,
+        release: Option<mpsc::Receiver<()>>,
+        lookups: Arc<AtomicUsize>,
+        example: ExampleSource,
+    }
+
+    impl Source for ControlledSource {
+        fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
+            self.lookups.fetch_add(1, Ordering::Relaxed);
+            self.example.inputs(transaction)
+        }
+
+        fn resolve(
+            &mut self,
+            spending: HistoricalTransaction,
+            input_index: usize,
+            previous: OutPoint,
+        ) -> Result<Output, OpenReason> {
+            if let Some(release) = self.release.take() {
+                self.started.send(()).unwrap();
+                release.recv_timeout(WORKER_TIMEOUT).unwrap();
+            }
+            self.example.resolve(spending, input_index, previous)
+        }
+    }
+
+    let (started, active) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
+    let lookups = Arc::new(AtomicUsize::new(0));
+    let mut app = build_app(
+        ExampleSource::default(),
+        ControlledSource {
+            started,
+            release: Some(wait),
+            lookups: Arc::clone(&lookups),
+            example: ExampleSource::default(),
+        },
+    );
+    load_history(&mut app);
+    submit_layer(&mut app, FIRST_LAYER);
+    active.recv_timeout(WORKER_TIMEOUT).unwrap();
+    app.run();
+    app.get_by_label("Layer 0 wird untersucht …");
+    assert!(app.query_by_label(FIRST_LAYER).is_none());
+    assert_eq!(analysis(app.state()).graph().edges().count(), 0);
+
+    let root = app.get_by_role_and_label(Role::Button, ROOT_A);
+    let initial_width = root.rect().width();
+    root.click();
+    app.run();
+    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_role_and_label(Role::Button, "Vergrössern")
+        .click();
+    app.run();
+    let zoomed = app
+        .get_by_role_and_label(Role::Button, ROOT_A)
+        .rect()
+        .width();
+    assert!(zoomed > initial_width);
+
+    app.get_by_role_and_label(Role::Button, "Abbrechen").click();
+    app.run();
+    app.get_by_label("Abbruch angefordert. Der laufende Output wird fertig untersucht.");
+    assert!(app.query_by_label(FIRST_LAYER).is_none());
+    release.send(()).unwrap();
+    finish_layer(&mut app);
+
+    assert_eq!(lookups.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        analysis(app.state()).graph().edges().collect::<Vec<_>>(),
+        [(0, 2), (0, 3)]
+    );
+    assert_eq!(analysis(app.state()).graph().next_layer(), Some(0));
+    app.get_by_label(PREDECESSOR_A);
+    app.get_by_label("Output #0  ·  Layer 0");
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, ROOT_A)
+            .rect()
+            .width(),
+        zoomed
+    );
+
+    trace_layer(&mut app, FIRST_LAYER);
+    assert_eq!(lookups.load(Ordering::Relaxed), 2);
+    assert_eq!(analysis(app.state()).graph().edges().count(), 4);
+    app.get_by_label(SECOND_LAYER);
 }
 
 fn analysis(app: &ExplorerApp) -> &Analysis {
@@ -378,8 +486,7 @@ fn tracing_layers_preserves_selection_and_visible_layout() {
         analysis(app.state()).graph().nodes()[0].output.txid,
     ));
 
-    app.get_by_label(FIRST_LAYER).click();
-    app.run();
+    trace_layer(&mut app, FIRST_LAYER);
     let shared = app.get_by_label(PREDECESSOR_A).rect();
     app.get_by_label(PREDECESSOR_B);
     assert!(
@@ -394,8 +501,7 @@ fn tracing_layers_preserves_selection_and_visible_layout() {
     );
     assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
 
-    app.get_by_label(SECOND_LAYER).click();
-    app.run();
+    trace_layer(&mut app, SECOND_LAYER);
     app.get_by_role_and_label(Role::Button, COINBASE);
     assert_eq!(app.get_by_label(PREDECESSOR_A).rect(), shared);
     assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
@@ -411,7 +517,7 @@ fn tracing_layers_preserves_selection_and_visible_layout() {
 #[test]
 fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
     struct AmbiguousSource {
-        ambiguous: Rc<Cell<bool>>,
+        ambiguous: Arc<AtomicBool>,
         example: ExampleSource,
     }
 
@@ -426,7 +532,7 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
             input_index: usize,
             previous: OutPoint,
         ) -> Result<Output, OpenReason> {
-            if self.ambiguous.get() && previous.index == 1 {
+            if self.ambiguous.load(Ordering::Relaxed) && previous.index == 1 {
                 Err(OpenReason::Ambiguous)
             } else {
                 self.example.resolve(spending, input_index, previous)
@@ -434,17 +540,16 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
         }
     }
 
-    let ambiguous = Rc::new(Cell::new(true));
+    let ambiguous = Arc::new(AtomicBool::new(true));
     let mut app = build_app(
         ExampleSource::default(),
         AmbiguousSource {
-            ambiguous: Rc::clone(&ambiguous),
+            ambiguous: Arc::clone(&ambiguous),
             example: ExampleSource::default(),
         },
     );
     load_history(&mut app);
-    app.get_by_label(FIRST_LAYER).click();
-    app.run();
+    trace_layer(&mut app, FIRST_LAYER);
     app.get_by_role_and_label(Role::Button, ROOT_A).click();
     app.run();
     app.get_by_label("Transaktion und Block").click();
@@ -457,16 +562,14 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
     app.get_by_label(&format!("{}:1", hex::encode(previous.txid)));
     assert!(app.query_by_label(PREDECESSOR_B).is_none());
 
-    app.get_by_label(SECOND_LAYER).click();
-    app.run();
+    trace_layer(&mut app, SECOND_LAYER);
     app.get_by_role_and_label(Role::Button, COINBASE);
     assert!(!analysis(app.state()).graph().paths_complete());
 
-    ambiguous.set(false);
+    ambiguous.store(false, Ordering::Relaxed);
     app.get_by_label("Offene Layer").click();
     app.run();
-    app.get_by_label("Layer 0 untersuchen").click();
-    app.run();
+    trace_layer(&mut app, "Layer 0 untersuchen");
     app.get_by_label(PREDECESSOR_B);
     assert_eq!(analysis(app.state()).graph().next_layer(), Some(1));
 }
@@ -506,8 +609,7 @@ fn canvas_preserves_pan_and_cursor_centered_zoom_when_extending() {
     assert!(zoomed.width() > root.width());
     assert!(zoomed.center().distance(center) < 0.01);
 
-    app.get_by_label(FIRST_LAYER).click();
-    app.run();
+    trace_layer(&mut app, FIRST_LAYER);
     assert_eq!(
         app.get_by_role_and_label(Role::Button, ROOT_A).rect(),
         zoomed
@@ -657,8 +759,7 @@ fn output_details_expose_sections_counts_and_known_paths() {
     app.set_size(vec2(DEFAULT_WINDOW_SIZE[0], 1100.0));
     app.run();
     for layer in [FIRST_LAYER, SECOND_LAYER] {
-        app.get_by_label(layer).click();
-        app.run();
+        trace_layer(&mut app, layer);
     }
     app.get_by_role_and_label(Role::Button, ROOT_A).click();
     app.run();
@@ -701,10 +802,8 @@ fn output_details_expose_sections_counts_and_known_paths() {
 #[test]
 fn node_labels_show_metadata_at_readable_zoom() {
     let mut app = example_harness();
-    app.get_by_label(FIRST_LAYER).click();
-    app.run();
-    app.get_by_label(SECOND_LAYER).click();
-    app.run();
+    trace_layer(&mut app, FIRST_LAYER);
+    trace_layer(&mut app, SECOND_LAYER);
 
     assert!(paints(&app, "bc1zzyg3…jg4mh7"));
     assert!(paints(&app, "Skript 51"));

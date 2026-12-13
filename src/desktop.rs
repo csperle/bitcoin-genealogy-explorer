@@ -1,4 +1,4 @@
-use std::sync::mpsc::TryRecvError;
+use std::sync::{Arc, atomic::AtomicBool, mpsc::TryRecvError};
 
 use bitcoin_genealogy_explorer::{
     AddressHistorySource, Analysis, ChainCutoff, HistoryRequest, MainnetAddressError, Source,
@@ -9,6 +9,7 @@ mod analysis_view;
 mod graph_layout;
 mod graph_view;
 mod history_loader;
+mod layer_worker;
 mod output_details;
 mod output_format;
 mod theme;
@@ -18,6 +19,7 @@ mod tests;
 
 use graph_view::GraphView;
 use history_loader::HistoryLoader;
+use layer_worker::{LayerRequest, LayerTrace, LayerWorker};
 
 pub(crate) const APP_TITLE: &str = "Bitcoin Genealogy Explorer";
 pub(crate) const DEFAULT_WINDOW_SIZE: [f32; 2] = [1242.0, 720.0];
@@ -61,17 +63,24 @@ enum HistoryLoad {
     Unavailable,
 }
 
+impl HistoryLoad {
+    fn is_running(self) -> bool {
+        matches!(self, Self::Loading | Self::Cancelling)
+    }
+}
+
 pub(crate) struct ExplorerApp {
     config: DesktopConfig,
     title_icon: egui::TextureHandle,
     welcome_icon: egui::TextureHandle,
     address: String,
-    analysis: Option<Analysis>,
+    analysis: Option<Arc<Analysis>>,
     address_error: Option<MainnetAddressError>,
     graph_view: GraphView,
     history_loader: Option<HistoryLoader>,
     history_load: HistoryLoad,
-    ancestry_source: Box<dyn Source>,
+    layer_worker: Option<LayerWorker>,
+    layer_trace: LayerTrace,
 }
 
 impl ExplorerApp {
@@ -79,7 +88,7 @@ impl ExplorerApp {
         context: &egui::Context,
         config: DesktopConfig,
         history_source: Box<dyn AddressHistorySource + Send>,
-        ancestry_source: Box<dyn Source>,
+        ancestry_source: Box<dyn Source + Send>,
     ) -> Self {
         let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/title-icon.png"))
             .expect("embedded title icon must be a valid PNG");
@@ -88,6 +97,12 @@ impl ExplorerApp {
             HistoryLoad::Idle
         } else {
             HistoryLoad::Unavailable
+        };
+        let layer_worker = LayerWorker::new(ancestry_source, context.clone()).ok();
+        let layer_trace = if layer_worker.is_some() {
+            LayerTrace::Idle
+        } else {
+            LayerTrace::Unavailable
         };
         Self {
             address: config.initial_address.to_owned(),
@@ -99,12 +114,13 @@ impl ExplorerApp {
             graph_view: GraphView::default(),
             history_loader,
             history_load,
-            ancestry_source,
+            layer_worker,
+            layer_trace,
         }
     }
 
     fn load_history(&mut self) {
-        if self.history_load != HistoryLoad::Idle {
+        if self.history_load != HistoryLoad::Idle || self.layer_trace.is_running() {
             return;
         }
         match HistoryRequest::new(&self.address, self.config.cutoff) {
@@ -122,10 +138,7 @@ impl ExplorerApp {
     }
 
     fn poll_history(&mut self, context: &egui::Context) {
-        if !matches!(
-            self.history_load,
-            HistoryLoad::Loading | HistoryLoad::Cancelling
-        ) {
+        if !self.history_load.is_running() {
             return;
         }
         let loader = self.history_loader.as_ref().expect("active history worker");
@@ -133,7 +146,7 @@ impl ExplorerApp {
             Ok(analysis) => {
                 if self.history_load == HistoryLoad::Loading {
                     self.graph_view.reset_analysis(analysis.graph());
-                    self.analysis = Some(analysis);
+                    self.analysis = Some(Arc::new(analysis));
                 }
                 self.history_load = HistoryLoad::Idle;
                 context.request_repaint();
@@ -141,6 +154,51 @@ impl ExplorerApp {
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
                 self.history_load = HistoryLoad::Unavailable;
+                context.request_repaint();
+            }
+        }
+    }
+
+    fn trace_layer(&mut self, layer: usize) {
+        if !matches!(self.layer_trace, LayerTrace::Idle) || self.history_load.is_running() {
+            return;
+        }
+        let Some(analysis) = self
+            .analysis
+            .as_ref()
+            .filter(|analysis| analysis.can_trace())
+        else {
+            return;
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let worker = self.layer_worker.as_ref().expect("idle layer worker");
+        let request = LayerRequest {
+            analysis: Arc::clone(analysis),
+            layer,
+            cancelled: Arc::clone(&cancelled),
+        };
+        self.layer_trace = if worker.requests.send(request).is_ok() {
+            LayerTrace::Running { layer, cancelled }
+        } else {
+            LayerTrace::Unavailable
+        };
+    }
+
+    fn poll_layer(&mut self, context: &egui::Context) {
+        if !self.layer_trace.is_running() {
+            return;
+        }
+        let worker = self.layer_worker.as_ref().expect("active layer worker");
+        match worker.results.try_recv() {
+            Ok(analysis) => {
+                self.graph_view.update_layout(analysis.graph());
+                self.analysis = Some(analysis);
+                self.layer_trace = LayerTrace::Idle;
+                context.request_repaint();
+            }
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => {
+                self.layer_trace = LayerTrace::Unavailable;
                 context.request_repaint();
             }
         }
@@ -179,12 +237,16 @@ impl ExplorerApp {
                         if field.changed() {
                             self.address_error = None;
                         }
-                        ui.add_enabled_ui(self.history_load == HistoryLoad::Idle, |ui| {
-                            ui.add_sized(
-                                [button_width, ui.spacing().interact_size.y],
-                                theme::primary(LOAD_HISTORY),
-                            )
-                        })
+                        ui.add_enabled_ui(
+                            self.history_load == HistoryLoad::Idle
+                                && !self.layer_trace.is_running(),
+                            |ui| {
+                                ui.add_sized(
+                                    [button_width, ui.spacing().interact_size.y],
+                                    theme::primary(LOAD_HISTORY),
+                                )
+                            },
+                        )
                         .inner
                         .clicked()
                             || (field.lost_focus()
@@ -280,21 +342,22 @@ impl eframe::App for ExplorerApp {
                     ui.weak(source);
                 }
                 ui.add_space(4.0);
-                self.address_form(ui);
                 self.poll_history(ui.ctx());
+                self.poll_layer(ui.ctx());
+                self.address_form(ui);
                 ui.add_space(4.0);
 
-                if let Some(analysis) = &mut self.analysis {
+                if let Some(analysis) = &self.analysis {
                     let requested_layer = analysis_view::show(
                         ui,
                         analysis,
                         self.address.trim(),
                         &mut self.graph_view,
+                        &self.layer_trace,
+                        self.history_load.is_running(),
                     );
-                    if let Some(layer) = requested_layer
-                        && analysis.trace_layer(layer, self.ancestry_source.as_mut())
-                    {
-                        self.graph_view.update_layout(analysis.graph());
+                    if let Some(layer) = requested_layer {
+                        self.trace_layer(layer);
                         ui.ctx().request_repaint();
                     }
                 } else {
