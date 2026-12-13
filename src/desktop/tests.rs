@@ -443,7 +443,7 @@ fn example_harness() -> Harness<'static, ExplorerApp> {
     app
 }
 
-fn assert_statistic(app: &Harness<'_, ExplorerApp>, label: &str, value: &str) {
+fn assert_row_value(app: &Harness<'_, ExplorerApp>, label: &str, value: &str) {
     let label_rect = app.get_by_label(label).rect();
     assert!(
         app.query_all_by_label(value)
@@ -487,28 +487,28 @@ fn updates_statistics_after_each_layer_and_marks_the_completed_analysis() {
     assert!(heading.left() > root.right());
     assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
     app.get_by_label("Vorläufig");
-    assert_statistic(&app, "Historische Zahlungseingänge", "3,1248 BTC");
+    assert_row_value(&app, "Historische Zahlungseingänge", "3,1248 BTC");
     assert_summary(&app, "Entdeckte Outputs", "2");
-    assert_statistic(&app, "Transaktionsvorkommen", "1");
+    assert_row_value(&app, "Transaktionsvorkommen", "1");
     assert_summary(&app, "Graphkanten", "0");
 
     trace_layer(&mut app, FIRST_LAYER);
     app.get_by_label("Vorläufig");
     assert_summary(&app, "Entdeckte Outputs", "4");
-    assert_statistic(&app, "Transaktionsvorkommen", "2");
+    assert_row_value(&app, "Transaktionsvorkommen", "2");
     assert_summary(&app, "Graphkanten", "4");
 
     trace_layer(&mut app, SECOND_LAYER);
     app.get_by_label("Vollständig");
     assert!(app.query_by_label("Vorläufig").is_none());
     assert_summary(&app, "Entdeckte Outputs", "5");
-    assert_statistic(&app, "Transaktionsvorkommen", "3");
+    assert_row_value(&app, "Transaktionsvorkommen", "3");
     assert_summary(&app, "Graphkanten", "6");
-    assert_statistic(&app, "Coinbase-Outputs", "1");
-    assert_statistic(&app, "Coinbase-Transaktionen", "1");
-    assert_statistic(&app, "Coinbase-Blöcke", "1");
-    assert_statistic(&app, "Laufender Untersuchungs-Layer", "Keiner");
-    assert_statistic(&app, "Tiefster erreichter Layer", "2");
+    assert_row_value(&app, "Coinbase-Outputs", "1");
+    assert_row_value(&app, "Coinbase-Transaktionen", "1");
+    assert_row_value(&app, "Coinbase-Blöcke", "1");
+    assert_row_value(&app, "Laufender Untersuchungs-Layer", "Keiner");
+    assert_row_value(&app, "Tiefster erreichter Layer", "2");
 }
 
 #[test]
@@ -591,7 +591,7 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
     assert_eq!(analysis(app.state()).graph().edges().count(), 0);
     app.get_by_role_and_label(Role::Button, "Statistik").click();
     app.run();
-    assert_statistic(&app, "Laufender Untersuchungs-Layer", "0");
+    assert_row_value(&app, "Laufender Untersuchungs-Layer", "0");
     assert_summary(&app, "Graphkanten", "0");
     app.get_by_role_and_label(Role::Button, "Statistik").click();
     app.run();
@@ -892,9 +892,10 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
     app.run();
     app.get_by_label("Transaktion und Block").click();
     app.run();
-    app.get_by_label("Tatsächliche Transaktions-Inputs  2");
-    app.get_by_label("Kanten zu Vorgänger-Outputs  1");
-    app.get_by_label("Anliegende Graphkanten gesamt  1");
+    assert_row_value(&app, "Tatsächliche Transaktions-Inputs", "2");
+    assert_row_value(&app, "Kanten zu Vorgänger-Outputs", "1");
+    assert_row_value(&app, "Anliegende Graphkanten gesamt", "1");
+    app.get_by_label("1 von 2 Inputs aufgelöst");
     app.get_by_label("Input 1 · mehrdeutig");
     let previous = analysis(app.state()).graph().nodes()[0].inputs().unwrap()[1].previous;
     app.get_by_label(&format!("{}:1", hex::encode(previous.txid)));
@@ -1045,6 +1046,10 @@ fn narrow_workspace_opens_output_details_on_demand() {
     app.get_by_label("Details").click();
     app.run();
     app.get_by_label("Output #0  ·  Layer 0");
+    let title = app.get_by_label("Output-Details").rect();
+    let close = app.get_by_role_and_label(Role::Button, "Schliessen").rect();
+    assert!(close.left() > title.right() && title.y_range().contains(close.center().y));
+    assert!(paints(&app, "1,5 BTC"));
     app.get_by_label("Schliessen").click();
     app.run();
     assert!(app.query_by_label("Output-Details").is_none());
@@ -1113,30 +1118,33 @@ fn output_details_expose_sections_counts_and_known_paths() {
         app.get_by_label(section);
     }
     app.get_by_label("Untersucht");
-    app.get_by_label("Bekannte Pfade  1");
-    app.get_by_label("Kürzester Pfad  0 Schritte");
+    assert_row_value(&app, "Bekannte Pfade", "1");
+    assert_row_value(&app, "Kürzester Pfad", "0 Schritte");
+    let copy = app.get_by_role_and_label(Role::Button, "Bitcoin-Adresse kopieren");
+    assert!(copy.rect().left() > app.get_by_label("Bitcoin-Adresse").rect().right());
+    copy.click();
+    app.step();
+    assert!(app.output().platform_output.commands.iter().any(
+        |command| matches!(command, egui::OutputCommand::CopyText(text) if text == example::ADDRESS)
+    ));
     app.get_by_label("Transaktion und Block").click();
     app.run();
-    app.get_by_label("Tatsächliche Transaktions-Inputs  2");
+    assert_row_value(&app, "Tatsächliche Transaktions-Inputs", "2");
     app.get_by_role_and_label(Role::Button, PREDECESSOR_A)
         .click();
     app.run();
-    app.get_by_label("Tatsächliche Transaktions-Inputs  1");
-    app.get_by_label("Kanten zu Vorgänger-Outputs  1");
-    app.get_by_label("Anliegende Graphkanten gesamt  3");
+    assert_row_value(&app, "Tatsächliche Transaktions-Inputs", "1");
+    assert_row_value(&app, "Kanten zu Vorgänger-Outputs", "1");
+    assert_row_value(&app, "Anliegende Graphkanten gesamt", "3");
     app.get_by_role_and_label(Role::Button, COINBASE).click();
     app.run();
-    assert!(app.output().shapes.iter().any(|clipped| {
-        matches!(&clipped.shape, egui::Shape::Text(text)
-            if text.galley.job.text == "Betrag  3,125 BTC · 312’500’000 Satoshis"
-                && text.galley.rows.len() == 1)
-    }));
-    app.get_by_label("Kanten zu Vorgänger-Outputs  0");
-    app.get_by_label("Anliegende Graphkanten gesamt  2");
-    app.get_by_label("Bekannte Pfade  4");
-    app.get_by_label("Kürzester Pfad  2 Schritte");
-    app.get_by_label("Längster Pfad  2 Schritte");
-    app.get_by_label("Erreichende Ausgangsknoten  2");
+    assert_row_value(&app, "3,125 BTC", "312’500’000 Satoshis");
+    assert_row_value(&app, "Kanten zu Vorgänger-Outputs", "0");
+    assert_row_value(&app, "Anliegende Graphkanten gesamt", "2");
+    assert_row_value(&app, "Bekannte Pfade", "4");
+    assert_row_value(&app, "Kürzester Pfad", "2 Schritte");
+    assert_row_value(&app, "Längster Pfad", "2 Schritte");
+    assert_row_value(&app, "Erreichende Ausgangsknoten", "2");
 }
 
 #[test]

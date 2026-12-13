@@ -230,7 +230,7 @@ Falls einem Output keine eindeutige Bitcoin-Adresse zugeordnet werden kann, soll
 
 Fehlende Informationen dürfen nicht durch Vermutungen ersetzt werden.
 
-Die Detailansicht gliedert die Angaben in die aufklappbaren Bereiche «Output-Eigenschaften», «Transaktion und Block», «Untersuchungsstatus», «Abstammungspfade» und «Technische Details». «Untersucht» kennzeichnet die abgeschlossene Rückverfolgung der Inputs. Zahlen verwenden Schweizer Tausendertrennzeichen und passende Einzahl- oder Mehrzahlformen.
+Die Übersicht oben zeigt die Output-Kennung, den Layer, gegebenenfalls die Rolle im Graphen und den Betrag in BTC und Satoshis. Weitere Angaben stehen in den aufklappbaren Bereichen «Output-Eigenschaften», «Transaktion und Block», «Untersuchungsstatus», «Abstammungspfade» und «Technische Details». «Untersucht» kennzeichnet die abgeschlossene Rückverfolgung der Inputs. Ein Balken zeigt den Anteil der aufgelösten Inputs an den bekannten Input-Referenzen des Outputs. Zahlen verwenden Schweizer Tausendertrennzeichen und passende Einzahl- oder Mehrzahlformen.
 
 ### 7.1 Ausgabestatus
 

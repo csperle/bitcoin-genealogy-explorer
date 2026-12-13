@@ -168,7 +168,7 @@ fn workspace(
                     } else if has_graph {
                         theme::panel(theme::SURFACE).show(ui, |ui| {
                             ui.set_min_size(ui.available_size());
-                            view.show_details(ui, analysis);
+                            view.show_details(ui, analysis, false);
                         });
                     }
                 },

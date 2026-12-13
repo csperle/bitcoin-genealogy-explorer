@@ -55,14 +55,25 @@ impl GraphView {
         self.update_layout(graph);
     }
 
-    pub(super) fn show_details(&self, ui: &mut egui::Ui, analysis: &Analysis) {
+    pub(super) fn show_details(
+        &self,
+        ui: &mut egui::Ui,
+        analysis: &Analysis,
+        dismissible: bool,
+    ) -> bool {
         let selected = self.selected.map(|index| {
             (
                 &analysis.graph().nodes()[index],
                 self.layout.edge_counts[index],
             )
         });
-        output_details::show(ui, analysis, selected, self.path_statistics.as_ref());
+        output_details::show(
+            ui,
+            analysis,
+            selected,
+            self.path_statistics.as_ref(),
+            dismissible,
+        )
     }
 
     pub(super) fn show_toolbar(
@@ -218,9 +229,7 @@ impl GraphView {
                     ui.set_style(style);
                     ui.set_width(350.0);
                     ui.set_max_height((ui.ctx().content_rect().height() - 70.0).max(180.0));
-                    let closed = ui.button("Schliessen").clicked();
-                    self.show_details(ui, analysis);
-                    closed
+                    self.show_details(ui, analysis, true)
                 });
             self.details_open = !(modal.inner || modal.should_close());
         } else if !compact {
