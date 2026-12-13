@@ -47,7 +47,7 @@ impl AddressHistory {
     pub fn starting_graph(&self) -> Option<Ancestry> {
         self.status
             .permits_tracing()
-            .then(|| Ancestry::new(self.outputs.iter().copied()))
+            .then(|| Ancestry::new(self.outputs.iter().cloned()))
     }
 }
 

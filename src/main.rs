@@ -27,8 +27,8 @@ fn main() -> eframe::Result {
                     source_label: "Offline-Beispiel",
                     output_labels: example::output_labels(),
                 },
-                Box::new(ExampleSource),
-                Box::new(ExampleSource),
+                Box::new(ExampleSource::default()),
+                Box::new(ExampleSource::default()),
             );
             Ok(Box::new(app))
         }),

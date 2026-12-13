@@ -9,6 +9,7 @@ mod analysis_view;
 mod graph_layout;
 mod graph_view;
 mod output_details;
+mod output_format;
 mod theme;
 
 #[cfg(test)]

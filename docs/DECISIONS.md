@@ -2,7 +2,7 @@
 
 ## Rust-Grundgerüst
 
-Ein Cargo-Paket enthält ein Bibliotheksziel für die Engine und ein Binärziel für die Desktop-App. Der Engine-Kern verwendet die Rust-Standardbibliothek.
+Ein Cargo-Paket enthält ein Bibliotheksziel für die Engine und ein Binärziel für die Desktop-App. Die Engine verwendet rust-bitcoin für Bitcoin-Datentypen und num-bigint für exakte Pfadanzahlen. Die Desktop-App formatiert Blockzeitstempel mit Chrono in UTC.
 
 Das [Manifest](../Cargo.toml) verwendet `eframe` und `egui_kittest` aus derselben Versionsreihe (0.38). Die für Linux benötigten Fenster-, Rendering- und Integrationsfeatures sind explizit aktiviert. Die [Toolchain-Datei](../rust-toolchain.toml) wählt den stabilen Rust-Kanal mit Clippy und rustfmt. [eframe-Features](https://docs.rs/crate/eframe/0.38.0/features)
 
@@ -10,7 +10,7 @@ Das [Manifest](../Cargo.toml) verwendet `eframe` und `egui_kittest` aus derselbe
 
 Die [Engine](../src/ancestry.rs) erhält die Start-Outputs und eine austauschbare Schnittstelle für Input-Referenzen und deren historische Auflösung. Die Quelle löst Referenzen im Kontext der ausgebenden Transaktion auf. Die Engine prüft die zeitliche Reihenfolge sowie Transaktions-ID und Output-Index des aufgelösten Vorgängers. Inkrementell ermittelte Knoten haben stabile Indizes für die Ansicht. Eine Breitensuche ab allen Start-Outputs aktualisiert nach jedem Untersuchungsschritt die Layer gemäss [Spezifikation](SPEC.md#44-layer).
 
-Die Engine schlägt den niedrigsten Layer mit noch nicht untersuchten Outputs vor. Fehlgeschlagene Untersuchungen bleiben für die ausdrückliche Layer-Auswahl offen. Bei einem erneuten Versuch bleiben bereits aufgelöste Inputs erhalten. Der [Beispieldatensatz](../src/example.rs) liefert bestätigte Transaktionen als lokale Testdaten.
+Die Engine schlägt den niedrigsten Layer mit noch nicht untersuchten Outputs vor. Fehlgeschlagene Untersuchungen bleiben für die ausdrückliche Layer-Auswahl offen. Bei einem erneuten Versuch bleiben bereits aufgelöste Inputs erhalten. Der [Beispieldatensatz](../src/example.rs) leitet TXIDs, Input-Referenzen und Metadaten aus drei Bitcoin-Transaktionen in synthetischen Blöcken ab. Je ein Transaktionsvorkommen erzeugt beide Ausgangs-Outputs beziehungsweise beide Zwischen-Outputs. Die Zwischen-Transaktion gibt den Coinbase-Output nach 100 Blöcken aus. [Coinbase-Reife](https://developer.bitcoin.org/devguide/block_chain.html)
 
 ## Adresshistorie und Esplora-Transport
 
@@ -26,12 +26,14 @@ Die Konsistenzprüfungen belegen im Prototyp die Abdeckung gemäss simulierter Q
 
 Der [Desktop-Einstieg](../src/main.rs) wählt die beiden Quellen und übergibt der [Desktop-App](../src/desktop.rs) die Startadresse, den Stichtag und die Beispielbeschriftungen. Der [lokale Adapter](../src/example.rs) implementiert die Historienabfrage und die Input-Auflösung mit demselben Beispieldatensatz. Für andere gültige Adressen ist die Abdeckung im Offline-Beispiel nicht überprüfbar.
 
-Der [fensterlose Analyseablauf](../src/analysis.rs) hält die Adresse, den Stichtag, den Historienstatus und den Graphen. Er stellt auch vorläufige Outputs lesend bereit und prüft bei jedem Layer-Befehl die Freigabe. Graph und Quellen werden über Bibliothekstypen und die vorhandenen Quellenschnittstellen verwendet. [Vollständigkeit der Adresshistorie](SPEC.md#121-vollständigkeit-der-adresshistorie)
+Der [fensterlose Analyseablauf](../src/analysis.rs) hält die Adresse, den Stichtag, den zeitlichen Bezugspunkt für das Output-Alter, den Historienstatus und den Graphen. Er stellt auch vorläufige Outputs lesend bereit und prüft bei jedem Layer-Befehl die Freigabe. Graph und Quellen werden über Bibliothekstypen und die vorhandenen Quellenschnittstellen verwendet. [Vollständigkeit der Adresshistorie](SPEC.md#121-vollständigkeit-der-adresshistorie)
 
 Die lokalen Quellen werden synchron aufgerufen. Vor dem Einsatz von Netzwerkquellen müssen Abrufe ausserhalb des UI-Threads laufen und Fortschritt, Unterbrechung sowie die Zuordnung verspäteter Ergebnisse zum aktiven Analysestand unterstützen. [Reorganisationen](SPEC.md#102-reorganisationen) · [Bedienbarkeit](SPEC.md#13-performance-und-benutzerfreundlichkeit)
 
 ## Graphansicht
 
-Die [Analyseansicht](../src/desktop/analysis_view.rs) zeigt den Historienstatus und gibt Layer-Anforderungen an die Desktop-App zurück. Die [Graphansicht](../src/desktop/graph_view.rs) zeichnet den Graphen über eine lesende Referenz und verwaltet Auswahl, Zoom und Verschiebung. Nach einem Layer-Schritt berechnet das [Layout](../src/desktop/graph_layout.rs) die Positionen neu. Zeilen mit unveränderter Belegung behalten ihre Position. Die [Output-Details](../src/desktop/output_details.rs) zeigen den ausgewählten Knoten.
+Die [Analyseansicht](../src/desktop/analysis_view.rs) zeigt den Historienstatus und gibt Layer-Anforderungen an die Desktop-App zurück. Die [Graphansicht](../src/desktop/graph_view.rs) zeichnet den Graphen über eine lesende Referenz und verwaltet Auswahl, Zoom und Verschiebung. Nach einem Layer-Schritt berechnet das [Layout](../src/desktop/graph_layout.rs) die Positionen neu. Zeilen mit unveränderter Belegung behalten ihre Position. Die [Output-Details](../src/desktop/output_details.rs) verwenden die [Output-Metadaten](../src/output.rs) aus der Datenquelle. Die Esplora-Historie übernimmt Betrag, Skript, Blockzeit sowie Input- und Output-Anzahl aus der bestätigten Transaktion. Eine aufgelöste Abstammungskante belegt eine Ausgabe am Stichtag. Für sonstige Outputs ohne Beleg bleibt der Status unbekannt. [Ausgabestatus](SPEC.md#71-ausgabestatus)
+
+Die [Pfadstatistik](../src/paths.rs) zählt die bekannten Pfade zum ausgewählten Output in Transaktionsreihenfolge. Sie hält je erreichendem Ausgangs-Output Anzahl, kürzeste und längste Distanz fest. Auswahl und Graphänderungen aktualisieren die Werte. [Pfadanalysen](SPEC.md#83-pfadanalysen)
 
 Die Fensterbreite bestimmt, ob der Detailbereich neben dem Graphen oder als Dialog erscheint. So bleibt der Graph bei geringer Fensterhöhe bedienbar. Beim Einpassen berücksichtigt die Kamera die gesamten Graphabmessungen und hält den Bereich der schwebenden Schaltflächen frei. Eine ungültige Adresse bleibt im Eingabefeld und die bisher geladene Analyse bleibt mit ihrer Adresse sichtbar. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten) · [Bedienbarkeit](SPEC.md#13-performance-und-benutzerfreundlichkeit)

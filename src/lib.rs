@@ -2,6 +2,8 @@ mod address_history;
 mod analysis;
 mod ancestry;
 pub mod esplora;
+mod output;
+mod paths;
 
 pub use address_history::{
     AddressHistory, AddressHistorySource, ChainCutoff, HistoryIssue, HistoryStatus,
@@ -9,6 +11,8 @@ pub use address_history::{
 };
 pub use analysis::Analysis;
 pub use ancestry::{
-    Ancestry, HistoricalTransaction, Input, Inspection, Node, OpenReason, OutPoint, Output,
-    OutputId, Source,
+    Ancestry, HistoricalTransaction, Input, Inspection, Node, OpenReason, OutPoint, OutputId,
+    Source,
 };
+pub use output::{Output, OutputMetadata, SpendStatus};
+pub use paths::{PathStatistics, RootPaths};

@@ -1,6 +1,7 @@
 use bitcoin_genealogy_explorer::{
     AddressHistory, AddressHistorySource, Analysis, ChainCutoff, HistoricalTransaction,
-    HistoryIssue, HistoryStatus, OpenReason, OutPoint, Output, OutputId, Source,
+    HistoryIssue, HistoryStatus, OpenReason, OutPoint, Output, OutputId, OutputMetadata, Source,
+    SpendStatus,
 };
 
 const ADDRESS: &str = "bc1zzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygsjg4mh7";
@@ -19,6 +20,14 @@ const ROOT: Output = Output {
     txid: [4; 32],
     block_height: CUTOFF.height,
     coinbase: false,
+    metadata: OutputMetadata {
+        value_sat: None,
+        script_pubkey: None,
+        block_time: None,
+        input_count: None,
+        output_count: None,
+        spend_status: SpendStatus::Unknown,
+    },
 };
 
 struct HistoryFixture(HistoryStatus);
@@ -67,6 +76,7 @@ impl Source for AncestryFixture {
             txid: previous.txid,
             block_height: 1,
             coinbase: true,
+            metadata: OutputMetadata::default(),
         })
     }
 }

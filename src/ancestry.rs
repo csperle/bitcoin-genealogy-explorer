@@ -1,5 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 
+use crate::{Output, SpendStatus};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct HistoricalTransaction {
     pub block_hash: [u8; 32],
@@ -10,14 +12,6 @@ pub struct HistoricalTransaction {
 pub struct OutputId {
     pub transaction: HistoricalTransaction,
     pub index: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Output {
-    pub id: OutputId,
-    pub txid: [u8; 32],
-    pub block_height: u32,
-    pub coinbase: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,9 +73,17 @@ pub struct Node {
     pub layer: usize,
     pub is_root: bool,
     pub inspection: Inspection,
+    spent_in_graph: bool,
 }
 
 impl Node {
+    pub fn spend_status(&self) -> SpendStatus {
+        match self.output.metadata.spend_status {
+            SpendStatus::Unknown if self.spent_in_graph => SpendStatus::Spent,
+            status => status,
+        }
+    }
+
     pub fn inputs(&self) -> Option<&[Input]> {
         match &self.inspection {
             Inspection::Inputs(inputs) => Some(inputs),
@@ -166,8 +168,7 @@ impl Ancestry {
     }
 
     fn trace_node(&mut self, index: usize, source: &mut (impl Source + ?Sized)) {
-        let output = self.nodes[index].output;
-        let spending = output.id.transaction;
+        let spending = self.nodes[index].output.id.transaction;
         let mut inputs =
             match std::mem::replace(&mut self.nodes[index].inspection, Inspection::Pending) {
                 Inspection::Inputs(inputs) => inputs,
@@ -194,7 +195,7 @@ impl Ancestry {
             if input.predecessor.is_err() {
                 input.predecessor = source
                     .resolve(spending, input_index, input.previous)
-                    .and_then(|candidate| self.add_predecessor(output, input.previous, candidate));
+                    .and_then(|candidate| self.add_predecessor(index, input.previous, candidate));
             }
         }
         self.nodes[index].inspection = Inspection::Inputs(inputs);
@@ -202,10 +203,11 @@ impl Ancestry {
 
     fn add_predecessor(
         &mut self,
-        spending: Output,
+        spending_index: usize,
         reference: OutPoint,
         candidate: Output,
     ) -> Result<usize, OpenReason> {
+        let spending = &self.nodes[spending_index].output;
         let predecessor = candidate.id.transaction;
         let spender = spending.id.transaction;
         let earlier = if predecessor.block_hash == spender.block_hash {
@@ -217,26 +219,36 @@ impl Ancestry {
         if !earlier || reference.txid != candidate.txid || reference.index != candidate.id.index {
             return Err(OpenReason::Inconsistent);
         }
-        if let Some(&index) = self.indices.get(&candidate.id)
-            && self.nodes[index].output != candidate
-        {
-            return Err(OpenReason::Inconsistent);
-        }
-        Ok(self.insert(candidate, false))
+        let index = if let Some(&index) = self.indices.get(&candidate.id) {
+            let output = &mut self.nodes[index].output;
+            if output.txid != candidate.txid
+                || output.block_height != candidate.block_height
+                || output.coinbase != candidate.coinbase
+            {
+                return Err(OpenReason::Inconsistent);
+            }
+            output.metadata.fill_missing(candidate.metadata);
+            index
+        } else {
+            self.insert(candidate, false)
+        };
+        self.nodes[index].spent_in_graph = true;
+        Ok(index)
     }
 
     fn insert(&mut self, output: Output, is_root: bool) -> usize {
         *self.indices.entry(output.id).or_insert_with(|| {
             let index = self.nodes.len();
             self.nodes.push(Node {
-                output,
                 layer: if is_root { 0 } else { usize::MAX },
                 is_root,
+                spent_in_graph: false,
                 inspection: if output.coinbase {
                     Inspection::Coinbase
                 } else {
                     Inspection::Pending
                 },
+                output,
             });
             index
         })
@@ -260,7 +272,7 @@ impl Ancestry {
     }
 }
 
-fn predecessors(node: &Node) -> impl Iterator<Item = usize> + '_ {
+pub(crate) fn predecessors(node: &Node) -> impl Iterator<Item = usize> + '_ {
     node.inputs()
         .into_iter()
         .flatten()

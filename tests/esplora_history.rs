@@ -261,6 +261,12 @@ fn paginates_and_passes_only_matching_outputs_at_the_cutoff_to_the_engine() {
         assert_eq!(node.output.txid, [1; 32]);
         assert_eq!(node.output.id.transaction.block_hash, [100; 32]);
         assert_eq!(node.output.id.transaction.position, 0);
+        let metadata = &node.output.metadata;
+        assert_eq!(metadata.value_sat, Some(1_000));
+        assert_eq!(metadata.block_time, Some(1_231_122_393));
+        assert_eq!(metadata.input_count, Some(1));
+        assert_eq!(metadata.output_count, Some(3));
+        assert_eq!(metadata.address().unwrap().to_string(), ADDRESS);
     }
     for (index, node) in nodes[2..].iter().enumerate() {
         assert_eq!(node.inspection, Inspection::Pending);
@@ -421,8 +427,8 @@ fn keeps_equal_txids_distinct_when_each_block_occurrence_is_known() {
     assert_eq!(report.status, HistoryStatus::CompleteAccordingToSource);
     let graph = report.starting_graph().unwrap();
     assert_eq!(graph.nodes().len(), 4);
-    let first = graph.nodes()[0].output;
-    let second = graph.nodes()[2].output;
+    let first = &graph.nodes()[0].output;
+    let second = &graph.nodes()[2].output;
     assert_eq!(first.txid, second.txid);
     assert_ne!(first.id, second.id);
 }

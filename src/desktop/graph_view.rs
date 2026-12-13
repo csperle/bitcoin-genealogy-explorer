@@ -3,11 +3,11 @@ use eframe::egui::{
     pos2, vec2,
 };
 
-use bitcoin_genealogy_explorer::{Ancestry, Inspection, Node};
+use bitcoin_genealogy_explorer::{Analysis, Ancestry, Inspection, Node, PathStatistics};
 
-use super::{graph_layout::GraphLayout, output_details, theme};
+use super::{graph_layout::GraphLayout, output_details, output_format, theme};
 
-const NODE_SIZE: Vec2 = vec2(166.0, 52.0);
+const NODE_SIZE: Vec2 = vec2(174.0, 82.0);
 const LAYER_LABEL_WIDTH: f32 = 60.0;
 const VIEWPORT_BUTTON_SIZE: f32 = 30.0;
 const VIEWPORT_BUTTON_GAP: f32 = 4.0;
@@ -16,6 +16,7 @@ const VIEWPORT_BUTTON_GAP: f32 = 4.0;
 pub(super) struct GraphView {
     layout: GraphLayout,
     selected: Option<usize>,
+    path_statistics: Option<PathStatistics>,
     camera: Camera,
     drag_anchor: Option<Pos2>,
     details_open: bool,
@@ -24,19 +25,34 @@ pub(super) struct GraphView {
 impl GraphView {
     pub(super) fn update_layout(&mut self, graph: &Ancestry) {
         self.layout = GraphLayout::new(graph);
+        self.update_path_statistics(graph);
     }
 
-    pub(super) fn selected<'a>(&self, graph: &'a Ancestry) -> Option<&'a Node> {
-        self.selected.map(|index| &graph.nodes()[index])
+    fn update_path_statistics(&mut self, graph: &Ancestry) {
+        self.path_statistics = self.selected.and_then(|index| graph.path_statistics(index));
+    }
+
+    pub(super) fn show_details(
+        &self,
+        ui: &mut egui::Ui,
+        analysis: &Analysis,
+        label: &impl Fn(&Node) -> &'static str,
+    ) {
+        let selected = self.selected.map(|index| {
+            let node = &analysis.graph().nodes()[index];
+            (node, label(node))
+        });
+        output_details::show(ui, analysis, selected, self.path_statistics.as_ref());
     }
 
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
-        graph: &Ancestry,
+        analysis: &Analysis,
         label: &impl Fn(&Node) -> &'static str,
         compact: bool,
     ) {
+        let graph = analysis.graph();
         let previous_camera = self.camera;
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new("Abstammungsgraph").strong());
@@ -137,7 +153,7 @@ impl GraphView {
                     ui.set_width(350.0);
                     ui.set_max_height((ui.ctx().content_rect().height() - 70.0).max(180.0));
                     let closed = ui.button("Schliessen").clicked();
-                    output_details::show(ui, self.selected(graph).map(|node| (node, label(node))));
+                    self.show_details(ui, analysis, label);
                     closed
                 });
             self.details_open = !(modal.inner || modal.should_close());
@@ -280,8 +296,9 @@ impl GraphView {
                 ui.scope_id().with(("output", index)),
                 Sense::click(),
             );
-            if hit.clicked() {
+            if hit.clicked() && self.selected != Some(index) {
                 self.selected = Some(index);
+                self.update_path_statistics(graph);
                 ui.ctx().request_repaint();
             }
             if hit.hovered() {
@@ -290,11 +307,6 @@ impl GraphView {
             let selected = self.selected == Some(index);
             let label = label(node);
             hit.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
-            let caption = node_caption(node);
-            if self.camera.zoom < 0.65 {
-                hit.clone().on_hover_text(format!("{label} · {caption}"));
-            }
-
             let (fill, accent) = if node.output.coinbase {
                 (theme::SUCCESS_SURFACE, theme::SUCCESS)
             } else if node.is_root {
@@ -324,23 +336,41 @@ impl GraphView {
                 3.0 * scale,
                 if open { theme::ACCENT } else { accent },
             );
+            let caption = node_caption(node);
+            let detail = scale >= 0.9;
+            if !detail {
+                hit.on_hover_text(format!("{label} · {caption}"));
+            }
             if scale >= 0.65 {
                 let text_start = rect.left_center() + vec2(22.0 * scale, 0.0);
                 let text_painter = graph_painter.with_clip_rect(rect.shrink(4.0 * scale));
+                let title_offset = if detail { -28.0 } else { -8.0 };
                 text_painter.text(
-                    text_start - vec2(0.0, 8.0 * scale),
+                    text_start + vec2(0.0, title_offset * scale),
                     Align2::LEFT_CENTER,
                     label,
                     FontId::proportional(14.0 * scale),
                     theme::TEXT,
                 );
+                let caption_offset = if detail { -11.0 } else { 10.0 };
                 text_painter.text(
-                    text_start + vec2(0.0, 10.0 * scale),
+                    text_start + vec2(0.0, caption_offset * scale),
                     Align2::LEFT_CENTER,
                     caption,
                     FontId::monospace(11.0 * scale),
                     if open { theme::ACCENT } else { accent },
                 );
+                if detail {
+                    for (row, text) in node_metadata(node).into_iter().enumerate() {
+                        text_painter.text(
+                            text_start + vec2(0.0, (3.0 + 13.0 * row as f32) * scale),
+                            Align2::LEFT_CENTER,
+                            text,
+                            FontId::proportional(11.0 * scale),
+                            theme::TEXT,
+                        );
+                    }
+                }
             }
         }
     }
@@ -442,6 +472,23 @@ fn node_caption(node: &Node) -> String {
         Inspection::Inputs(_) => "Inputs offen",
     };
     format!("Output #{} · {status}", node.output.id.index)
+}
+
+fn node_metadata(node: &Node) -> [String; 3] {
+    let output = &node.output;
+    let amount = output
+        .metadata
+        .value_sat
+        .map(output_format::btc)
+        .unwrap_or_else(|| "Betrag unbekannt".to_owned());
+    let mut block = format!("Block {}", output.block_height);
+    if output.coinbase {
+        let date = output_format::block_time(output)
+            .map(|time| time.format("%d.%m.%Y").to_string())
+            .unwrap_or_else(|| "Datum offen".to_owned());
+        block.push_str(&format!(" · {date}"));
+    }
+    [output_format::short_identity(output), amount, block]
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

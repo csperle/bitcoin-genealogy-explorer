@@ -1,3 +1,5 @@
+use std::time::SystemTime;
+
 use crate::{
     AddressHistorySource, Ancestry, ChainCutoff, HistoryStatus, MainnetAddressError, Source,
     load_address_history,
@@ -8,6 +10,7 @@ pub struct Analysis {
     address: String,
     cutoff: ChainCutoff,
     history_status: HistoryStatus,
+    started_at: SystemTime,
     graph: Ancestry,
 }
 
@@ -17,12 +20,14 @@ impl Analysis {
         cutoff: ChainCutoff,
         source: &mut dyn AddressHistorySource,
     ) -> Result<Self, MainnetAddressError> {
+        let started_at = SystemTime::now();
         let address = address.trim();
         let history = load_address_history(address, cutoff, source)?;
         Ok(Self {
             address: address.to_owned(),
             cutoff: history.cutoff,
             history_status: history.status,
+            started_at,
             graph: Ancestry::new(history.outputs),
         })
     }
@@ -37,6 +42,10 @@ impl Analysis {
 
     pub fn history_status(&self) -> HistoryStatus {
         self.history_status
+    }
+
+    pub fn started_at(&self) -> SystemTime {
+        self.started_at
     }
 
     pub fn can_trace(&self) -> bool {

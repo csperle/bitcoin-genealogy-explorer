@@ -51,7 +51,7 @@ fn draws_the_app_icon_beside_the_title_at_both_window_widths() {
 
 #[test]
 fn welcomes_the_user_until_an_analysis_is_loaded() {
-    let mut app = build_app(ExampleSource, ExampleSource);
+    let mut app = build_app(ExampleSource::default(), ExampleSource::default());
     let texture = app.state().welcome_icon.id();
     for size in [vec2(1120.0, 720.0), vec2(500.0, 360.0)] {
         app.set_size(size);
@@ -102,7 +102,7 @@ impl AddressHistorySource for HistoryFixture {
             example::graph()
                 .nodes()
                 .iter()
-                .map(|node| node.output)
+                .map(|node| node.output.clone())
                 .collect()
         } else {
             Vec::new()
@@ -116,7 +116,7 @@ impl AddressHistorySource for HistoryFixture {
 }
 
 fn harness(source: HistoryFixture) -> Harness<'static, ExplorerApp> {
-    build_app(source, ExampleSource)
+    build_app(source, ExampleSource::default())
 }
 
 #[test]
@@ -189,7 +189,10 @@ fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() 
     app.get_by_label(FIRST_LAYER).click();
     app.run();
     app.get_by_label("Gemeinsamer Vorfahr");
-    assert!(app.query_by_label("Coinbase").is_none());
+    assert!(
+        app.query_by_role_and_label(Role::Button, "Coinbase")
+            .is_none()
+    );
 }
 
 #[test]
@@ -218,7 +221,7 @@ fn reports_no_historical_hits_only_for_confirmed_coverage() {
 }
 
 fn example_harness() -> Harness<'static, ExplorerApp> {
-    let mut app = build_app(ExampleSource, ExampleSource);
+    let mut app = build_app(ExampleSource::default(), ExampleSource::default());
     app.get_by_label(LOAD_HISTORY).click();
     app.run();
     app
@@ -235,7 +238,10 @@ fn tracing_layers_preserves_selection_and_visible_layout() {
     let root = app.get_by_role_and_label(Role::Button, "Ausgang A").rect();
     app.get_by_label("Ausgang B");
     assert!(app.query_by_label("Gemeinsamer Vorfahr").is_none());
-    assert!(app.query_by_label("Coinbase").is_none());
+    assert!(
+        app.query_by_role_and_label(Role::Button, "Coinbase")
+            .is_none()
+    );
     assert_eq!(analysis(app.state()).graph().edges().count(), 0);
 
     app.get_by_role_and_label(Role::Button, "Ausgang A").click();
@@ -249,7 +255,10 @@ fn tracing_layers_preserves_selection_and_visible_layout() {
     app.run();
     let shared = app.get_by_label("Gemeinsamer Vorfahr").rect();
     app.get_by_label("Weiterer Vorfahr");
-    assert!(app.query_by_label("Coinbase").is_none());
+    assert!(
+        app.query_by_role_and_label(Role::Button, "Coinbase")
+            .is_none()
+    );
     let state = analysis(app.state());
     assert_eq!(state.graph().next_layer(), Some(1));
     assert_eq!(
@@ -263,7 +272,7 @@ fn tracing_layers_preserves_selection_and_visible_layout() {
 
     app.get_by_label(SECOND_LAYER).click();
     app.run();
-    app.get_by_label("Coinbase");
+    app.get_by_role_and_label(Role::Button, "Coinbase");
     assert_eq!(app.get_by_label("Gemeinsamer Vorfahr").rect(), shared);
     assert_eq!(
         app.get_by_role_and_label(Role::Button, "Ausgang A").rect(),
@@ -282,11 +291,12 @@ fn tracing_layers_preserves_selection_and_visible_layout() {
 fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
     struct AmbiguousSource {
         ambiguous: Rc<Cell<bool>>,
+        example: ExampleSource,
     }
 
     impl Source for AmbiguousSource {
         fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
-            example::ExampleSource.inputs(transaction)
+            self.example.inputs(transaction)
         }
 
         fn resolve(
@@ -295,19 +305,20 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
             input_index: usize,
             previous: OutPoint,
         ) -> Result<Output, OpenReason> {
-            if self.ambiguous.get() && previous.index == 2 {
+            if self.ambiguous.get() && previous.index == 1 {
                 Err(OpenReason::Ambiguous)
             } else {
-                example::ExampleSource.resolve(spending, input_index, previous)
+                self.example.resolve(spending, input_index, previous)
             }
         }
     }
 
     let ambiguous = Rc::new(Cell::new(true));
     let mut app = build_app(
-        ExampleSource,
+        ExampleSource::default(),
         AmbiguousSource {
             ambiguous: Rc::clone(&ambiguous),
+            example: ExampleSource::default(),
         },
     );
     app.get_by_label(LOAD_HISTORY).click();
@@ -317,12 +328,13 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
     app.get_by_role_and_label(Role::Button, "Ausgang A").click();
     app.run();
     app.get_by_label("Input 1 · mehrdeutig");
-    app.get_by_label(&format!("{}:2", "c3".repeat(32)));
+    let previous = analysis(app.state()).graph().nodes()[0].inputs().unwrap()[1].previous;
+    app.get_by_label(&format!("{}:1", hex::encode(previous.txid)));
     assert!(app.query_by_label("Weiterer Vorfahr").is_none());
 
     app.get_by_label(SECOND_LAYER).click();
     app.run();
-    app.get_by_label("Coinbase");
+    app.get_by_role_and_label(Role::Button, "Coinbase");
     assert!(!analysis(app.state()).graph().paths_complete());
 
     ambiguous.set(false);
@@ -477,4 +489,38 @@ fn narrow_workspace_opens_output_details_on_demand() {
     app.get_by_label("Schliessen").click();
     app.run();
     assert!(app.query_by_label("Output-Details").is_none());
+}
+
+#[test]
+fn node_labels_show_metadata_at_readable_zoom() {
+    fn paints(app: &Harness<'_, ExplorerApp>, label: &str) -> bool {
+        app.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.job.text == label)
+        })
+    }
+
+    let mut app = example_harness();
+    app.get_by_label(FIRST_LAYER).click();
+    app.run();
+    app.get_by_label(SECOND_LAYER).click();
+    app.run();
+
+    assert!(paints(&app, "bc1zzyg3…jg4mh7"));
+    assert!(paints(&app, "Skript 51"));
+    assert!(paints(&app, "1,5 BTC"));
+    assert!(paints(&app, "Block 840101"));
+    assert!(paints(&app, "3,125 BTC"));
+    let date = "Block 840000 · 20.04.2024";
+    assert!(app.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Text(text)
+            if text.galley.job.text == date
+            && clipped.clip_rect.contains_rect(text.visual_bounding_rect()))
+    }));
+
+    app.get_by_role_and_label(Role::Button, "Verkleinern")
+        .click();
+    app.run();
+    assert!(paints(&app, "Ausgang A"));
+    assert!(!paints(&app, "Skript 51"));
+    assert!(!paints(&app, "3,125 BTC"));
 }

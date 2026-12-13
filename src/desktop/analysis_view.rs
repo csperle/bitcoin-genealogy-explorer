@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use bitcoin_genealogy_explorer::{Analysis, Ancestry, HistoryIssue, HistoryStatus, Node, OutputId};
 use eframe::egui::{self, RichText, vec2};
 
-use super::{graph_view::GraphView, output_details, theme};
+use super::{graph_view::GraphView, theme};
 
 pub(super) fn show(
     ui: &mut egui::Ui,
@@ -96,13 +96,13 @@ pub(super) fn show(
             }
         })
     };
-    workspace(ui, graph, view, &label);
+    workspace(ui, analysis, view, &label);
     requested_layer
 }
 
 fn workspace(
     ui: &mut egui::Ui,
-    graph: &Ancestry,
+    analysis: &Analysis,
     view: &mut GraphView,
     label: &impl Fn(&Node) -> &'static str,
 ) {
@@ -120,7 +120,7 @@ fn workspace(
             vec2(graph_width, height),
             egui::Layout::top_down(egui::Align::LEFT),
             |ui| {
-                view.show(ui, graph, label, compact);
+                view.show(ui, analysis, label, compact);
             },
         );
         if !compact {
@@ -130,10 +130,7 @@ fn workspace(
                 |ui| {
                     theme::panel(theme::SURFACE).show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
-                        output_details::show(
-                            ui,
-                            view.selected(graph).map(|node| (node, label(node))),
-                        );
+                        view.show_details(ui, analysis, label);
                     });
                 },
             );

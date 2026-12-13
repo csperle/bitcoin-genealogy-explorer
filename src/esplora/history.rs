@@ -128,6 +128,7 @@ impl<T: Transport> Esplora<T> {
                     txid,
                     block_height: height,
                     coinbase,
+                    metadata: transaction.output_metadata(index, script),
                 }));
             }
         }

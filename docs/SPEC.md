@@ -172,6 +172,8 @@ Folgende Elemente sollen eindeutig unterscheidbar sein:
 
 Ein Knoten kann gleichzeitig mehrere dieser Eigenschaften besitzen.
 
+Bei ausreichender Zoomstufe zeigt jeder Knoten den Output-Index, die verkürzte Bitcoin-Adresse, den BTC-Betrag und die Blockhöhe, soweit diese Informationen verfügbar sind. Für Outputs ohne Adresse dient das Ausgabeskript als Beschriftung. Coinbase-Knoten zeigen zusätzlich das Blockdatum. Der angezeigte BTC-Betrag gehört zum jeweiligen Coinbase-Output.
+
 ### 6.2 Interaktionsmöglichkeiten
 
 Die Graphansicht soll folgende Funktionen bereitstellen:
