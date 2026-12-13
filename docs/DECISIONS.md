@@ -47,3 +47,7 @@ Die Fensterbreite bestimmt, ob der Detailbereich neben dem Graphen oder als Dial
 ### Graphsuche
 
 Die [Engine](../src/ancestry.rs) vergleicht Adresssuchen mit dem exakten Mainnet-Ausgabeskript und TXID-Suchen mit der vollständigen ID in Anzeigereihenfolge. Sie gibt die stabilen Knotenindizes aller Treffer zurück. Die [Suchoberfläche](../src/desktop/graph_search.rs) aktualisiert die Trefferliste bei einer Eingabeänderung und wenn die Graphansicht einen aktualisierten Graphen übernimmt. Die Liste liegt in einem Popover über der Arbeitsfläche und zeigt Output-Index, Blockhöhe und Transaktionsposition. Im Kurzhinweis steht der Block-Hash. Längere Trefferlisten rendern nur die Zeilen im sichtbaren Bereich. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten)
+
+### Analyse-Statistik
+
+Die [Engine](../src/statistics.rs) aggregiert die [allgemeinen Kennzahlen](SPEC.md#81-allgemeine-kennzahlen) beim Laden der Historie und nach jedem Layer-Schritt. Der [Analysestand](../src/analysis.rs) enthält den Graphen und seine Kennzahlen, sodass die Desktop-App sie gemeinsam übernimmt. Die [Übersicht](../src/desktop/analysis_statistics.rs) liest den aktuellen Untersuchungs-Layer aus dem Worker-Status und zeigt die Verteilung der bekannten Outputs als segmentierten Balken mit absoluten Zahlen. «Statistik» steht neben «Graphsuche» und wechselt im breiten Fenster den Inhalt der Seitenleiste. Der aktive Zustand verwendet die blaugrauen Farben der Graphansicht. Im schmalen Fenster öffnet die Schaltfläche einen scrollbaren Dialog.

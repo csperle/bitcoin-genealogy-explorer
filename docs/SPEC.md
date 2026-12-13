@@ -268,6 +268,8 @@ Die Anwendung soll neben dem Graphen eine statistische Übersicht über die bish
 
 Unterschiedliche Transaktionen werden anhand ihres konkreten Blockvorkommens gezählt. Die Anzahl der Graphverbindungen zählt die Kanten des Output-Graphen.
 
+Die Übersicht zählt Coinbase-Endpunkte separat von untersuchten Outputs. Offene Input-Referenzen werden je betroffenem Output gezählt. Fehlt der Betrag eines ermittelten Ausgangs-Outputs, bleibt der Gesamtbetrag unbekannt. Der aktuelle Untersuchungs-Layer bezeichnet den Layer eines laufenden Untersuchungsschritts.
+
 ### 8.2 Coinbase-Herkunft
 
 Für die bisher erreichten Coinbase-Transaktionen sollen folgende Informationen ausgewertet werden:
@@ -515,6 +517,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Gemeinsamer Vorfahre | Ein Knoten mit sämtlichen zugehörigen Verbindungen |
 | Zwei untersuchte Outputs einer Transaktion mit drei Inputs | Zwei eigenständige Output-Knoten mit insgesamt sechs Kanten zu den drei Vorgänger-Outputs. Die tatsächliche Input-Anzahl der Transaktion ist drei |
 | Offline-Referenzgraph mit zwei Ausgangs-Outputs, zwei gemeinsamen Vorgänger-Outputs und einem Coinbase-Output | Die Coinbase hat vier bekannte Pfade, je zwei Pfade mit zwei Schritten von jedem Ausgangs-Output. Jeder Ausgangs-Output hat einen eigenen Pfad mit null Schritten. Für den Coinbase-Output zeigt die Detailansicht einen tatsächlichen Transaktions-Input, null Kanten zu Vorgänger-Outputs und zwei anliegende Graphkanten |
+| Statistik des Offline-Referenzgraphs | Die Übersicht zeigt nach dem Laden 2 Outputs, 1 Transaktionsvorkommen und 0 Kanten. Nach den Layer-Schritten zeigt sie erst 4 Outputs, 2 Transaktionsvorkommen und 4 Kanten, dann 5 Outputs, 3 Transaktionsvorkommen und 6 Kanten. Mit abgeschlossener Rückverfolgung entfällt «Vorläufig» |
 | Wiederverwendete Adresse | Unterschiedliche Outputs bleiben unterscheidbar |
 | Graphsuche nach einer wiederverwendeten Adresse oder mehrfach vorkommenden TXID | Alle passenden Outputs erscheinen einzeln. Nach einem Layer-Schritt umfasst die Suche auch neu gefundene Outputs. Die Auswahl zentriert den Treffer bei gleicher Zoomstufe |
 | Ausgangsknoten ist gleichzeitig Vorfahre | Ein Knoten in Layer 0, sämtliche Kanten bleiben erhalten. Der eigene Null-Kanten-Pfad und die Pfade anderer Ausgangsknoten werden gezählt |

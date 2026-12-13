@@ -3,7 +3,8 @@ use chrono::{DateTime, Utc};
 
 pub(super) const UNKNOWN: &str = "Nicht verfügbar";
 
-pub(super) fn btc(value: u64) -> String {
+pub(super) fn btc(value: impl Into<u128>) -> String {
+    let value = value.into();
     let fraction = value % 100_000_000;
     let whole = number(value / 100_000_000);
     if fraction == 0 {

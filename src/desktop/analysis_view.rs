@@ -4,6 +4,7 @@ use bitcoin_genealogy_explorer::{Analysis, Ancestry, HistoryIssue, HistoryStatus
 use eframe::egui::{self, RichText, vec2};
 
 use super::{
+    analysis_statistics,
     graph_view::GraphView,
     layer_worker::LayerTrace,
     output_format::{number, quantity},
@@ -21,6 +22,7 @@ pub(super) fn show(
     view: &mut GraphView,
     trace: &LayerTrace,
     history_running: bool,
+    statistics_open: &mut bool,
 ) -> Option<usize> {
     let graph = analysis.graph();
     let can_trace = analysis.can_trace();
@@ -100,41 +102,33 @@ pub(super) fn show(
         })
         .inner;
 
-    if graph.nodes().is_empty() {
-        if can_trace {
-            empty(
-                ui,
-                "Keine historischen Treffer.",
-                "Für diese Adresse wurden am Stichtag keine Outputs gefunden.",
-            );
-        } else {
-            empty(
-                ui,
-                "Adresshistorie offen",
-                "Lade die Historie erneut, um die Abdeckung am Stichtag zu prüfen.",
-            );
-        }
-        return None;
-    }
-    if !can_trace {
+    if !can_trace && !graph.nodes().is_empty() {
         ui.colored_label(
             theme::ACCENT,
             "Vorläufiger Layer 0 · Rückverfolgung gesperrt.",
         );
     }
 
-    workspace(ui, analysis, view);
+    workspace(ui, analysis, view, trace, statistics_open);
     requested_layer
 }
 
-fn workspace(ui: &mut egui::Ui, analysis: &Analysis, view: &mut GraphView) {
+fn workspace(
+    ui: &mut egui::Ui,
+    analysis: &Analysis,
+    view: &mut GraphView,
+    trace: &LayerTrace,
+    statistics_open: &mut bool,
+) {
     let width = ui.available_width();
     let height = ui.available_height().max(88.0);
     let columns_width = width - ui.spacing().item_spacing.x;
     let inspector_width = (columns_width - MIN_GRAPH_WIDTH).min(MAX_INSPECTOR_WIDTH);
+    let has_graph = !analysis.graph().nodes().is_empty();
     let compact = inspector_width < MIN_INSPECTOR_WIDTH;
+    let single_pane = compact || (!has_graph && !*statistics_open);
     ui.horizontal_top(|ui| {
-        let graph_width = if compact {
+        let graph_width = if single_pane {
             width
         } else {
             columns_width - inspector_width
@@ -143,21 +137,50 @@ fn workspace(ui: &mut egui::Ui, analysis: &Analysis, view: &mut GraphView) {
             vec2(graph_width, height),
             egui::Layout::top_down(egui::Align::LEFT),
             |ui| {
-                view.show(ui, analysis, compact);
+                let target = view.show_toolbar(ui, analysis.graph(), compact, statistics_open);
+                if has_graph {
+                    view.show(ui, analysis, compact, target);
+                } else if analysis.can_trace() {
+                    empty(
+                        ui,
+                        "Keine historischen Treffer.",
+                        "Für diese Adresse wurden am Stichtag keine Outputs gefunden.",
+                    );
+                } else {
+                    empty(
+                        ui,
+                        "Adresshistorie offen",
+                        "Lade die Historie erneut, um die Abdeckung am Stichtag zu prüfen.",
+                    );
+                }
+                if compact && *statistics_open {
+                    analysis_statistics::show_modal(ui, analysis, trace, statistics_open);
+                }
             },
         );
-        if !compact {
+        if !single_pane {
             ui.allocate_ui_with_layout(
                 vec2(inspector_width, height),
                 egui::Layout::top_down(egui::Align::LEFT),
                 |ui| {
-                    theme::panel(theme::SURFACE).show(ui, |ui| {
-                        ui.set_min_size(ui.available_size());
-                        view.show_details(ui, analysis);
-                    });
+                    if *statistics_open {
+                        statistics_panel(ui, analysis, trace);
+                    } else if has_graph {
+                        theme::panel(theme::SURFACE).show(ui, |ui| {
+                            ui.set_min_size(ui.available_size());
+                            view.show_details(ui, analysis);
+                        });
+                    }
                 },
             );
         }
+    });
+}
+
+fn statistics_panel(ui: &mut egui::Ui, analysis: &Analysis, trace: &LayerTrace) {
+    theme::panel(theme::SURFACE).show(ui, |ui| {
+        ui.set_min_size(ui.available_size());
+        analysis_statistics::show(ui, analysis, trace, false);
     });
 }
 

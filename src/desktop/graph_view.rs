@@ -6,7 +6,8 @@ use eframe::egui::{
 use bitcoin_genealogy_explorer::{Analysis, Ancestry, Inspection, Node, PathStatistics};
 
 use super::{
-    graph_layout::GraphLayout, graph_search::GraphSearch, output_details, output_format, theme,
+    analysis_statistics, graph_layout::GraphLayout, graph_search::GraphSearch, output_details,
+    output_format, theme,
 };
 
 const NODE_SIZE: Vec2 = vec2(174.0, 82.0);
@@ -64,11 +65,19 @@ impl GraphView {
         output_details::show(ui, analysis, selected, self.path_statistics.as_ref());
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, analysis: &Analysis, compact: bool) {
-        let graph = analysis.graph();
-        let previous_camera = self.camera;
-        let toolbar = ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new("Abstammungsgraph").strong());
+    pub(super) fn show_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        graph: &Ancestry,
+        compact: bool,
+        statistics_open: &mut bool,
+    ) -> Option<usize> {
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(if compact { "Graph" } else { "Abstammungsgraph" });
+            if graph.nodes().is_empty() {
+                analysis_statistics::toggle(ui, statistics_open);
+                return None;
+            }
             if !compact {
                 ui.weak(output_format::quantity(
                     graph.nodes().len(),
@@ -76,12 +85,12 @@ impl GraphView {
                     "Outputs",
                 ));
             }
-            if previous_camera.zoom < 0.01 {
+            if self.camera.zoom < 0.01 {
                 ui.weak("< 1 %");
             } else {
                 ui.weak(format!(
                     "{} %",
-                    output_format::number((previous_camera.zoom * 100.0).round() as u32)
+                    output_format::number((self.camera.zoom * 100.0).round() as u32)
                 ));
             }
             if compact
@@ -90,6 +99,7 @@ impl GraphView {
                     .clicked()
             {
                 self.details_open = true;
+                *statistics_open = false;
             }
             if !self.layout.groups.is_empty() {
                 let label = if compact {
@@ -100,8 +110,25 @@ impl GraphView {
                 ui.checkbox(&mut self.group_transactions, label)
                     .on_hover_text("Nach Transaktion gruppieren");
             }
-            self.search.show(ui, graph, self.selected)
-        });
+            let target = self.search.show(ui, graph, self.selected);
+            analysis_statistics::toggle(ui, statistics_open);
+            if target.is_some() && compact {
+                *statistics_open = false;
+            }
+            target
+        })
+        .inner
+    }
+
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        analysis: &Analysis,
+        compact: bool,
+        target: Option<usize>,
+    ) {
+        let graph = analysis.graph();
+        let previous_camera = self.camera;
         let hint = !compact;
         let hint_height = if hint {
             ui.text_style_height(&egui::TextStyle::Small) + ui.spacing().item_spacing.y
@@ -151,7 +178,7 @@ impl GraphView {
             }
         }
 
-        if let Some(index) = toolbar.inner {
+        if let Some(index) = target {
             self.select(graph, index);
             self.camera.pan += plot.center() - self.node_rect(index, canvas).center();
         }

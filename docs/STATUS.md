@@ -13,6 +13,7 @@ Stand vom 13. Dezember 2026.
 - Eine eingegebene Mainnet-Adresse lässt sich fensterlos validieren und ihre [Adresshistorie am festen Stichtag](DECISIONS.md#adresshistorie-und-esplora-transport) mit dem simulierten Esplora-Transport ermitteln und an die Engine übergeben.
 - Die [Graphknoten](SPEC.md#61-visuelle-unterscheidung) verwenden verkürzte Adressen oder Skripte als Hauptbeschriftung. Die zuschaltbare Transaktionsgruppierung rahmt benachbarte Outputs eines historischen Vorkommens ein. Die [Output-Details](SPEC.md#7-informationen-zu-einzelnen-knoten) sind aufklappbar und weisen die [drei Input- und Kantenzahlen](SPEC.md#42-kanten) getrennt aus.
 - Die [Graphsuche](DECISIONS.md#graphsuche) findet Outputs im bereits geladenen Abstammungsgraphen und bindet die Treffer an die bestehende Knotenauswahl.
+- Die [Analyse-Statistik](DECISIONS.md#analyse-statistik) zeigt die allgemeinen Kennzahlen des geladenen Graphen und kennzeichnet sie bei unvollständiger Analyse als vorläufig.
 
 ## Implementierung und Prüfungen
 
@@ -27,6 +28,7 @@ Stand vom 13. Dezember 2026.
 - In der gestarteten App unter Xvfb mit Mesa-Software-Rendering wurden beide Layer-Schritte bis zur Coinbase geprüft. Mit einer verzögerten Input-Quelle wurden Auswahl und Zoom während der Layer-Untersuchung, der Abbruch, die erhaltenen Kanten und die Fortsetzung geprüft. Die Anzeige zeigte auch im schmalen Fenster den Output-Zähler, offene Ergebnisse und die neu ermittelte Gesamtzahl nach erneutem Start.
 - In der gestarteten App unter Xvfb mit Mesa-Software-Rendering wurden die Layer-Schritte bis zur Coinbase, die Output-Auswahl, die Transaktionsgruppierung und die aufklappbaren Output-Details geprüft. Die Seitenleiste zeigt Betrag und Ausgabestatus des Coinbase-Outputs im Standardfenster einzeilig. Der Wechsel von der Seitenleiste zum Detaildialog wurde beim Verkleinern des Fensters geprüft.
 - Die [Engine-Tests](../tests/ancestry.rs) prüfen die Graphsuche mit wiederverwendeten Adressen, mehreren Outputs und historischen TXID-Duplikaten. Der [GUI-Test](../src/desktop/tests.rs) prüft die aktualisierte Trefferliste nach Layer-Schritten, die Navigation bei gleicher Zoomstufe und den Detaildialog. In der gestarteten App unter Xvfb mit Mesa-Software-Rendering wurden Adresssuche und TXID-Suche, die Auswahl mit Enter sowie der Sprung zur zuvor ausserhalb des Ausschnitts liegenden Coinbase und deren Details bei 500 × 360 Pixeln geprüft.
+- Die [Statistiktests](../src/example.rs) prüfen die Kennzahlen von Layer 0 bis zur Coinbase. [Engine-Tests](../tests/ancestry.rs) prüfen historische TXID-Duplikate, Coinbase-Geschwister, fehlende Beträge und nachträglich aufgelöste Inputs. [GUI-Tests](../src/desktop/tests.rs) prüfen die Anordnung und den aktiven Zustand der Schaltfläche in der Werkzeugleiste, sichtbare Kennzahlen, den laufenden Untersuchungs-Layer, die Vollständigkeitsanzeige und den Wechsel zurück zum Graphen. In der gestarteten App unter Xvfb mit Mesa-Software-Rendering wurden die Seitenleiste über beide Layer-Schritte sowie das Öffnen, Scrollen und Schliessen des Dialogs bei 500 × 360 Pixeln geprüft.
 
 ## Nächste Schritte
 

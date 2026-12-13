@@ -377,6 +377,10 @@ fn keeps_historical_occurrences_of_an_identical_outpoint_distinct() {
     graph.trace_layer(0, &mut source);
     assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 2)]);
     assert!(!graph.paths_complete());
+    let statistics = graph.statistics();
+    assert_eq!(statistics.unresolved, 1);
+    assert_eq!(statistics.open_inputs, 1);
+    assert_eq!(statistics.coinbase_transactions, 1);
 
     source.set_resolution(&roots[1], 0, Ok(newer.clone()));
     graph.trace_layer(0, &mut source);
@@ -386,6 +390,35 @@ fn keeps_historical_occurrences_of_an_identical_outpoint_distinct() {
     assert_eq!(outpoint(&older), outpoint(&newer));
     assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 2), (1, 3)]);
     assert!(graph.paths_complete());
+    let statistics = graph.statistics();
+    assert_eq!(statistics.unresolved, 0);
+    assert_eq!(statistics.open_inputs, 0);
+    assert_eq!(statistics.transactions, 4);
+    assert_eq!(statistics.coinbase_transactions, 2);
+    assert_eq!(statistics.coinbase_blocks, 2);
+}
+
+#[test]
+fn statistics_distinguish_coinbase_siblings_and_missing_root_values() {
+    let empty = Ancestry::new([]).statistics();
+    assert_eq!(empty.deepest_layer, None);
+    assert_eq!(empty.received_sat, Some(0));
+
+    let mut first = output(1, 0, 0);
+    let mut sibling = output(1, 0, 1);
+    first.metadata.value_sat = Some(u64::MAX);
+    let missing_value = Ancestry::new([first.clone(), sibling.clone()]).statistics();
+    assert_eq!(missing_value.received_sat, None);
+    assert_eq!(missing_value.coinbase_outputs, 2);
+    assert_eq!(missing_value.coinbase_transactions, 1);
+    assert_eq!(missing_value.coinbase_blocks, 1);
+    assert_eq!(missing_value.pending, 0);
+    assert_eq!(missing_value.inspected, 0);
+    assert_eq!(missing_value.open_inputs, 0);
+
+    sibling.metadata.value_sat = Some(1);
+    let both_values = Ancestry::new([first, sibling]).statistics();
+    assert_eq!(both_values.received_sat, Some(u128::from(u64::MAX) + 1));
 }
 
 #[test]

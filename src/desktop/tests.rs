@@ -261,11 +261,17 @@ fn reports_no_historical_hits_only_for_confirmed_coverage() {
     );
     assert!(app.query_by_label("Keine historischen Treffer.").is_none());
     assert!(app.query_by_label(FIRST_LAYER).is_none());
+    app.get_by_role_and_label(Role::Button, "Statistik").click();
+    app.run();
+    app.get_by_label("Vorläufig");
+    assert_summary(&app, "Entdeckte Outputs", "0");
 
     *status.lock().unwrap() = HistoryStatus::CompleteAccordingToSource;
     load_history(&mut app);
     app.get_by_label("Keine historischen Treffer.");
     assert!(app.query_by_label(FIRST_LAYER).is_none());
+    app.get_by_label("Vollständig");
+    assert!(app.query_by_label("Vorläufig").is_none());
 }
 
 #[test]
@@ -437,6 +443,103 @@ fn example_harness() -> Harness<'static, ExplorerApp> {
     app
 }
 
+fn assert_statistic(app: &Harness<'_, ExplorerApp>, label: &str, value: &str) {
+    let label_rect = app.get_by_label(label).rect();
+    assert!(
+        app.query_all_by_label(value)
+            .any(|node| node.rect().left() > label_rect.right()
+                && label_rect.y_range().contains(node.rect().center().y)),
+        "expected {value} beside {label}"
+    );
+}
+
+fn assert_summary(app: &Harness<'_, ExplorerApp>, label: &str, value: &str) {
+    let label_rect = app.get_by_label(label).rect();
+    assert!(
+        app.query_all_by_label(value).any(|node| {
+            let rect = node.rect();
+            (rect.left() - label_rect.left()).abs() < 1.0
+                && (0.0..=12.0).contains(&(rect.top() - label_rect.bottom()))
+        }),
+        "expected {value} below {label}"
+    );
+}
+
+#[test]
+fn updates_statistics_after_each_layer_and_marks_the_completed_analysis() {
+    let mut app = example_harness();
+    assert!(app.query_by_label("Analyse-Statistik").is_none());
+    let root = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
+    let search = app.get_by_role_and_label(Role::Button, "Graphsuche").rect();
+    let statistics = app.get_by_role_and_label(Role::Button, "Statistik");
+    assert!(statistics.rect().left() >= search.right());
+    assert_eq!(statistics.rect().center().y, search.center().y);
+    statistics.click();
+    app.run();
+    let active_button = app.get_by_role_and_label(Role::Button, "Statistik").rect();
+    assert!(app.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Rect(rect)
+            if (rect.rect.center() - active_button.center()).length() < 1.0
+                && rect.fill == theme::GRAPH_GUIDE
+                && rect.stroke.color == theme::GRAPH_EDGE)
+    }));
+    let heading = app.get_by_label("Analyse-Statistik").rect();
+    assert!(heading.left() > root.right());
+    assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
+    app.get_by_label("Vorläufig");
+    assert_statistic(&app, "Historische Zahlungseingänge", "3,1248 BTC");
+    assert_summary(&app, "Entdeckte Outputs", "2");
+    assert_statistic(&app, "Transaktionsvorkommen", "1");
+    assert_summary(&app, "Graphkanten", "0");
+
+    trace_layer(&mut app, FIRST_LAYER);
+    app.get_by_label("Vorläufig");
+    assert_summary(&app, "Entdeckte Outputs", "4");
+    assert_statistic(&app, "Transaktionsvorkommen", "2");
+    assert_summary(&app, "Graphkanten", "4");
+
+    trace_layer(&mut app, SECOND_LAYER);
+    app.get_by_label("Vollständig");
+    assert!(app.query_by_label("Vorläufig").is_none());
+    assert_summary(&app, "Entdeckte Outputs", "5");
+    assert_statistic(&app, "Transaktionsvorkommen", "3");
+    assert_summary(&app, "Graphkanten", "6");
+    assert_statistic(&app, "Coinbase-Outputs", "1");
+    assert_statistic(&app, "Coinbase-Transaktionen", "1");
+    assert_statistic(&app, "Coinbase-Blöcke", "1");
+    assert_statistic(&app, "Laufender Untersuchungs-Layer", "Keiner");
+    assert_statistic(&app, "Tiefster erreichter Layer", "2");
+}
+
+#[test]
+fn switches_between_statistics_and_graph_in_the_compact_workspace() {
+    let mut app = example_harness();
+    app.set_size(vec2(500.0, 360.0));
+    app.run();
+    let root = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
+    let search = app.get_by_role_and_label(Role::Button, "Graphsuche").rect();
+    let toggle = app.get_by_role_and_label(Role::Button, "Statistik");
+    assert_eq!(toggle.rect().center().y, search.center().y);
+    toggle.click();
+    app.run();
+    app.get_by_label("Analyse-Statistik");
+    assert_summary(&app, "Entdeckte Outputs", "2");
+    app.get_by_role_and_label(Role::Button, "Schliessen")
+        .click();
+    app.run();
+    assert!(app.query_by_label("Analyse-Statistik").is_none());
+    assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
+    trace_layer(&mut app, FIRST_LAYER);
+
+    app.get_by_role_and_label(Role::Button, "Statistik").click();
+    app.run();
+    assert_summary(&app, "Entdeckte Outputs", "4");
+    app.key_press(egui::Key::Escape);
+    app.run();
+    assert!(app.query_by_label("Analyse-Statistik").is_none());
+    assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
+}
+
 #[test]
 fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
     struct ControlledSource {
@@ -486,6 +589,12 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
     app.get_by_label("0 von 2 Outputs bearbeitet · 0 davon offen");
     assert!(app.query_by_label(FIRST_LAYER).is_none());
     assert_eq!(analysis(app.state()).graph().edges().count(), 0);
+    app.get_by_role_and_label(Role::Button, "Statistik").click();
+    app.run();
+    assert_statistic(&app, "Laufender Untersuchungs-Layer", "0");
+    assert_summary(&app, "Graphkanten", "0");
+    app.get_by_role_and_label(Role::Button, "Statistik").click();
+    app.run();
 
     let root = app.get_by_role_and_label(Role::Button, ROOT_A);
     let initial_width = root.rect().width();

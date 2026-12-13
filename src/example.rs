@@ -212,6 +212,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reference_graph_statistics_follow_the_committed_layers() {
+        use bitcoin_genealogy_explorer::{Analysis, GraphStatistics};
+
+        let mut source = ExampleSource::default();
+        let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut source).unwrap();
+        let roots = GraphStatistics {
+            root_outputs: 2,
+            received_sat: Some(312_480_000),
+            outputs: 2,
+            transactions: 1,
+            addresses: 1,
+            edges: 0,
+            inspected: 0,
+            pending: 2,
+            unresolved: 0,
+            open_inputs: 0,
+            coinbase_outputs: 0,
+            coinbase_transactions: 0,
+            coinbase_blocks: 0,
+            deepest_layer: Some(0),
+        };
+        assert_eq!(*analysis.statistics(), roots);
+
+        assert!(analysis.trace_layer(0, &mut source));
+        assert_eq!(
+            *analysis.statistics(),
+            GraphStatistics {
+                outputs: 4,
+                transactions: 2,
+                addresses: 2,
+                edges: 4,
+                inspected: 2,
+                deepest_layer: Some(1),
+                ..roots
+            }
+        );
+
+        assert!(analysis.trace_layer(1, &mut source));
+        assert_eq!(
+            *analysis.statistics(),
+            GraphStatistics {
+                outputs: 5,
+                transactions: 3,
+                addresses: 2,
+                edges: 6,
+                inspected: 4,
+                pending: 0,
+                coinbase_outputs: 1,
+                coinbase_transactions: 1,
+                coinbase_blocks: 1,
+                deepest_layer: Some(2),
+                ..roots
+            }
+        );
+    }
+
+    #[test]
     fn reference_graph_counts_paths_from_both_starting_outputs() {
         let mut graph = graph();
         let mut source = ExampleSource::default();

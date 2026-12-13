@@ -1,0 +1,96 @@
+use std::collections::HashSet;
+
+use crate::{Ancestry, Inspection};
+
+/// Counts for the outputs and input references currently known to the analysis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GraphStatistics {
+    pub root_outputs: usize,
+    /// The sum for the known starting outputs, if each has a known value.
+    pub received_sat: Option<u128>,
+    pub outputs: usize,
+    pub transactions: usize,
+    pub addresses: usize,
+    pub edges: usize,
+    /// Successfully inspected non-coinbase outputs.
+    pub inspected: usize,
+    pub pending: usize,
+    pub unresolved: usize,
+    /// Unresolved references across the inspected outputs, counting each output separately.
+    pub open_inputs: usize,
+    pub coinbase_outputs: usize,
+    pub coinbase_transactions: usize,
+    pub coinbase_blocks: usize,
+    pub deepest_layer: Option<usize>,
+}
+
+impl Ancestry {
+    pub fn statistics(&self) -> GraphStatistics {
+        let mut statistics = GraphStatistics {
+            root_outputs: 0,
+            received_sat: Some(0),
+            outputs: self.nodes().len(),
+            transactions: 0,
+            addresses: 0,
+            edges: 0,
+            inspected: 0,
+            pending: 0,
+            unresolved: 0,
+            open_inputs: 0,
+            coinbase_outputs: 0,
+            coinbase_transactions: 0,
+            coinbase_blocks: 0,
+            deepest_layer: None,
+        };
+        let mut transactions = HashSet::new();
+        let mut addresses = HashSet::new();
+        let mut coinbase_transactions = HashSet::new();
+        let mut coinbase_blocks = HashSet::new();
+
+        for node in self.nodes() {
+            let output = &node.output;
+            let transaction = output.id.transaction;
+            transactions.insert(transaction);
+            if let Some(address) = output.metadata.address() {
+                addresses.insert(address);
+            }
+            if node.is_root {
+                statistics.root_outputs += 1;
+                statistics.received_sat = statistics
+                    .received_sat
+                    .zip(output.metadata.value_sat)
+                    .map(|(sum, value)| sum + u128::from(value));
+            }
+            statistics.deepest_layer = statistics.deepest_layer.max(Some(node.layer));
+
+            match &node.inspection {
+                Inspection::Pending => statistics.pending += 1,
+                Inspection::Coinbase => {
+                    statistics.coinbase_outputs += 1;
+                    coinbase_transactions.insert(transaction);
+                    coinbase_blocks.insert(transaction.block_hash);
+                }
+                Inspection::Unavailable | Inspection::Inconsistent => statistics.unresolved += 1,
+                Inspection::Inputs(inputs) => {
+                    let open = inputs
+                        .iter()
+                        .filter(|input| input.predecessor.is_err())
+                        .count();
+                    statistics.edges += inputs.len() - open;
+                    statistics.open_inputs += open;
+                    if open == 0 {
+                        statistics.inspected += 1;
+                    } else {
+                        statistics.unresolved += 1;
+                    }
+                }
+            }
+        }
+
+        statistics.transactions = transactions.len();
+        statistics.addresses = addresses.len();
+        statistics.coinbase_transactions = coinbase_transactions.len();
+        statistics.coinbase_blocks = coinbase_blocks.len();
+        statistics
+    }
+}

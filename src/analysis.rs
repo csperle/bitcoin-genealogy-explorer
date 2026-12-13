@@ -3,8 +3,9 @@ use std::{sync::atomic::AtomicBool, time::SystemTime};
 use bitcoin::ScriptBuf;
 
 use crate::{
-    AddressHistory, AddressHistorySource, Ancestry, ChainCutoff, HistoryProgress, HistoryStatus,
-    LayerProgress, MainnetAddressError, Source, address_history::mainnet_output_script,
+    AddressHistory, AddressHistorySource, Ancestry, ChainCutoff, GraphStatistics, HistoryProgress,
+    HistoryStatus, LayerProgress, MainnetAddressError, Source,
+    address_history::mainnet_output_script,
 };
 
 /// A validated history request that retains its cutoff and age reference while queued.
@@ -48,12 +49,14 @@ impl HistoryRequest {
     }
 
     fn into_analysis(self, history: AddressHistory) -> Analysis {
+        let graph = Ancestry::new(history.outputs);
         Analysis {
             address: self.address,
             cutoff: history.cutoff,
             history_status: history.status,
             started_at: self.started_at,
-            graph: Ancestry::new(history.outputs),
+            statistics: graph.statistics(),
+            graph,
         }
     }
 }
@@ -66,6 +69,7 @@ pub struct Analysis {
     history_status: HistoryStatus,
     started_at: SystemTime,
     graph: Ancestry,
+    statistics: GraphStatistics,
 }
 
 impl Analysis {
@@ -101,6 +105,10 @@ impl Analysis {
         &self.graph
     }
 
+    pub fn statistics(&self) -> &GraphStatistics {
+        &self.statistics
+    }
+
     /// Runs the requested layer when history coverage permits tracing.
     /// Returns whether the command was accepted.
     pub fn trace_layer(&mut self, layer: usize, source: &mut dyn Source) -> bool {
@@ -132,6 +140,7 @@ impl Analysis {
         }
         self.graph
             .trace_layer_with_progress(layer, source, should_continue, report_progress);
+        self.statistics = self.graph.statistics();
         true
     }
 }

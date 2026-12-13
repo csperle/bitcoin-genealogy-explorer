@@ -4,6 +4,7 @@ mod ancestry;
 pub mod esplora;
 mod output;
 mod paths;
+mod statistics;
 
 pub use address_history::{
     AddressHistory, AddressHistorySource, ChainCutoff, HistoryIssue, HistoryProgress,
@@ -16,3 +17,4 @@ pub use ancestry::{
 };
 pub use output::{Output, OutputMetadata, SpendStatus};
 pub use paths::{PathStatistics, RootPaths};
+pub use statistics::GraphStatistics;

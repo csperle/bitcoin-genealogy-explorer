@@ -10,6 +10,7 @@ use bitcoin_genealogy_explorer::{
 };
 use eframe::egui;
 
+mod analysis_statistics;
 mod analysis_view;
 mod graph_layout;
 mod graph_search;
@@ -84,6 +85,7 @@ pub(crate) struct ExplorerApp {
     analysis: Option<Arc<Analysis>>,
     address_error: Option<MainnetAddressError>,
     graph_view: GraphView,
+    statistics_open: bool,
     history_loader: Option<HistoryLoader>,
     history_load: HistoryLoad,
     layer_worker: Option<LayerWorker>,
@@ -119,6 +121,7 @@ impl ExplorerApp {
             analysis: None,
             address_error: None,
             graph_view: GraphView::default(),
+            statistics_open: false,
             history_loader,
             history_load,
             layer_worker,
@@ -172,7 +175,7 @@ impl ExplorerApp {
                             && (!analysis.graph().nodes().is_empty() || self.analysis.is_none()))
                     {
                         self.graph_view.reset_analysis(analysis.graph());
-                        self.analysis = Some(Arc::new(analysis));
+                        self.analysis = Some(analysis);
                     }
                     self.history_load = HistoryLoad::Idle;
                     context.request_repaint();
@@ -402,6 +405,7 @@ impl eframe::App for ExplorerApp {
                         &mut self.graph_view,
                         &self.layer_trace,
                         self.history_load.is_running(),
+                        &mut self.statistics_open,
                     );
                     if let Some(layer) = requested_layer {
                         self.trace_layer(layer);

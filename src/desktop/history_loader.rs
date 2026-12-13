@@ -18,7 +18,7 @@ pub(super) struct HistoryJob {
 
 pub(super) enum HistoryEvent {
     Progress(HistoryProgress),
-    Finished(Analysis),
+    Finished(Arc<Analysis>),
 }
 
 pub(super) struct HistoryLoader {
@@ -48,7 +48,10 @@ impl HistoryLoader {
                         context.request_repaint();
                         return;
                     };
-                    if updates.send(HistoryEvent::Finished(analysis)).is_err() {
+                    if updates
+                        .send(HistoryEvent::Finished(Arc::new(analysis)))
+                        .is_err()
+                    {
                         return;
                     }
                     context.request_repaint();
