@@ -1,0 +1,17 @@
+[package]
+name = "bitcoin-genealogy-explorer"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = { version = "0.38.0", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "wayland",
+    "wgpu",
+    "x11",
+] }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.0", features = ["eframe"] }

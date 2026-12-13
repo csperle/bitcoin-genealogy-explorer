@@ -11,7 +11,7 @@ Lies vor Produktänderungen die Spezifikation und den Umsetzungsstand. Pflege je
 
 ## Ziel und Stack
 
-- Setze den [Produktumfang](docs/SPEC.md#1) nativ unter Linux um. Verwende aktuelles stabiles Rust mit Edition 2024 und Cargo. `eframe` integriert egui, wgpu und winit.
+- Setze den [Produktumfang](docs/SPEC.md#1-ziel-der-anwendung) nativ unter Linux um. Verwende aktuelles stabiles Rust mit Edition 2024 und Cargo. `eframe` integriert egui, wgpu und winit.
 - Nutze `eframe::egui` oder eine versionsgleiche direkte Abhängigkeit. Halte X11, Wayland, AccessKit und Systemzwischenablage aktiv und verwende die passende Version von `egui_kittest`. Ergänze Abhängigkeiten sparsam und committe `Cargo.lock`. [Manifest](Cargo.toml) · [Toolchain](rust-toolchain.toml)
 
 ## Architektur
