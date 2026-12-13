@@ -289,6 +289,10 @@ Die zeitlichen Auswertungen verwenden die Zeitstempel der zugehörigen Blöcke. 
 
 Die Anzahl der Coinbase-Outputs, Coinbase-Transaktionen und Coinbase-Blöcke muss getrennt ausgewiesen werden.
 
+Die Verteilungen nach UTC-Jahr und Halving-Epoche zählen jedes historische Coinbase-Transaktionsvorkommen einmal. Fehlt der Blockzeitstempel, zählt das Vorkommen unter «Jahr unbekannt» und wird anhand seiner Blockhöhe weiterhin einer Halving-Epoche zugeordnet.
+
+In der Analyse-Statistik stehen die Transaktions- und Blockzahlen sowie die Verteilungen im aufklappbaren Bereich «Coinbase-Herkunft». Jede Verteilungsgruppe zeigt ihre Anzahl und als Balken ihren Anteil an den bisher erreichten Coinbase-Transaktionsvorkommen.
+
 ### 8.3 Pfadanalysen
 
 Für einzelne Knoten und insbesondere für Coinbase-Endpunkte sollen folgende Informationen ermittelt werden können:
@@ -540,7 +544,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Ausdrückliche Aktualisierung mit verändertem Layer 0 | Der alte Stand bleibt erhalten. Der neue Stand berücksichtigt neue Ausgangs-Outputs, übernimmt nur für den neuen Stichtag gültige bekannte Daten und bestimmt Layer und Statistiken neu |
 | Ausdrückliche Aktualisierung zu einem späteren Zeitpunkt | Der neue Stand verwendet den Zeitpunkt des Aktualisierungsstarts für das Alter. Der bisherige Stand behält seinen Bezugspunkt und seine statistischen Werte |
 | Fortsetzen einer unterbrochenen Untersuchung innerhalb derselben Programmsitzung | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
-| Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen |
+| Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen. Die Coinbase des Offline-Referenzgraphs erscheint nach dem zweiten Layer-Schritt einmal unter 2024 und einmal in der Epoche ab Block 840’000 |
 | Vollständige Rückverfolgung | Alle Endpunkte des ermittelten Graphen sind Coinbase-Outputs, sämtliche Nicht-Coinbase-Knoten sind untersucht und alle Input-Referenzen sind aufgelöst |
 | Vollständiger Datenexport einer unvollständigen Analyse mit aktiven Ansichtsfiltern | Alle bisher ermittelten Knoten, Kanten und offenen Referenzen werden exportiert. Stichtag und getrennte Vollständigkeitsangaben sind enthalten |
 | Grafik- oder Pfadexport eines Ausschnitts | Der Ausschnitt ist erkennbar. Stichtag und Vollständigkeitsangaben sind enthalten |

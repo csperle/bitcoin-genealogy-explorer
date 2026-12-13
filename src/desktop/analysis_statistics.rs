@@ -159,22 +159,55 @@ pub(super) fn show(
                 None,
             );
 
-            ui.separator();
-            ui.strong("Coinbase");
-            row(
-                ui,
-                "Coinbase-Transaktionen",
-                &number(statistics.coinbase_transactions),
-                None,
-            );
-            row(
-                ui,
-                "Coinbase-Blöcke",
-                &number(statistics.coinbase_blocks),
-                None,
-            );
+            theme::detail_section(ui, "Coinbase-Herkunft", false, |ui| {
+                show_coinbase(ui, analysis)
+            });
         });
     closed
+}
+
+fn show_coinbase(ui: &mut egui::Ui, analysis: &Analysis) {
+    let statistics = analysis.statistics();
+    let total = statistics.coinbase_transactions;
+    row(ui, "Coinbase-Transaktionen", &number(total), None);
+    row(
+        ui,
+        "Coinbase-Blöcke",
+        &number(statistics.coinbase_blocks),
+        None,
+    );
+    if total == 0 {
+        return;
+    }
+
+    let distribution = analysis.coinbase_distribution();
+    ui.add_space(8.0);
+    ui.strong("Transaktionen nach UTC-Jahr");
+    for (year, count) in &distribution.by_utc_year {
+        distribution_row(ui, &year.to_string(), *count, total);
+    }
+    if distribution.unknown_year > 0 {
+        distribution_row(ui, "Jahr unbekannt", distribution.unknown_year, total);
+    }
+
+    ui.add_space(8.0);
+    ui.strong("Transaktionen nach Halving-Epoche");
+    for (height, count) in &distribution.by_epoch_start {
+        distribution_row(ui, &format!("Ab Block {}", number(height)), *count, total);
+    }
+}
+
+fn distribution_row(ui: &mut egui::Ui, label: &str, count: usize, total: usize) {
+    row(ui, label, &number(count), None);
+    let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), 5.0), Sense::hover());
+    let fill_width = track.width() * (count as f32 / total as f32);
+    ui.painter().rect_filled(track, 2.0, theme::GRAPH_GUIDE);
+    ui.painter().rect_filled(
+        Rect::from_min_size(track.min, vec2(fill_width, track.height())),
+        2.0,
+        theme::SUCCESS,
+    );
+    ui.add_space(3.0);
 }
 
 fn summary(ui: &mut egui::Ui, label: &str, value: usize) {

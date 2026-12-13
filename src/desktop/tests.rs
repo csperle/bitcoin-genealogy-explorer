@@ -468,6 +468,8 @@ fn assert_summary(app: &Harness<'_, ExplorerApp>, label: &str, value: &str) {
 #[test]
 fn updates_statistics_after_each_layer_and_marks_the_completed_analysis() {
     let mut app = example_harness();
+    app.set_size(vec2(850.0, 850.0));
+    app.run();
     assert!(app.query_by_label("Analyse-Statistik").is_none());
     let root = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
     let search = app.get_by_role_and_label(Role::Button, "Graphsuche").rect();
@@ -491,12 +493,19 @@ fn updates_statistics_after_each_layer_and_marks_the_completed_analysis() {
     assert_summary(&app, "Entdeckte Outputs", "2");
     assert_row_value(&app, "Transaktionsvorkommen", "1");
     assert_summary(&app, "Graphkanten", "0");
+    assert!(app.query_by_label("Coinbase-Transaktionen").is_none());
+    app.get_by_label("Coinbase-Herkunft").click();
+    app.run();
+    assert_row_value(&app, "Coinbase-Transaktionen", "0");
+    assert!(app.query_by_label("Transaktionen nach UTC-Jahr").is_none());
 
     trace_layer(&mut app, FIRST_LAYER);
     app.get_by_label("Vorläufig");
     assert_summary(&app, "Entdeckte Outputs", "4");
     assert_row_value(&app, "Transaktionsvorkommen", "2");
     assert_summary(&app, "Graphkanten", "4");
+    assert_row_value(&app, "Coinbase-Transaktionen", "0");
+    assert!(app.query_by_label("Transaktionen nach UTC-Jahr").is_none());
 
     trace_layer(&mut app, SECOND_LAYER);
     app.get_by_label("Vollständig");
@@ -509,6 +518,14 @@ fn updates_statistics_after_each_layer_and_marks_the_completed_analysis() {
     assert_row_value(&app, "Coinbase-Blöcke", "1");
     assert_row_value(&app, "Laufender Untersuchungs-Layer", "Keiner");
     assert_row_value(&app, "Tiefster erreichter Layer", "2");
+    assert_row_value(&app, "2024", "1");
+    assert_row_value(&app, "Ab Block 840’000", "1");
+
+    app.get_by_label("Coinbase-Herkunft").click();
+    app.run();
+    assert!(app.query_by_label("2024").is_none());
+    assert!(app.query_by_label("Ab Block 840’000").is_none());
+    assert_row_value(&app, "Coinbase-Outputs", "1");
 }
 
 #[test]
@@ -538,6 +555,28 @@ fn switches_between_statistics_and_graph_in_the_compact_workspace() {
     app.run();
     assert!(app.query_by_label("Analyse-Statistik").is_none());
     assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
+
+    trace_layer(&mut app, SECOND_LAYER);
+    app.get_by_role_and_label(Role::Button, "Statistik").click();
+    app.run();
+    let scroll_to_bottom = |app: &mut Harness<'_, ExplorerApp>| {
+        app.hover_at(egui::pos2(250.0, 220.0));
+        app.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -700.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        app.run();
+    };
+    scroll_to_bottom(&mut app);
+    assert!(app.query_by_label("2024").is_none());
+    app.get_by_label("Coinbase-Herkunft").click();
+    app.run();
+    scroll_to_bottom(&mut app);
+    assert_row_value(&app, "2024", "1");
+    assert_row_value(&app, "Ab Block 840’000", "1");
 }
 
 #[test]

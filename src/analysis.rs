@@ -3,8 +3,8 @@ use std::{sync::atomic::AtomicBool, time::SystemTime};
 use bitcoin::ScriptBuf;
 
 use crate::{
-    AddressHistory, AddressHistorySource, Ancestry, ChainCutoff, GraphStatistics, HistoryProgress,
-    HistoryStatus, LayerProgress, MainnetAddressError, Source,
+    AddressHistory, AddressHistorySource, Ancestry, ChainCutoff, CoinbaseDistribution,
+    GraphStatistics, HistoryProgress, HistoryStatus, LayerProgress, MainnetAddressError, Source,
     address_history::mainnet_output_script,
 };
 
@@ -56,6 +56,7 @@ impl HistoryRequest {
             history_status: history.status,
             started_at: self.started_at,
             statistics: graph.statistics(),
+            coinbase_distribution: graph.coinbase_distribution(),
             graph,
         }
     }
@@ -70,6 +71,7 @@ pub struct Analysis {
     started_at: SystemTime,
     graph: Ancestry,
     statistics: GraphStatistics,
+    coinbase_distribution: CoinbaseDistribution,
 }
 
 impl Analysis {
@@ -109,6 +111,10 @@ impl Analysis {
         &self.statistics
     }
 
+    pub fn coinbase_distribution(&self) -> &CoinbaseDistribution {
+        &self.coinbase_distribution
+    }
+
     /// Runs the requested layer when history coverage permits tracing.
     /// Returns whether the command was accepted.
     pub fn trace_layer(&mut self, layer: usize, source: &mut dyn Source) -> bool {
@@ -141,6 +147,7 @@ impl Analysis {
         self.graph
             .trace_layer_with_progress(layer, source, should_continue, report_progress);
         self.statistics = self.graph.statistics();
+        self.coinbase_distribution = self.graph.coinbase_distribution();
         true
     }
 }

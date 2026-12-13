@@ -7,7 +7,7 @@ use eframe::egui::{self, RichText};
 use super::{
     graph_layout::EdgeCounts,
     output_format::{self, UNKNOWN, number, quantity},
-    theme,
+    theme::{self, detail_section},
 };
 
 pub(super) fn show(
@@ -54,21 +54,21 @@ fn show_details(
     ui.spacing_mut().item_spacing.y = 2.0;
     ui.spacing_mut().interact_size.y = 24.0;
     show_summary(ui, node, paths.is_some_and(|paths| paths.roots.len() > 1));
-    section(ui, "Output-Eigenschaften", true, |ui| {
+    detail_section(ui, "Output-Eigenschaften", true, |ui| {
         show_output(ui, analysis, node)
     });
-    section(ui, "Transaktion und Block", false, |ui| {
+    detail_section(ui, "Transaktion und Block", false, |ui| {
         show_transaction(ui, analysis, node)
     });
-    section(ui, "Untersuchungsstatus", true, |ui| {
+    detail_section(ui, "Untersuchungsstatus", true, |ui| {
         show_inspection(ui, node, edges)
     });
-    section(ui, "Abstammungspfade", true, |ui| {
+    detail_section(ui, "Abstammungspfade", true, |ui| {
         if let Some(paths) = paths {
             show_paths(ui, analysis, paths);
         }
     });
-    section(ui, "Technische Details", false, |ui| {
+    detail_section(ui, "Technische Details", false, |ui| {
         show_technical_details(ui, node)
     });
 }
@@ -106,17 +106,6 @@ fn show_summary(ui: &mut egui::Ui, node: &Node, shared: bool) {
             }
         });
     ui.add_space(4.0);
-}
-
-fn section(ui: &mut egui::Ui, title: &str, open: bool, content: impl FnOnce(&mut egui::Ui)) {
-    ui.separator();
-    egui::CollapsingHeader::new(RichText::new(title).strong())
-        .default_open(open)
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 3.0;
-            content(ui);
-            ui.add_space(4.0);
-        });
 }
 
 fn show_output(ui: &mut egui::Ui, analysis: &Analysis, node: &Node) {

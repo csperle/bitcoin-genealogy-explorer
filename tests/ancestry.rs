@@ -422,6 +422,34 @@ fn statistics_distinguish_coinbase_siblings_and_missing_root_values() {
 }
 
 #[test]
+fn groups_coinbase_occurrences_by_utc_year_and_subsidy_epoch() {
+    let mut before = output(1, 0, 0);
+    before.block_height = 839_999;
+    before.metadata.block_time = Some(1_704_067_199); // 2023-12-31 23:59:59 UTC
+
+    let mut after = output(2, 0, 0);
+    after.txid = before.txid;
+    after.block_height = 840_000;
+    after.metadata.block_time = Some(1_704_067_200); // 2024-01-01 00:00:00 UTC
+    let mut sibling = after.clone();
+    sibling.id.index = 1;
+    sibling.metadata.block_time = None;
+
+    let mut undated = output(3, 0, 0);
+    undated.block_height = 840_001;
+    let non_coinbase = output(4, 1, 0);
+    let graph = Ancestry::new([before, sibling, after, undated, non_coinbase]);
+
+    let distribution = graph.coinbase_distribution();
+    assert_eq!(distribution.by_utc_year, [(2023, 1), (2024, 1)].into());
+    assert_eq!(distribution.unknown_year, 1);
+    assert_eq!(
+        distribution.by_epoch_start,
+        [(630_000, 1), (840_000, 2)].into()
+    );
+}
+
+#[test]
 fn moves_already_discovered_descendants_on_retry() {
     let root = output(4, 1, 0);
     let detour = output(3, 1, 0);

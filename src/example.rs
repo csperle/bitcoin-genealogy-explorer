@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn reference_graph_statistics_follow_the_committed_layers() {
-        use bitcoin_genealogy_explorer::{Analysis, GraphStatistics};
+        use bitcoin_genealogy_explorer::{Analysis, CoinbaseDistribution, GraphStatistics};
 
         let mut source = ExampleSource::default();
         let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut source).unwrap();
@@ -234,6 +234,10 @@ mod tests {
             deepest_layer: Some(0),
         };
         assert_eq!(*analysis.statistics(), roots);
+        assert_eq!(
+            *analysis.coinbase_distribution(),
+            CoinbaseDistribution::default()
+        );
 
         assert!(analysis.trace_layer(0, &mut source));
         assert_eq!(
@@ -247,6 +251,10 @@ mod tests {
                 deepest_layer: Some(1),
                 ..roots
             }
+        );
+        assert_eq!(
+            *analysis.coinbase_distribution(),
+            CoinbaseDistribution::default()
         );
 
         assert!(analysis.trace_layer(1, &mut source));
@@ -264,6 +272,14 @@ mod tests {
                 coinbase_blocks: 1,
                 deepest_layer: Some(2),
                 ..roots
+            }
+        );
+        assert_eq!(
+            *analysis.coinbase_distribution(),
+            CoinbaseDistribution {
+                by_utc_year: [(2024, 1)].into(),
+                unknown_year: 0,
+                by_epoch_start: [(840_000, 1)].into(),
             }
         );
     }

@@ -17,4 +17,4 @@ pub use ancestry::{
 };
 pub use output::{Output, OutputMetadata, SpendStatus};
 pub use paths::{PathStatistics, RootPaths};
-pub use statistics::GraphStatistics;
+pub use statistics::{CoinbaseDistribution, GraphStatistics};

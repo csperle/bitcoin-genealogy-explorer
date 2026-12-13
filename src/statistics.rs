@@ -1,6 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::{Ancestry, Inspection};
+use bitcoin::blockdata::constants::SUBSIDY_HALVING_INTERVAL;
+use chrono::{DateTime, Datelike};
+
+use crate::{Ancestry, Inspection, Output};
 
 /// Counts for the outputs and input references currently known to the analysis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +25,15 @@ pub struct GraphStatistics {
     pub coinbase_transactions: usize,
     pub coinbase_blocks: usize,
     pub deepest_layer: Option<usize>,
+}
+
+/// Distributions of the known coinbase transaction occurrences.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CoinbaseDistribution {
+    pub by_utc_year: BTreeMap<i32, usize>,
+    pub unknown_year: usize,
+    /// Counts keyed by the first block height of each mainnet subsidy epoch.
+    pub by_epoch_start: BTreeMap<u32, usize>,
 }
 
 impl Ancestry {
@@ -92,5 +104,39 @@ impl Ancestry {
         statistics.coinbase_transactions = coinbase_transactions.len();
         statistics.coinbase_blocks = coinbase_blocks.len();
         statistics
+    }
+
+    pub fn coinbase_distribution(&self) -> CoinbaseDistribution {
+        let mut transactions: HashMap<_, &Output> = HashMap::new();
+        for node in self.nodes() {
+            if node.inspection == Inspection::Coinbase {
+                let output = &node.output;
+                transactions
+                    .entry(output.id.transaction)
+                    .and_modify(|existing| {
+                        if existing.metadata.block_time.is_none() {
+                            *existing = output;
+                        }
+                    })
+                    .or_insert(output);
+            }
+        }
+
+        let mut distribution = CoinbaseDistribution::default();
+        for output in transactions.values() {
+            match output.metadata.block_time {
+                Some(seconds) => {
+                    let year = DateTime::from_timestamp(i64::from(seconds), 0)
+                        .expect("every u32 Unix timestamp has a UTC date")
+                        .year();
+                    *distribution.by_utc_year.entry(year).or_default() += 1;
+                }
+                None => distribution.unknown_year += 1,
+            }
+            let height = output.block_height;
+            let epoch_start = height - height % SUBSIDY_HALVING_INTERVAL;
+            *distribution.by_epoch_start.entry(epoch_start).or_default() += 1;
+        }
+        distribution
     }
 }
