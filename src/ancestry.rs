@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{Output, SpendStatus};
 
@@ -22,6 +23,7 @@ pub struct OutPoint {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenReason {
+    Pending,
     Unavailable,
     Ambiguous,
     Inconsistent,
@@ -39,6 +41,28 @@ pub trait Source {
         input_index: usize,
         previous: OutPoint,
     ) -> Result<Output, OpenReason>;
+
+    /// Blocking adapters can observe the signal while fetching input references.
+    /// The engine discards the result if the call returns after cancellation.
+    fn inputs_cancellable(
+        &mut self,
+        transaction: HistoricalTransaction,
+        _cancelled: &AtomicBool,
+    ) -> Option<Vec<OutPoint>> {
+        self.inputs(transaction)
+    }
+
+    /// Blocking adapters can observe the signal while resolving a predecessor.
+    /// The engine discards the result if the call returns after cancellation.
+    fn resolve_cancellable(
+        &mut self,
+        spending: HistoricalTransaction,
+        input_index: usize,
+        previous: OutPoint,
+        _cancelled: &AtomicBool,
+    ) -> Result<Output, OpenReason> {
+        self.resolve(spending, input_index, previous)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,12 +180,19 @@ impl Ancestry {
         })
     }
 
-    /// Offers the lowest layer with work that has not been attempted yet.
+    /// Offers the lowest layer with unattempted or interrupted work.
     /// Previously unsuccessful work remains available through explicit layer selection.
     pub fn next_layer(&self) -> Option<usize> {
         self.nodes
             .iter()
-            .filter(|node| node.inspection == Inspection::Pending)
+            .filter(|node| {
+                node.inspection == Inspection::Pending
+                    || node.inputs().is_some_and(|inputs| {
+                        inputs
+                            .iter()
+                            .any(|input| input.predecessor == Err(OpenReason::Pending))
+                    })
+            })
             .map(|node| node.layer)
             .min()
     }
@@ -201,6 +232,34 @@ impl Ancestry {
         &mut self,
         layer: usize,
         source: &mut (impl Source + ?Sized),
+        should_continue: impl FnMut() -> bool,
+        report_progress: impl FnMut(LayerProgress),
+    ) {
+        self.trace_layer_with_control(
+            layer,
+            source,
+            &AtomicBool::new(false),
+            should_continue,
+            report_progress,
+        );
+    }
+
+    /// Retains resolved inputs and leaves interrupted work pending for a retry.
+    pub fn trace_layer_cancellable(
+        &mut self,
+        layer: usize,
+        source: &mut (impl Source + ?Sized),
+        cancelled: &AtomicBool,
+        report_progress: impl FnMut(LayerProgress),
+    ) {
+        self.trace_layer_with_control(layer, source, cancelled, || true, report_progress);
+    }
+
+    fn trace_layer_with_control(
+        &mut self,
+        layer: usize,
+        source: &mut (impl Source + ?Sized),
+        cancelled: &AtomicBool,
         mut should_continue: impl FnMut() -> bool,
         mut report_progress: impl FnMut(LayerProgress),
     ) {
@@ -217,10 +276,10 @@ impl Ancestry {
         };
         report_progress(progress);
         for index in work {
-            if !should_continue() {
+            if cancelled.load(Ordering::Relaxed) || !should_continue() {
                 break;
             }
-            self.trace_node(index, source);
+            self.trace_node(index, source, cancelled);
             progress.processed += 1;
             progress.unresolved += usize::from(!self.nodes[index].inspection.is_complete());
             report_progress(progress);
@@ -230,12 +289,22 @@ impl Ancestry {
         }
     }
 
-    fn trace_node(&mut self, index: usize, source: &mut (impl Source + ?Sized)) {
+    fn trace_node(
+        &mut self,
+        index: usize,
+        source: &mut (impl Source + ?Sized),
+        cancelled: &AtomicBool,
+    ) {
         let spending = self.nodes[index].output.id.transaction;
-        let mut inputs =
-            match std::mem::replace(&mut self.nodes[index].inspection, Inspection::Pending) {
-                Inspection::Inputs(inputs) => inputs,
-                _ => match source.inputs(spending) {
+        let mut inputs = match &mut self.nodes[index].inspection {
+            Inspection::Inputs(inputs) => std::mem::take(inputs),
+            _ => {
+                let references = source.inputs_cancellable(spending, cancelled);
+                if cancelled.load(Ordering::Relaxed) {
+                    self.nodes[index].inspection = Inspection::Pending;
+                    return;
+                }
+                match references {
                     None => {
                         self.nodes[index].inspection = Inspection::Unavailable;
                         return;
@@ -248,16 +317,25 @@ impl Ancestry {
                         .into_iter()
                         .map(|previous| Input {
                             previous,
-                            predecessor: Err(OpenReason::Unavailable),
+                            predecessor: Err(OpenReason::Pending),
                         })
                         .collect(),
-                },
-            };
+                }
+            }
+        };
 
         for (input_index, input) in inputs.iter_mut().enumerate() {
+            if cancelled.load(Ordering::Relaxed) {
+                break;
+            }
             if input.predecessor.is_err() {
-                input.predecessor = source
-                    .resolve(spending, input_index, input.previous)
+                let result =
+                    source.resolve_cancellable(spending, input_index, input.previous, cancelled);
+                if cancelled.load(Ordering::Relaxed) {
+                    input.predecessor = Err(OpenReason::Pending);
+                    break;
+                }
+                input.predecessor = result
                     .and_then(|candidate| self.add_predecessor(index, input.previous, candidate));
             }
         }

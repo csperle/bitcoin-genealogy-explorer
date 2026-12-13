@@ -2,7 +2,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::AtomicBool,
         mpsc::{self, Receiver, Sender},
     },
     thread,
@@ -60,10 +60,10 @@ impl LayerWorker {
                 } in pending
                 {
                     let result = catch_unwind(AssertUnwindSafe(|| {
-                        Arc::make_mut(&mut analysis).trace_layer_with_progress(
+                        Arc::make_mut(&mut analysis).trace_layer_cancellable(
                             layer,
                             &mut *source,
-                            || !cancelled.load(Ordering::Relaxed),
+                            &cancelled,
                             |update| {
                                 *progress.lock().expect("layer progress lock") = Some(update);
                                 context.request_repaint_after(PROGRESS_REPAINT_DELAY);

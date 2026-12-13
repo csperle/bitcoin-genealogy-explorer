@@ -614,11 +614,34 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
             input_index: usize,
             previous: OutPoint,
         ) -> Result<Output, OpenReason> {
-            if let Some(release) = self.release.take() {
-                self.started.send(()).unwrap();
-                release.recv_timeout(WORKER_TIMEOUT).unwrap();
-            }
             self.example.resolve(spending, input_index, previous)
+        }
+
+        fn resolve_cancellable(
+            &mut self,
+            spending: HistoricalTransaction,
+            input_index: usize,
+            previous: OutPoint,
+            cancelled: &AtomicBool,
+        ) -> Result<Output, OpenReason> {
+            if input_index == 1
+                && let Some(release) = self.release.take()
+            {
+                self.started.send(()).unwrap();
+                let deadline = Instant::now() + WORKER_TIMEOUT;
+                while !cancelled.load(Ordering::Relaxed) {
+                    assert!(
+                        Instant::now() < deadline,
+                        "input lookup was never cancelled"
+                    );
+                    match release.recv_timeout(Duration::from_millis(5)) {
+                        Ok(()) => break,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(mpsc::RecvTimeoutError::Disconnected) => panic!("test ended early"),
+                    }
+                }
+            }
+            self.resolve(spending, input_index, previous)
         }
     }
 
@@ -663,20 +686,28 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
         .width();
     assert!(zoomed > initial_width);
 
+    let LayerTrace::Running { progress, .. } = &app.state().layer_trace else {
+        panic!("expected a running layer");
+    };
+    let progress = Arc::clone(progress);
     app.get_by_role_and_label(Role::Button, "Abbrechen").click();
     app.run();
-    app.get_by_label("Abbruch angefordert. Der laufende Output wird fertig untersucht.");
-    assert!(app.query_by_label(FIRST_LAYER).is_none());
-    release.send(()).unwrap();
     finish_layer(&mut app);
+    drop(release);
 
+    let progress = progress.lock().unwrap().unwrap();
+    assert_eq!(
+        (progress.total, progress.processed, progress.unresolved),
+        (2, 1, 1)
+    );
     assert_eq!(lookups.load(Ordering::Relaxed), 1);
     assert_eq!(
         analysis(app.state()).graph().edges().collect::<Vec<_>>(),
-        [(0, 2), (0, 3)]
+        [(0, 2)]
     );
     assert_eq!(analysis(app.state()).graph().next_layer(), Some(0));
     app.get_by_label(PREDECESSOR_A);
+    assert!(app.query_by_label(PREDECESSOR_B).is_none());
     app.get_by_label("Output #0  ·  Layer 0");
     assert_eq!(
         app.get_by_role_and_label(Role::Button, ROOT_A)

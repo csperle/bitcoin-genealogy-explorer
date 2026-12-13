@@ -143,7 +143,7 @@ Die gesamte Abstammungsstruktur bildet einen gerichteten azyklischen Graphen (DA
 
 Es erfolgt keine automatische Rückverfolgung über mehrere Layer hinweg.
 
-Der Benutzer kann laufende Untersuchungen unterbrechen und innerhalb derselben Programmsitzung fortsetzen.
+Der Benutzer kann laufende Untersuchungen auch während eines Input-Abrufs unterbrechen und innerhalb derselben Programmsitzung fortsetzen. Bereits aufgelöste Inputs bleiben erhalten. Beim Fortsetzen werden nur die noch offenen Inputs erneut untersucht.
 
 Ein Layer gilt erst dann als vollständig verarbeitet, wenn sämtliche zu untersuchenden Knoten dieses Layers erfolgreich verarbeitet wurden.
 
@@ -438,7 +438,7 @@ Die Anwendung muss berücksichtigen, dass sich bei der historischen Rückverfolg
 Daraus ergeben sich folgende Anforderungen:
 
 - Die Benutzeroberfläche bleibt während laufender Untersuchungen bedienbar.
-- Der Benutzer erhält eine nachvollziehbare Fortschrittsanzeige. Bei einem Layer-Schritt zeigt sie die Anzahl bearbeiteter Outputs bezogen auf die zu Beginn offenen Outputs dieses Layers. Sie weist aus, wie viele der bearbeiteten Outputs weiterhin offen sind.
+- Der Benutzer erhält eine nachvollziehbare Fortschrittsanzeige. Bei einem Layer-Schritt zeigt sie die Anzahl bearbeiteter Outputs bezogen auf die zu Beginn offenen Outputs dieses Layers. Sie weist aus, wie viele der bearbeiteten Outputs weiterhin offen sind. Ein während der Bearbeitung unterbrochener Output zählt zu den bearbeiteten und weiterhin offenen Outputs.
 - Laufende Untersuchungen können unterbrochen werden.
 - Bereits ermittelte Blockchain-Daten werden wiederverwendet.
 - Redundante Datenabfragen werden möglichst vermieden.

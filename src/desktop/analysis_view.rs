@@ -58,10 +58,14 @@ pub(super) fn show(
                     let requested = match trace {
                         LayerTrace::Idle if !history_running => layer_controls(ui, graph),
                         LayerTrace::Idle => None,
-                        LayerTrace::Running { layer, cancelled, progress } => {
+                        LayerTrace::Running {
+                            layer,
+                            cancelled,
+                            progress,
+                        } => {
                             ui.label(format!("Layer {} wird untersucht …", number(*layer)));
                             if cancelled.load(Ordering::Relaxed) {
-                                ui.weak("Abbruch angefordert. Der laufende Output wird fertig untersucht.");
+                                ui.weak("Abbruch angefordert …");
                             } else if ui.button("Abbrechen").clicked() {
                                 cancelled.store(true, Ordering::Relaxed);
                                 ui.ctx().request_repaint();
@@ -78,7 +82,10 @@ pub(super) fn show(
                             None
                         }
                         LayerTrace::Unavailable => {
-                            ui.colored_label(theme::ERROR, "Die Layer-Untersuchung ist nicht verfügbar.");
+                            ui.colored_label(
+                                theme::ERROR,
+                                "Die Layer-Untersuchung ist nicht verfügbar.",
+                            );
                             None
                         }
                     };

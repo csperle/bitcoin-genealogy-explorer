@@ -235,6 +235,7 @@ fn show_inspection(ui: &mut egui::Ui, node: &Node, edges: EdgeCounts) {
         for (index, input) in inputs.iter().enumerate() {
             if let Err(reason) = input.predecessor {
                 let reason = match reason {
+                    OpenReason::Pending => "noch offen",
                     OpenReason::Unavailable => "nicht abrufbar",
                     OpenReason::Ambiguous => "mehrdeutig",
                     OpenReason::Inconsistent => "widersprüchlich",

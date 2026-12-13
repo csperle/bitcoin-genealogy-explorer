@@ -145,11 +145,28 @@ impl Analysis {
         should_continue: impl FnMut() -> bool,
         report_progress: impl FnMut(LayerProgress),
     ) -> bool {
+        self.trace(|graph| {
+            graph.trace_layer_with_progress(layer, source, should_continue, report_progress);
+        })
+    }
+
+    /// Reports progress and passes the cancellation signal to ancestry lookups.
+    /// Returns whether history coverage allowed the command.
+    pub fn trace_layer_cancellable(
+        &mut self,
+        layer: usize,
+        source: &mut dyn Source,
+        cancelled: &AtomicBool,
+        report_progress: impl FnMut(LayerProgress),
+    ) -> bool {
+        self.trace(|graph| graph.trace_layer_cancellable(layer, source, cancelled, report_progress))
+    }
+
+    fn trace(&mut self, trace_graph: impl FnOnce(&mut Ancestry)) -> bool {
         if !self.can_trace() {
             return false;
         }
-        self.graph
-            .trace_layer_with_progress(layer, source, should_continue, report_progress);
+        trace_graph(&mut self.graph);
         self.statistics = self.graph.statistics();
         self.coinbase_summary = self.graph.coinbase_summary();
         true

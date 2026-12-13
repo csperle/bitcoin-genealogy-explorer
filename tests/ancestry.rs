@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bitcoin_genealogy_explorer::{
     Ancestry, CoinbaseSummary, DatedCoinbase, HistoricalTransaction, Inspection, LayerProgress,
@@ -201,6 +202,130 @@ fn stops_between_outputs_and_resumes_with_the_same_graph() {
         assert_eq!(actual.inspection, expected.inspection);
     }
     assert!(graph.paths_complete());
+}
+
+#[test]
+fn cancels_during_input_lookup_and_resumes_only_open_work() {
+    #[derive(Clone, Copy)]
+    enum CancelAt {
+        InputList,
+        SecondPredecessor,
+    }
+
+    struct InterruptingSource {
+        inner: LocalSource,
+        cancel_at: CancelAt,
+    }
+
+    impl Source for InterruptingSource {
+        fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
+            self.inner.inputs(transaction)
+        }
+
+        fn resolve(
+            &mut self,
+            spending: HistoricalTransaction,
+            input_index: usize,
+            previous: OutPoint,
+        ) -> Result<Output, OpenReason> {
+            self.inner.resolve(spending, input_index, previous)
+        }
+
+        fn inputs_cancellable(
+            &mut self,
+            transaction: HistoricalTransaction,
+            cancelled: &AtomicBool,
+        ) -> Option<Vec<OutPoint>> {
+            if matches!(self.cancel_at, CancelAt::InputList) {
+                cancelled.store(true, Ordering::Relaxed);
+            }
+            self.inputs(transaction)
+        }
+
+        fn resolve_cancellable(
+            &mut self,
+            spending: HistoricalTransaction,
+            input_index: usize,
+            previous: OutPoint,
+            cancelled: &AtomicBool,
+        ) -> Result<Output, OpenReason> {
+            if matches!(self.cancel_at, CancelAt::SecondPredecessor) && input_index == 1 {
+                cancelled.store(true, Ordering::Relaxed);
+            }
+            self.resolve(spending, input_index, previous)
+        }
+    }
+
+    let root = output(4, 1, 0);
+    let spending = root.id.transaction;
+    let predecessors = [output(3, 1, 0), output(2, 0, 0), output(1, 0, 0)];
+    let mut source = LocalSource::default();
+    source.link(&root, &predecessors);
+    let mut uninterrupted = Ancestry::new([root.clone()]);
+    uninterrupted.trace_layer(0, &mut source);
+
+    for cancel_at in [CancelAt::InputList, CancelAt::SecondPredecessor] {
+        let mut source = InterruptingSource {
+            inner: LocalSource::default(),
+            cancel_at,
+        };
+        source.inner.link(&root, &predecessors);
+        let mut graph = Ancestry::new([root.clone()]);
+        let mut updates = Vec::new();
+        graph.trace_layer_cancellable(0, &mut source, &AtomicBool::new(false), |progress| {
+            updates.push(progress);
+        });
+
+        assert_eq!(source.inner.lookups, [spending]);
+        assert_eq!(graph.next_layer(), Some(0));
+        assert!(!graph.paths_complete());
+        assert_eq!(
+            updates,
+            [
+                LayerProgress {
+                    total: 1,
+                    processed: 0,
+                    unresolved: 0
+                },
+                LayerProgress {
+                    total: 1,
+                    processed: 1,
+                    unresolved: 1
+                },
+            ]
+        );
+        let (retry_lookups, retry_inputs): (&[_], &[_]) = match cancel_at {
+            CancelAt::InputList => {
+                assert!(source.inner.attempts.is_empty());
+                assert!(graph.edges().next().is_none());
+                assert_eq!(graph.nodes()[0].inspection, Inspection::Pending);
+                (&[spending], &[(spending, 0), (spending, 1), (spending, 2)])
+            }
+            CancelAt::SecondPredecessor => {
+                assert_eq!(source.inner.attempts, [(spending, 0), (spending, 1)]);
+                assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 1)]);
+                let inputs = graph.nodes()[0].inputs().unwrap();
+                assert_eq!(inputs[1].predecessor, Err(OpenReason::Pending));
+                assert_eq!(inputs[2].predecessor, Err(OpenReason::Pending));
+                assert_eq!(graph.statistics().open_inputs, 2);
+                (&[], &[(spending, 1), (spending, 2)])
+            }
+        };
+
+        source.inner.lookups.clear();
+        source.inner.attempts.clear();
+        graph.trace_layer_cancellable(0, &mut source.inner, &AtomicBool::new(false), |_| {});
+        assert_eq!(source.inner.lookups, retry_lookups);
+        assert_eq!(source.inner.attempts, retry_inputs);
+        assert!(graph.edges().eq(uninterrupted.edges()));
+        assert_eq!(graph.statistics(), uninterrupted.statistics());
+        assert_eq!(graph.coinbase_summary(), uninterrupted.coinbase_summary());
+        for (actual, expected) in graph.nodes().iter().zip(uninterrupted.nodes()) {
+            assert_eq!(actual.output, expected.output);
+            assert_eq!(actual.layer, expected.layer);
+            assert_eq!(actual.inspection, expected.inspection);
+        }
+    }
 }
 
 #[test]
