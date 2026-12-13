@@ -1,14 +1,15 @@
 use bitcoin_genealogy_explorer::Ancestry;
 use eframe::egui::{Vec2, vec2};
 
-const FIRST_ROW: f32 = 82.0;
-const ROW_SPACING: f32 = 132.0;
-const COLUMN_SPACING: f32 = 228.0;
+const FIRST_ROW: f32 = 68.0;
+const ROW_SPACING: f32 = 112.0;
+const COLUMN_SPACING: f32 = 196.0;
 
 #[derive(Default)]
 pub(super) struct GraphLayout {
     pub(super) positions: Vec<Vec2>,
     pub(super) row_count: usize,
+    pub(super) width: f32,
 }
 
 impl GraphLayout {
@@ -19,11 +20,18 @@ impl GraphLayout {
             .map(|node| node.layer + 1)
             .max()
             .unwrap_or(0);
-        let mut row_lengths = vec![0; row_count];
+        let mut row_lengths = vec![0_usize; row_count];
         for node in graph.nodes() {
             row_lengths[node.layer] += 1;
         }
-        let mut next_column = vec![0; row_count];
+        let width = row_lengths
+            .iter()
+            .max()
+            .copied()
+            .unwrap_or(1)
+            .saturating_sub(1) as f32
+            * COLUMN_SPACING;
+        let mut next_column = vec![0_usize; row_count];
         let positions = graph
             .nodes()
             .iter()
@@ -38,6 +46,7 @@ impl GraphLayout {
         Self {
             positions,
             row_count,
+            width,
         }
     }
 

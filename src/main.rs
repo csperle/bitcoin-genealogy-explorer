@@ -12,7 +12,7 @@ fn main() -> eframe::Result {
         eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_decorations(true)
-                .with_inner_size([850.0, 620.0])
+                .with_inner_size([1120.0, 720.0])
                 .with_min_inner_size([500.0, 360.0]),
             ..Default::default()
         },

@@ -1,11 +1,9 @@
 use std::collections::HashMap;
 
 use bitcoin_genealogy_explorer::{Analysis, Ancestry, HistoryIssue, HistoryStatus, Node, OutputId};
-use eframe::egui::{self, vec2};
+use eframe::egui::{self, RichText, vec2};
 
-use super::{graph_view::GraphView, output_details};
-
-pub(super) const NEXT_LAYER: &str = "Nächsten Layer untersuchen";
+use super::{graph_view::GraphView, output_details, theme};
 
 pub(super) fn show(
     ui: &mut egui::Ui,
@@ -16,55 +14,77 @@ pub(super) fn show(
 ) -> Option<usize> {
     let graph = analysis.graph();
     let can_trace = analysis.can_trace();
-    ui.separator();
     if draft_address != analysis.address() {
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Adresshistorie für");
-            ui.monospace(analysis.address());
+        ui.horizontal(|ui| {
+            ui.weak("Angezeigte Analyse");
+            ui.add(egui::Label::new(RichText::new(analysis.address()).monospace()).truncate());
         });
     }
 
-    match analysis.history_status() {
+    let history = match analysis.history_status() {
         HistoryStatus::CompleteAccordingToSource => {
-            ui.label("Historie vollständig gemäss Datenquelle.")
+            "Historie vollständig gemäss Datenquelle.".to_owned()
         }
-        HistoryStatus::Unverifiable(issue) => ui.label(format!(
+        HistoryStatus::Unverifiable(issue) => format!(
             "Vollständigkeit der Historie nicht überprüfbar. {}",
             history_issue(issue)
-        )),
-        HistoryStatus::Interrupted(issue) => ui.label(format!(
-            "Abruf der Historie unterbrochen. {}",
-            history_issue(issue)
-        )),
+        ),
+        HistoryStatus::Interrupted(issue) => {
+            format!("Abruf der Historie unterbrochen. {}", history_issue(issue))
+        }
         HistoryStatus::Superseded => {
-            ui.label("Der Stichtagsblock wurde durch eine Reorganisation verdrängt.")
+            "Der Stichtagsblock wurde durch eine Reorganisation verdrängt.".to_owned()
         }
     };
+    let requested_layer = theme::panel(theme::SURFACE)
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                if can_trace && !graph.nodes().is_empty() {
+                    let requested = layer_controls(ui, graph);
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(history).small().color(theme::MUTED));
+                    requested
+                } else {
+                    ui.colored_label(
+                        if can_trace {
+                            theme::MUTED
+                        } else {
+                            theme::AMBER
+                        },
+                        history,
+                    );
+                    None
+                }
+            })
+            .inner
+        })
+        .inner;
 
     if graph.nodes().is_empty() {
         if can_trace {
-            ui.label("Keine historischen Treffer.");
+            empty(
+                ui,
+                "Keine historischen Treffer.",
+                "Für diese Adresse wurden am Stichtag keine Outputs gefunden.",
+            );
+        } else {
+            empty(
+                ui,
+                "Adresshistorie offen",
+                "Lade die Historie erneut, um die Abdeckung am Stichtag zu prüfen.",
+            );
         }
         return None;
     }
     if !can_trace {
-        ui.label("Vorläufiger Layer 0 · Rückverfolgung gesperrt.");
+        ui.colored_label(
+            theme::AMBER,
+            "Vorläufiger Layer 0 · Rückverfolgung gesperrt.",
+        );
     }
-    let requested_layer = ui
-        .horizontal_wrapped(|ui| {
-            let requested_layer = can_trace.then(|| layer_controls(ui, graph)).flatten();
-            ui.label("Mausrad zoomt · Hintergrund ziehen verschiebt");
-            requested_layer
-        })
-        .inner;
-    ui.add_space(6.0);
 
-    let available_height = ui.available_height();
-    let details_height = (available_height * 0.30).clamp(90.0, 136.0);
-    let canvas_size = vec2(
-        ui.available_width(),
-        (available_height - details_height).max(0.0),
-    );
     let label = |node: &Node| {
         labels.get(&node.output.id).copied().unwrap_or({
             if node.output.coinbase {
@@ -76,10 +96,60 @@ pub(super) fn show(
             }
         })
     };
-    let selected = view.show(ui, graph, canvas_size, &label);
-    ui.add_space(8.0);
-    output_details::show(ui, selected.map(|node| (node, label(node))));
+    workspace(ui, graph, view, &label);
     requested_layer
+}
+
+fn workspace(
+    ui: &mut egui::Ui,
+    graph: &Ancestry,
+    view: &mut GraphView,
+    label: &impl Fn(&Node) -> &'static str,
+) {
+    let width = ui.available_width();
+    let height = ui.available_height().max(88.0);
+    let inspector_width = if width >= 790.0 { 278.0 } else { 0.0 };
+    let compact = inspector_width == 0.0;
+    ui.horizontal_top(|ui| {
+        let graph_width = if compact {
+            width
+        } else {
+            width - inspector_width - ui.spacing().item_spacing.x
+        };
+        ui.allocate_ui_with_layout(
+            vec2(graph_width, height),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                view.show(ui, graph, label, compact);
+            },
+        );
+        if !compact {
+            ui.allocate_ui_with_layout(
+                vec2(inspector_width, height),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    theme::panel(theme::SURFACE).show(ui, |ui| {
+                        ui.set_min_size(ui.available_size());
+                        output_details::show(
+                            ui,
+                            view.selected(graph).map(|node| (node, label(node))),
+                        );
+                    });
+                },
+            );
+        }
+    });
+}
+
+pub(super) fn empty(ui: &mut egui::Ui, title: &str, message: &str) {
+    theme::panel(theme::CANVAS).show(ui, |ui| {
+        ui.set_min_size(ui.available_size());
+        ui.vertical_centered(|ui| {
+            ui.add_space((ui.available_height() * 0.32).max(0.0));
+            ui.heading(title);
+            ui.weak(message);
+        });
+    });
 }
 
 fn layer_controls(ui: &mut egui::Ui, graph: &Ancestry) -> Option<usize> {
@@ -87,8 +157,7 @@ fn layer_controls(ui: &mut egui::Ui, graph: &Ancestry) -> Option<usize> {
     let next = graph.next_layer();
     if let Some(layer) = next
         && ui
-            .button(NEXT_LAYER)
-            .on_hover_text(format!("Layer {layer}"))
+            .add(theme::primary(&format!("Layer {layer} untersuchen")))
             .clicked()
     {
         requested_layer = Some(layer);
@@ -109,7 +178,13 @@ fn layer_controls(ui: &mut egui::Ui, graph: &Ancestry) -> Option<usize> {
         });
     }
     if graph.paths_complete() {
-        ui.label("Abstammungspfade vollständig");
+        ui.label(
+            RichText::new("Abstammungspfade vollständig")
+                .strong()
+                .color(theme::ACCENT),
+        );
+    } else {
+        ui.weak("Abstammungspfade offen");
     }
     requested_layer
 }

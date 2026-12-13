@@ -9,7 +9,10 @@ use egui::{Role, vec2};
 use crate::example::{self, ExampleSource};
 use egui_kittest::{Harness, kittest::Queryable};
 
-use super::{analysis_view::NEXT_LAYER, *};
+use super::*;
+
+const FIRST_LAYER: &str = "Layer 0 untersuchen";
+const SECOND_LAYER: &str = "Layer 1 untersuchen";
 
 fn build_app(
     history: impl AddressHistorySource + 'static,
@@ -119,11 +122,11 @@ fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() 
         app.run();
         app.get_by_label(message);
         app.get_by_label("Vorläufiger Layer 0 · Rückverfolgung gesperrt.");
-        app.get_by_label("Ausgang A").click();
+        app.get_by_role_and_label(Role::Button, "Ausgang A").click();
         app.run();
-        app.get_by_label("Ausgang A · Output-Index 0 · Layer 0");
+        app.get_by_label("Output #0  ·  Layer 0");
         app.get_by_label("Ausgang B");
-        assert!(app.query_by_label("Nächsten Layer untersuchen").is_none());
+        assert!(app.query_by_label(FIRST_LAYER).is_none());
         assert!(app.query_by_label("Offene Layer").is_none());
     }
 
@@ -131,9 +134,9 @@ fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() 
     app.get_by_label(LOAD_HISTORY).click();
     app.run();
     app.get_by_label("Historie vollständig gemäss Datenquelle.");
-    app.get_by_label("Ausgang A");
+    app.get_by_role_and_label(Role::Button, "Ausgang A");
     app.get_by_label("Ausgang B");
-    app.get_by_label("Nächsten Layer untersuchen").click();
+    app.get_by_label(FIRST_LAYER).click();
     app.run();
     app.get_by_label("Gemeinsamer Vorfahr");
     assert!(app.query_by_label("Coinbase").is_none());
@@ -155,13 +158,13 @@ fn reports_no_historical_hits_only_for_confirmed_coverage() {
         "Vollständigkeit der Historie nicht überprüfbar. Keine Daten aus der Quelle verfügbar.",
     );
     assert!(app.query_by_label("Keine historischen Treffer.").is_none());
-    assert!(app.query_by_label("Nächsten Layer untersuchen").is_none());
+    assert!(app.query_by_label(FIRST_LAYER).is_none());
 
     status.set(HistoryStatus::CompleteAccordingToSource);
     app.get_by_label(LOAD_HISTORY).click();
     app.run();
     app.get_by_label("Keine historischen Treffer.");
-    assert!(app.query_by_label("Nächsten Layer untersuchen").is_none());
+    assert!(app.query_by_label(FIRST_LAYER).is_none());
 }
 
 fn example_harness() -> Harness<'static, ExplorerApp> {
@@ -172,27 +175,27 @@ fn example_harness() -> Harness<'static, ExplorerApp> {
 }
 
 fn analysis(app: &ExplorerApp) -> &Analysis {
-    app.analysis.as_ref().unwrap().as_ref().unwrap()
+    app.analysis.as_ref().unwrap()
 }
 
 #[test]
 fn tracing_layers_preserves_selection_and_visible_layout() {
     let mut app = example_harness();
     app.get_by_role_and_label(Role::Label, APP_TITLE);
-    let root = app.get_by_label("Ausgang A").rect();
+    let root = app.get_by_role_and_label(Role::Button, "Ausgang A").rect();
     app.get_by_label("Ausgang B");
     assert!(app.query_by_label("Gemeinsamer Vorfahr").is_none());
     assert!(app.query_by_label("Coinbase").is_none());
     assert_eq!(analysis(app.state()).graph().edges().count(), 0);
 
-    app.get_by_label("Ausgang A").click();
+    app.get_by_role_and_label(Role::Button, "Ausgang A").click();
     app.run();
-    app.get_by_label("Ausgang A · Output-Index 0 · Layer 0");
+    app.get_by_label("Output #0  ·  Layer 0");
     app.get_by_label(&hex::encode(
         analysis(app.state()).graph().nodes()[0].output.txid,
     ));
 
-    app.get_by_label(NEXT_LAYER).click();
+    app.get_by_label(FIRST_LAYER).click();
     app.run();
     let shared = app.get_by_label("Gemeinsamer Vorfahr").rect();
     app.get_by_label("Weiterer Vorfahr");
@@ -203,14 +206,20 @@ fn tracing_layers_preserves_selection_and_visible_layout() {
         state.graph().edges().collect::<Vec<_>>(),
         [(0, 2), (0, 3), (1, 2), (1, 3)]
     );
-    assert_eq!(app.get_by_label("Ausgang A").rect(), root);
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, "Ausgang A").rect(),
+        root
+    );
 
-    app.get_by_label(NEXT_LAYER).click();
+    app.get_by_label(SECOND_LAYER).click();
     app.run();
     app.get_by_label("Coinbase");
     assert_eq!(app.get_by_label("Gemeinsamer Vorfahr").rect(), shared);
-    assert_eq!(app.get_by_label("Ausgang A").rect(), root);
-    app.get_by_label("Ausgang A · Output-Index 0 · Layer 0");
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, "Ausgang A").rect(),
+        root
+    );
+    app.get_by_label("Output #0  ·  Layer 0");
     let state = analysis(app.state());
     assert!(state.graph().paths_complete());
     assert_eq!(
@@ -253,14 +262,15 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
     );
     app.get_by_label(LOAD_HISTORY).click();
     app.run();
-    app.get_by_label(NEXT_LAYER).click();
+    app.get_by_label(FIRST_LAYER).click();
     app.run();
-    app.get_by_label("Ausgang A").click();
+    app.get_by_role_and_label(Role::Button, "Ausgang A").click();
     app.run();
-    app.get_by_label(&format!("Input 1 · mehrdeutig · {}:2", "c3".repeat(32)));
+    app.get_by_label("Input 1 · mehrdeutig");
+    app.get_by_label(&format!("{}:2", "c3".repeat(32)));
     assert!(app.query_by_label("Weiterer Vorfahr").is_none());
 
-    app.get_by_label(NEXT_LAYER).click();
+    app.get_by_label(SECOND_LAYER).click();
     app.run();
     app.get_by_label("Coinbase");
     assert!(!analysis(app.state()).graph().paths_complete());
@@ -277,7 +287,7 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
 #[test]
 fn canvas_preserves_pan_and_cursor_centered_zoom_when_extending() {
     let mut app = example_harness();
-    let root = app.get_by_label("Ausgang A").rect();
+    let root = app.get_by_role_and_label(Role::Button, "Ausgang A").rect();
     let start = root.center() + vec2(0.0, 42.0);
     let shift = vec2(28.0, 22.0);
     app.hover_at(start - vec2(85.0, 12.0));
@@ -285,12 +295,18 @@ fn canvas_preserves_pan_and_cursor_centered_zoom_when_extending() {
     app.hover_at(start);
     app.drag_at(start);
     app.run();
-    assert_eq!(app.get_by_label("Ausgang A").rect(), root);
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, "Ausgang A").rect(),
+        root
+    );
     app.hover_at(start + shift);
     app.run();
     app.drop_at(start + shift);
     app.run();
-    assert_eq!(app.get_by_label("Ausgang A").rect(), root.translate(shift));
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, "Ausgang A").rect(),
+        root.translate(shift)
+    );
 
     let center = root.center() + shift;
     app.hover_at(center);
@@ -302,11 +318,74 @@ fn canvas_preserves_pan_and_cursor_centered_zoom_when_extending() {
         modifiers: egui::Modifiers::NONE,
     });
     app.run();
-    let zoomed = app.get_by_label("Ausgang A").rect();
+    let zoomed = app.get_by_role_and_label(Role::Button, "Ausgang A").rect();
     assert!(zoomed.width() > root.width());
     assert!(zoomed.center().distance(center) < 0.01);
 
-    app.get_by_label(NEXT_LAYER).click();
+    app.get_by_label(FIRST_LAYER).click();
     app.run();
-    assert_eq!(app.get_by_label("Ausgang A").rect(), zoomed);
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, "Ausgang A").rect(),
+        zoomed
+    );
+}
+
+#[test]
+fn fit_recovers_the_graph_after_zooming_and_keeps_selected_output() {
+    let mut app = example_harness();
+    app.get_by_role_and_label(Role::Button, "Ausgang A").click();
+    app.run();
+    let root = app.get_by_role_and_label(Role::Button, "Ausgang A").rect();
+    app.get_by_label("Vergrössern").click();
+    app.run();
+    assert!(
+        app.get_by_role_and_label(Role::Button, "Ausgang A")
+            .rect()
+            .width()
+            > root.width()
+    );
+    app.get_by_label("Einpassen").click();
+    app.run();
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, "Ausgang A")
+            .rect()
+            .size(),
+        root.size()
+    );
+    app.get_by_label("Output #0  ·  Layer 0");
+}
+
+#[test]
+fn invalid_address_preserves_the_loaded_analysis() {
+    let mut app = example_harness();
+    app.get_by_role_and_label(Role::Button, "Ausgang A").click();
+    app.run();
+    app.get_by_role_and_label(egui::accesskit::Role::TextInput, "Mainnet-Adresse")
+        .click();
+    app.run();
+    app.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    app.event(egui::Event::Text("invalid".to_owned()));
+    app.run();
+    app.key_press(egui::Key::Enter);
+    app.run();
+    app.get_by_label("Ungültige Bitcoin-Adresse.");
+    app.get_by_label("Angezeigte Analyse");
+    app.get_by_label("Output #0  ·  Layer 0");
+    assert_eq!(analysis(app.state()).address(), example::ADDRESS);
+}
+
+#[test]
+fn narrow_workspace_opens_output_details_on_demand() {
+    let mut app = example_harness();
+    app.set_size(vec2(500.0, 360.0));
+    app.run();
+    app.get_by_role_and_label(Role::Button, "Ausgang A").click();
+    app.run();
+    assert!(app.query_by_label("Output-Details").is_none());
+    app.get_by_label("Details").click();
+    app.run();
+    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_label("Schliessen").click();
+    app.run();
+    assert!(app.query_by_label("Output-Details").is_none());
 }

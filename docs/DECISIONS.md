@@ -33,3 +33,5 @@ Die lokalen Quellen werden synchron aufgerufen. Vor dem Einsatz von Netzwerkquel
 ## Graphansicht
 
 Die [Analyseansicht](../src/desktop/analysis_view.rs) zeigt den Historienstatus und gibt Layer-Anforderungen an die Desktop-App zurück. Die [Graphansicht](../src/desktop/graph_view.rs) zeichnet den Graphen über eine lesende Referenz und verwaltet Auswahl, Zoom und Verschiebung. Nach einem Layer-Schritt berechnet das [Layout](../src/desktop/graph_layout.rs) die Positionen neu. Zeilen mit unveränderter Belegung behalten ihre Position. Die [Output-Details](../src/desktop/output_details.rs) zeigen den ausgewählten Knoten.
+
+Die Fensterbreite bestimmt, ob der Detailbereich neben dem Graphen oder als Dialog erscheint. So bleibt der Graph bei geringer Fensterhöhe bedienbar. Die Kamera lässt sich unabhängig vom Analysestand auf die gesamten Graphabmessungen einstellen. Eine ungültige Adresse bleibt im Eingabefeld und die bisher geladene Analyse bleibt mit ihrer Adresse sichtbar. [Graphische Darstellung](SPEC.md#6-graphische-darstellung) · [Bedienbarkeit](SPEC.md#13-performance-und-benutzerfreundlichkeit)
