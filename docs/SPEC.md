@@ -22,7 +22,6 @@ Dabei sollen ausschliesslich objektiv nachvollziehbare Beziehungen aus der Bitco
 - Ausschliessliche Darstellung als gerichteter Graph.
 - Layerweise Rückverfolgung auf ausdrückliche Benutzeranforderung.
 - Keine grundsätzlich festgelegte maximale Suchtiefe.
-- Lokales Speichern und Fortsetzen von Analysen.
 - Keine Notwendigkeit zur Eingabe privater Schlüssel oder zur Verbindung mit einer Wallet.
 
 ## 3. Fachliche Rückverfolgungslogik
@@ -137,14 +136,14 @@ Die gesamte Abstammungsstruktur bildet einen gerichteten azyklischen Graphen (DA
 
 1. Der Benutzer gibt eine Bitcoin-Adresse ein.
 2. Die Anwendung überprüft die Gültigkeit der Adresse.
-3. Die Anwendung ermittelt die Adresshistorie am Stichtag. Bereits ermittelte Ausgangs-Outputs dürfen als vorläufiger Layer 0 dargestellt und gespeichert werden.
+3. Die Anwendung ermittelt die Adresshistorie am Stichtag. Bereits ermittelte Ausgangs-Outputs dürfen als vorläufiger Layer 0 dargestellt werden.
 4. Sobald die Ermittlung den [Vollständigkeitsmassstab der Adresshistorie](#121-vollständigkeit-der-adresshistorie) erfüllt, kann der Benutzer die layerweise Rückverfolgung anfordern.
 5. Die Anwendung untersucht die offenen Aufgaben des angeforderten Layers, ergänzt aufgelöste Knoten und Kanten, kennzeichnet Coinbase-Endpunkte und aktualisiert die Statistiken.
 6. Als Nächstes wird standardmässig der niedrigste Layer mit offenen, bearbeitbaren Aufgaben angeboten. Der Benutzer kann ausdrücklich mit einem tieferen erreichbaren Layer fortfahren, auch wenn Aufgaben in früheren Layern nicht auflösbar sind. Übersprungene Aufgaben bleiben offen und können erneut untersucht werden.
 
 Es erfolgt keine automatische Rückverfolgung über mehrere Layer hinweg.
 
-Der Benutzer kann die Analyse jederzeit unterbrechen, speichern und zu einem späteren Zeitpunkt fortsetzen.
+Der Benutzer kann laufende Untersuchungen unterbrechen und innerhalb derselben Programmsitzung fortsetzen.
 
 Ein Layer gilt erst dann als vollständig verarbeitet, wenn sämtliche zu untersuchenden Knoten dieses Layers erfolgreich verarbeitet wurden.
 
@@ -284,7 +283,7 @@ Für die bisher erreichten Coinbase-Transaktionen sollen folgende Informationen 
 - Alter der einzelnen Coinbase-Ursprünge.
 - Durchschnittliches und medianes Alter der unterschiedlichen Coinbase-Transaktionen.
 
-Die zeitlichen Auswertungen verwenden die Zeitstempel der zugehörigen Blöcke. Jahre werden nach UTC abgegrenzt. Das Alter wird relativ zum [gespeicherten zeitlichen Bezugspunkt des Analysestands](#10-blockchain-stichtag-und-reproduzierbarkeit) berechnet. Die Zuordnung zu Halving-Epochen erfolgt nach Blockhöhe. Ohne erreichte Coinbase entfallen Extrem- und Alterskennzahlen.
+Die zeitlichen Auswertungen verwenden die Zeitstempel der zugehörigen Blöcke. Jahre werden nach UTC abgegrenzt. Das Alter wird relativ zum [festen zeitlichen Bezugspunkt des Analysestands](#10-blockchain-stichtag-und-reproduzierbarkeit) berechnet. Die Zuordnung zu Halving-Epochen erfolgt nach Blockhöhe. Ohne erreichte Coinbase entfallen Extrem- und Alterskennzahlen.
 
 Die Anzahl der Coinbase-Outputs, Coinbase-Transaktionen und Coinbase-Blöcke muss getrennt ausgewiesen werden.
 
@@ -317,22 +316,19 @@ Es dürfen keine prozentualen oder absoluten Bitcoin-Beträge einzelnen Coinbase
 
 ## 9. Verwaltung von Analysen
 
-Die Anwendung soll mehrere voneinander unabhängige Analysen verwalten können.
+Eine Analyse wird vom Start bis zum Abschluss innerhalb derselben Programmsitzung durchgeführt. Beim Beenden der Anwendung endet die Sitzung. Nach einem Neustart beginnt die Analyse von vorn.
+
+Innerhalb einer Programmsitzung soll die Anwendung mehrere voneinander unabhängige Analysen verwalten können.
 
 Folgende Funktionen sind erforderlich:
 
 - Neue Analyse erstellen.
-- Bestehende Analyse öffnen.
 - Analyse benennen.
-- Analyse speichern.
-- Unterbrochene Analyse fortsetzen.
 - Analyse aktualisieren.
 - Analyse löschen.
 - Analyseergebnisse exportieren.
 
-Beim Speichern müssen sämtliche bisher ermittelten Knoten, Verbindungen, Ausgangspunkte, offenen Input-Referenzen, Untersuchungszustände und der zugehörige Stichtag erhalten bleiben.
-
-Bereits bekannte Blockchain-Daten sollen nach Möglichkeit auch bei anderen Analysen wiederverwendet werden können.
+Bereits bekannte Blockchain-Daten sollen nach Möglichkeit auch bei anderen Analysen derselben Programmsitzung wiederverwendet werden können.
 
 ## 10. Blockchain-Stichtag und Reproduzierbarkeit
 
@@ -344,7 +340,7 @@ Dazu werden mindestens folgende Informationen festgehalten:
 - Blockhöhe des Stichtagsblocks.
 - Block-Hash des Stichtagsblocks.
 
-Der Stichtag bleibt während der Ermittlung der Adresshistorie unverändert. Berücksichtigt werden ausschliesslich Transaktionen, die auf der Kette des Stichtags bis einschliesslich des Stichtagsblocks bestätigt sind. Das Öffnen oder Fortsetzen eines bestehenden Analysestands lässt dessen zeitlichen Bezugspunkt bestehen.
+Der Stichtag bleibt während der Ermittlung der Adresshistorie unverändert. Berücksichtigt werden ausschliesslich Transaktionen, die auf der Kette des Stichtags bis einschliesslich des Stichtagsblocks bestätigt sind. Bei einer Unterbrechung innerhalb der Programmsitzung bleibt der zeitliche Bezugspunkt des Analysestands unverändert.
 
 ### 10.1 Aktualisierung
 
@@ -358,7 +354,7 @@ Solange eine laufende Abfrage keinem konsistenten Stichtagsstand zugeordnet werd
 
 ### 10.3 Kettenstatus ohne erneute Prüfung
 
-Die Anwendung speichert den zuletzt erfolgreich überprüften Kettenstatus des Stichtagsblocks und den Zeitpunkt der Prüfung. Ist eine erneute Prüfung nicht möglich, zeigt sie den letzten bekannten Status und seinen Prüfzeitpunkt mit dem Hinweis an, dass der aktuelle Kettenstatus momentan nicht erneut geprüft werden kann. Ohne gespeicherte Prüfung weist sie den Kettenstatus als unbekannt aus. Aus einer früheren Prüfung darf kein aktueller Status abgeleitet werden.
+Die Anwendung hält für die Dauer der Programmsitzung den zuletzt erfolgreich überprüften Kettenstatus des Stichtagsblocks und den Zeitpunkt der Prüfung fest. Ist eine erneute Prüfung nicht möglich, zeigt sie den letzten bekannten Status und seinen Prüfzeitpunkt mit dem Hinweis an, dass der aktuelle Kettenstatus momentan nicht erneut geprüft werden kann. Ohne erfolgreiche Prüfung weist sie den Kettenstatus als unbekannt aus. Aus einer früheren Prüfung darf kein aktueller Status abgeleitet werden.
 
 Die [Nutzung lokaler Analysedaten](#15-datenschutz) bleibt möglich. Die Kennzeichnung «durch Reorganisation überholt» bleibt sichtbar, wenn die Reorganisation bereits festgestellt wurde.
 
@@ -400,11 +396,11 @@ Die Anwendung muss zwischen folgenden Zuständen unterscheiden können:
 - Vorübergehend nicht abrufbar.
 - Nicht eindeutig auflösbar.
 
-Offene Inputs bleiben sichtbar, gespeichert und erneut untersuchbar, auch wenn der Benutzer spätere Layer untersuchen lässt. Ein fehlender Datensatz, eine fehlgeschlagene Abfrage, eine unterbrochene Internetverbindung oder ein nicht aufgelöster Input zählen weder als regulärer Endpunkt noch als erfolgreiche Untersuchung.
+Offene Inputs bleiben innerhalb der Programmsitzung sichtbar und erneut untersuchbar, auch wenn der Benutzer spätere Layer untersuchen lässt. Ein fehlender Datensatz, eine fehlgeschlagene Abfrage, eine unterbrochene Internetverbindung oder ein nicht aufgelöster Input zählen weder als regulärer Endpunkt noch als erfolgreiche Untersuchung.
 
 Fehlgeschlagene Untersuchungen sollen wiederholt werden können.
 
-Bereits erfolgreich ermittelte Daten dürfen bei einem Fehler oder Programmabbruch nicht verloren gehen.
+Bei einem Fehler oder einer unterbrochenen Untersuchung bleiben bereits erfolgreich ermittelte Daten innerhalb der laufenden Programmsitzung erhalten.
 
 Ein Nicht-Coinbase-Knoten ist vollständig untersucht, sobald alle Inputs seiner erzeugenden Transaktion eindeutig aufgelöst und als Kanten erfasst sind. Ein nachgewiesener Coinbase-Endpunkt benötigt keine weitere Untersuchung.
 
@@ -447,7 +443,7 @@ Daraus ergeben sich folgende Anforderungen:
 
 Die Anwendung soll auf eine vollständige Rückverfolgung ausgelegt sein, auch wenn diese aufgrund der verfügbaren Ressourcen oder der öffentlichen Datenquelle nicht bei jeder Adresse praktisch erreichbar ist.
 
-Bei Ressourcenerschöpfung ist die Einschränkung sichtbar. Bereits erfolgreich ermittelte Daten und gespeicherter Untersuchungsfortschritt bleiben erhalten. Offene Arbeiten bleiben im Vollständigkeitsstatus erkennbar. Die Analyse bleibt unvollständig, solange erforderliche Untersuchungen offen sind.
+Bei Ressourcenerschöpfung ist die Einschränkung sichtbar. Bereits erfolgreich ermittelte Daten und der Untersuchungsfortschritt bleiben innerhalb der Programmsitzung erhalten. Offene Arbeiten bleiben im Vollständigkeitsstatus erkennbar. Die Analyse bleibt unvollständig, solange erforderliche Untersuchungen offen sind.
 
 Die Leistungsabnahme verwendet reproduzierbare Testgraphen unterschiedlicher Dichte mit vorläufig 1'000, 10'000 und 100'000 Knoten. Ein Graph mit 1'000'000 Knoten dient optional als zusätzlicher Belastungstest. Die Reaktionsfähigkeit der Benutzeroberfläche bei Navigation, Filterung und Unterbrechen laufender Untersuchungen wird unabhängig von Netzwerkwartezeiten geprüft. Referenzhardware, reproduzierbare Testdaten und verbindliche Leistungsgrenzen werden im Rahmen der Implementierung festgelegt und dokumentiert.
 
@@ -475,7 +471,7 @@ Private Schlüssel, Seed-Phrasen oder andere vertrauliche Wallet-Informationen d
 
 Vor der ersten Online-Analyse und bei einem Wechsel des Datenanbieters erscheint vor der ersten Übermittlung ein Hinweis zum Anbieter und dazu, dass die abgefragten Adressen und Transaktions-IDs diesem bekannt werden können.
 
-Lokal gespeicherte Analysedaten können auch ohne Netzwerkverbindung untersucht werden. Für Schritte, die zusätzliche Daten benötigen, gelten die [Regeln zur Fehlerbehandlung](#12-fehlerbehandlung-und-vollständigkeit).
+Die in der laufenden Programmsitzung bereits ermittelten Analysedaten bleiben auch ohne Netzwerkverbindung untersuchbar. Für Schritte, die zusätzliche Daten benötigen, gelten die [Regeln zur Fehlerbehandlung](#12-fehlerbehandlung-und-vollständigkeit).
 
 ## 16. Nicht Bestandteil der Anwendung
 
@@ -507,7 +503,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Adresse ohne Transaktionshistorie | Leere Analyse bei vollständig ermittelter oder unabhängig verifizierter Historie |
 | Leere oder lückenhafte Antwort mit nicht überprüfbarer Abdeckung | Adresshistorie bleibt nicht überprüfbar. Die reguläre Rückverfolgung bleibt gesperrt |
 | Widersprüchliche Ergebnisse bei der Ermittlung der Adresshistorie | Die Anwendung erkennt den Widerspruch und fragt bei Bedarf erneut ab. Sie weist die Historie erst als vollständig aus, wenn die Abdeckung am ursprünglichen Stichtag ausreichend festgestellt ist |
-| Unterbrochene Ermittlung von Layer 0 mit Teilerfolgen | Bereits ermittelte Ausgangs-Outputs bleiben darstellbar und speicherbar. Die reguläre Rückverfolgung startet erst nach vollständiger Ermittlung gemäss Abschnitt 12.1 |
+| Unterbrochene Ermittlung von Layer 0 mit Teilerfolgen | Bereits ermittelte Ausgangs-Outputs bleiben innerhalb der laufenden Sitzung darstellbar. Die reguläre Rückverfolgung startet erst nach vollständiger Ermittlung gemäss Abschnitt 12.1 |
 | Gemäss Quelle vollständige Historie mit abgeschlossenen Pfaden | Beide Vollständigkeitsangaben sind sichtbar. Im Prototyp ist der Abschluss mit ausgewiesenen Quelleneinschränkungen auch ohne unabhängige Verifikation möglich |
 | Unabhängig verifizierte Historie bei offenen Abstammungspfaden | Die Verifikation ist sichtbar. Die Pfade und die Analyse bleiben unvollständig |
 | Adresse mit historischen Spent-Outputs | Sämtliche Outputs werden berücksichtigt |
@@ -532,22 +528,22 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Ausgabestatus zum Stichtag | Bestätigte Ausgabe, noch nicht ausgegebener Output, nachweisliche Unausgebbarkeit, historische Überschreibung und unbekannter Status sind unterscheidbar. Spätere und unbestätigte Ausgaben zählen für den Stichtag nicht |
 | Vorübergehend gesperrter Output | Der nachweislich noch nicht ausgegebene Output wird als «nicht ausgegeben» ausgewiesen |
 | Offene, bearbeitbare Aufgaben in mehreren Layern | Die Anwendung bietet standardmässig den niedrigsten Layer mit bearbeitbaren Aufgaben an |
-| Nicht auflösbare Aufgabe mit weiteren erreichbaren Vorfahren | Eine ausdrückliche Anforderung erlaubt die Untersuchung eines tieferen Layers. Die übersprungene Aufgabe bleibt offen, gespeichert und erneut untersuchbar. Die Analyse bleibt unvollständig |
+| Nicht auflösbare Aufgabe mit weiteren erreichbaren Vorfahren | Eine ausdrückliche Anforderung erlaubt die Untersuchung eines tieferen Layers. Die übersprungene Aufgabe bleibt innerhalb der Sitzung offen und erneut untersuchbar. Die Analyse bleibt unvollständig |
 | Später aufgelöster Input legt einen kürzeren Pfad frei | Die Anwendung bestimmt die betroffenen Layer und Pfadstatistiken neu und berücksichtigt die neue Zuordnung bei der Auswahl des nächsten Layers |
 | Aktive Kette wächst während der Ermittlung der Adresshistorie | Die Abfrage bleibt auf den ursprünglichen Stichtag bezogen. Spätere Zahlungseingänge erscheinen erst in einem ausdrücklich aktualisierten Stand |
 | Reorganisation verdrängt den Stichtagsblock während laufender Abfragen | Der überholte Stand bleibt lesbar und exportierbar. Die Untersuchung hält an. Auch verspätete Antworten bringen keine Daten der neuen Kette in den alten Stand ein |
 | Reorganisation oberhalb des Stichtags macht eine Seitenposition ungültig | Der Stichtag bleibt bestehen. Die Adresshistorie gilt erst nach erneut überprüfter Abdeckung als vollständig |
 | Ausdrückliche Aktualisierung mit verändertem Layer 0 | Der alte Stand bleibt erhalten. Der neue Stand berücksichtigt neue Ausgangs-Outputs, übernimmt nur für den neuen Stichtag gültige bekannte Daten und bestimmt Layer und Statistiken neu |
 | Ausdrückliche Aktualisierung zu einem späteren Zeitpunkt | Der neue Stand verwendet den Zeitpunkt des Aktualisierungsstarts für das Alter. Der bisherige Stand behält seinen Bezugspunkt und seine statistischen Werte |
-| Wiederöffnen oder Fortsetzen zu einem späteren Zeitpunkt | Der gespeicherte Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch. UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen |
-| Programmabbruch | Gespeicherte Teilerfolge und offene Referenzen bleiben erhalten. Die Analyse kann fortgesetzt werden |
+| Fortsetzen einer unterbrochenen Untersuchung innerhalb derselben Programmsitzung | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
+| Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen |
 | Vollständige Rückverfolgung | Alle Endpunkte des ermittelten Graphen sind Coinbase-Outputs, sämtliche Nicht-Coinbase-Knoten sind untersucht und alle Input-Referenzen sind aufgelöst |
 | Vollständiger Datenexport einer unvollständigen Analyse mit aktiven Ansichtsfiltern | Alle bisher ermittelten Knoten, Kanten und offenen Referenzen werden exportiert. Stichtag und getrennte Vollständigkeitsangaben sind enthalten |
 | Grafik- oder Pfadexport eines Ausschnitts | Der Ausschnitt ist erkennbar. Stichtag und Vollständigkeitsangaben sind enthalten |
 | Reproduzierbare Testgraphen mit verschiedenen Grössen und Dichten | Navigation, Filterung und Unterbrechen erfüllen auf der dokumentierten Referenzhardware die festgelegten Leistungsgrenzen. Die Messung erfolgt unabhängig von Netzwerkwartezeiten |
-| Ressourcenerschöpfung | Einschränkung und offene Arbeiten sind sichtbar. Bereits ermittelte Ergebnisse und gespeicherter Untersuchungsfortschritt bleiben erhalten. Offene Arbeiten schliessen den Status «vollständig» aus |
+| Ressourcenerschöpfung | Einschränkung und offene Arbeiten sind sichtbar. Bereits ermittelte Ergebnisse und der Untersuchungsfortschritt bleiben innerhalb der Programmsitzung erhalten. Offene Arbeiten schliessen den Status «vollständig» aus |
 | Erste Online-Analyse oder Anbieterwechsel | Der Datenschutzhinweis erscheint vor der ersten Datenübermittlung an den jeweiligen Anbieter |
-| Öffnen einer gespeicherten Analyse ohne Netz | Lokal verfügbare Daten sind untersuchbar. Fehlende Netzwerkdaten bleiben als offen erkennbar |
+| Netzunterbrechung während einer Programmsitzung | Bereits ermittelte Daten sind untersuchbar. Fehlende Netzwerkdaten bleiben als offen erkennbar |
 | Kettenstatus kann offline nicht erneut geprüft werden | Der letzte bekannte Kettenstatus erscheint mit Zeitpunkt und Hinweis auf die fehlende aktuelle Prüfung. Eine zuvor festgestellte Reorganisation bleibt gekennzeichnet |
 
 ## 18. Übergeordnete fachliche Prinzipien
