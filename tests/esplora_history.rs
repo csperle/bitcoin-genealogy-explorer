@@ -15,6 +15,9 @@ use bitcoin_genealogy_explorer::{
 };
 use serde_json::{Value, json};
 
+#[path = "esplora_history/http.rs"]
+mod http;
+
 const ADDRESS: &str = "bc1zzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygsjg4mh7";
 const SCRIPT_HASH: &str = "d6e232ee36e1356d2b73afe9d4e19fc2bf63e47114e49fead5a0ca5f52675d02";
 const CUTOFF: ChainCutoff = ChainCutoff {

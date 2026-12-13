@@ -2,9 +2,11 @@
 
 mod client;
 mod history;
+mod http_transport;
 mod response;
 
 pub use client::{Transport, TransportError};
+pub use http_transport::HttpTransport;
 
 use crate::HistoryStatus;
 

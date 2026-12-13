@@ -19,6 +19,8 @@ eframe = { version = "0.38.0", default-features = false, features = [
 ] }
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 num-bigint = "0.5.1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+tokio = { version = "1", features = ["net", "rt", "time"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38.0", features = ["eframe"] }
