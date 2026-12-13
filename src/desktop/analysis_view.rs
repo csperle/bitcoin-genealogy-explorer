@@ -34,6 +34,7 @@ pub(super) fn show(
             "Vollständigkeit der Historie nicht überprüfbar. {}",
             history_issue(issue)
         ),
+        HistoryStatus::Interrupted(issue @ HistoryIssue::Cancelled) => history_issue(issue),
         HistoryStatus::Interrupted(issue) => {
             format!("Abruf der Historie unterbrochen. {}", history_issue(issue))
         }
@@ -205,6 +206,7 @@ fn show_path_status(ui: &mut egui::Ui, graph: &Ancestry) {
 
 fn history_issue(issue: HistoryIssue) -> String {
     match issue {
+        HistoryIssue::Cancelled => "Abruf der Historie abgebrochen.".to_owned(),
         HistoryIssue::Unavailable => "Keine Daten aus der Quelle verfügbar.".to_owned(),
         HistoryIssue::HttpStatus(code) => format!("Die Quelle meldet HTTP-Status {code}."),
         HistoryIssue::InvalidResponse => "Die Antwort der Quelle ist ungültig.".to_owned(),

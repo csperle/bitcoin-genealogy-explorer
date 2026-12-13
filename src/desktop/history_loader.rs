@@ -1,15 +1,29 @@
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::mpsc::{self, Receiver, Sender},
+    sync::{
+        Arc,
+        atomic::AtomicBool,
+        mpsc::{self, Receiver, Sender},
+    },
     thread,
 };
 
-use bitcoin_genealogy_explorer::{AddressHistorySource, Analysis, HistoryRequest};
+use bitcoin_genealogy_explorer::{AddressHistorySource, Analysis, HistoryProgress, HistoryRequest};
 use eframe::egui;
 
+pub(super) struct HistoryJob {
+    pub(super) request: HistoryRequest,
+    pub(super) cancelled: Arc<AtomicBool>,
+}
+
+pub(super) enum HistoryEvent {
+    Progress(HistoryProgress),
+    Finished(Analysis),
+}
+
 pub(super) struct HistoryLoader {
-    pub(super) requests: Sender<HistoryRequest>,
-    pub(super) results: Receiver<Analysis>,
+    pub(super) requests: Sender<HistoryJob>,
+    pub(super) events: Receiver<HistoryEvent>,
 }
 
 impl HistoryLoader {
@@ -17,25 +31,29 @@ impl HistoryLoader {
         mut source: Box<dyn AddressHistorySource + Send>,
         context: egui::Context,
     ) -> std::io::Result<Self> {
-        let (requests, pending) = mpsc::channel::<HistoryRequest>();
-        let (completed, results) = mpsc::channel();
+        let (requests, pending) = mpsc::channel::<HistoryJob>();
+        let (updates, events) = mpsc::channel();
         thread::Builder::new()
             .name("address-history".to_owned())
             .spawn(move || {
-                for request in pending {
-                    let Ok(analysis) =
-                        catch_unwind(AssertUnwindSafe(|| request.load(&mut *source)))
-                    else {
-                        drop(completed);
+                for HistoryJob { request, cancelled } in pending {
+                    let Ok(analysis) = catch_unwind(AssertUnwindSafe(|| {
+                        request.load_cancellable(&mut *source, &cancelled, |progress| {
+                            if updates.send(HistoryEvent::Progress(progress)).is_ok() {
+                                context.request_repaint();
+                            }
+                        })
+                    })) else {
+                        drop(updates);
                         context.request_repaint();
                         return;
                     };
-                    if completed.send(analysis).is_err() {
+                    if updates.send(HistoryEvent::Finished(analysis)).is_err() {
                         return;
                     }
                     context.request_repaint();
                 }
             })?;
-        Ok(Self { requests, results })
+        Ok(Self { requests, events })
     }
 }

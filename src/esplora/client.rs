@@ -1,4 +1,7 @@
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use crate::{
     HistoryIssue as Issue,
@@ -12,6 +15,7 @@ use super::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransportError {
+    Cancelled,
     Unavailable,
     HttpStatus(u16),
 }
@@ -20,19 +24,43 @@ pub enum TransportError {
 /// An implementation must report unsuccessful HTTP status codes as errors.
 pub trait Transport {
     fn get(&mut self, path: &str) -> Result<Vec<u8>, TransportError>;
+
+    /// Cancellable transports observe the flag during the request and return `Cancelled`.
+    fn get_cancellable(
+        &mut self,
+        path: &str,
+        _cancelled: &AtomicBool,
+    ) -> Result<Vec<u8>, TransportError> {
+        self.get(path)
+    }
 }
 
-pub(super) struct Client<T> {
-    transport: T,
+pub(super) struct Client<'a, T> {
+    transport: &'a mut T,
+    cancelled: &'a AtomicBool,
 }
 
-impl<T: Transport> Client<T> {
-    pub(super) fn new(transport: T) -> Self {
-        Self { transport }
+impl<'a, T: Transport> Client<'a, T> {
+    pub(super) fn new(transport: &'a mut T, cancelled: &'a AtomicBool) -> Self {
+        Self {
+            transport,
+            cancelled,
+        }
+    }
+
+    pub(super) fn check_cancelled(&self) -> ReadResult<()> {
+        if self.cancelled.load(Ordering::Relaxed) {
+            return Err(Interrupted(Issue::Cancelled));
+        }
+        Ok(())
     }
 
     fn get(&mut self, path: &str) -> ReadResult<Vec<u8>> {
-        self.transport.get(path).map_err(|error| match error {
+        self.check_cancelled()?;
+        let response = self.transport.get_cancellable(path, self.cancelled);
+        self.check_cancelled()?;
+        response.map_err(|error| match error {
+            TransportError::Cancelled => Interrupted(Issue::Cancelled),
             TransportError::Unavailable => Interrupted(Issue::Unavailable),
             TransportError::HttpStatus(code @ (408 | 429 | 500..=599)) => {
                 Interrupted(Issue::HttpStatus(code))

@@ -1,29 +1,33 @@
-use std::collections::{BTreeMap, HashMap, HashSet, hash_map::Entry};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet, hash_map::Entry},
+    sync::atomic::AtomicBool,
+};
 
 use sha2::{Digest, Sha256};
 
 use crate::{
     AddressHistory, AddressHistorySource, ChainCutoff, HistoricalTransaction,
-    HistoryIssue as Issue,
+    HistoryIssue as Issue, HistoryProgress,
     HistoryStatus::{CompleteAccordingToSource, Superseded, Unverifiable},
     Output, OutputId,
 };
 
 use super::{
     Esplora, Hash, ReadResult, Transport,
+    client::Client,
     response::{Totals, Transaction, parse_hash},
 };
 
 const PAGE_SIZE: usize = 25;
 
-impl<T: Transport> Esplora<T> {
+impl<T: Transport> Client<'_, T> {
     fn check_cutoff(&mut self, cutoff: ChainCutoff) -> ReadResult<()> {
-        match self.client.hash_at(cutoff.height) {
+        match self.hash_at(cutoff.height) {
             Ok(hash) if hash == cutoff.hash => Ok(()),
             Ok(_) => Err(Superseded),
             // The active chain may have dropped below the cutoff height.
             Err(Unverifiable(Issue::HttpStatus(404))) => {
-                if self.client.is_active(cutoff.hash)? {
+                if self.is_active(cutoff.hash)? {
                     Err(Unverifiable(Issue::InconsistentHistory))
                 } else {
                     Err(Superseded)
@@ -33,28 +37,39 @@ impl<T: Transport> Esplora<T> {
         }
     }
 
-    fn read_history(&mut self, script: &[u8], history: &mut AddressHistory) -> ReadResult<()> {
+    fn read_history(
+        &mut self,
+        script: &[u8],
+        history: &mut AddressHistory,
+        report_progress: &mut dyn FnMut(HistoryProgress),
+    ) -> ReadResult<()> {
         let cutoff = history.cutoff;
         self.check_cutoff(cutoff)?;
         let script_hash: Hash = Sha256::digest(script).into();
         let mut scan = Scan::default();
 
         let initial = (|| {
-            let tip = self.client.tip()?;
-            Ok((tip, self.client.totals(script_hash)?))
+            let tip = self.tip()?;
+            Ok((tip, self.totals(script_hash)?))
         })();
         self.check_cutoff(cutoff)?;
         let (tip, expected) = initial?;
         let mut cursor = None;
+        let mut verified_pages = 0;
         loop {
             let page = self
-                .client
                 .transaction_page(script_hash, cursor)
                 .and_then(|transactions| self.check_page(&transactions, script, cutoff, &mut scan));
             // Do not publish a page read while the cutoff was being replaced.
             self.check_cutoff(cutoff)?;
             let page = page?;
             history.outputs.extend(page.outputs);
+            verified_pages += 1;
+            report_progress(HistoryProgress {
+                verified_pages,
+                starting_outputs: history.outputs.len(),
+            });
+            self.check_cancelled()?;
             if page.ambiguous_cursor {
                 return Err(Unverifiable(Issue::AmbiguousCursor));
             }
@@ -66,8 +81,8 @@ impl<T: Transport> Esplora<T> {
         }
 
         let end = (|| {
-            let totals = self.client.totals(script_hash)?;
-            Ok((totals, self.client.is_active(tip)?))
+            let totals = self.totals(script_hash)?;
+            Ok((totals, self.is_active(tip)?))
         })();
         self.check_cutoff(cutoff)?;
         let (final_totals, initial_tip_active) = end?;
@@ -93,6 +108,7 @@ impl<T: Transport> Esplora<T> {
         let mut page = Page::default();
         let mut blocks = BTreeMap::new();
         for transaction in transactions {
+            self.check_cancelled()?;
             let txid = parse_hash(&transaction.txid)?;
             let (height, hash) = transaction.confirmed_block()?;
             if scan.last_height.is_some_and(|last| height > last)
@@ -133,7 +149,7 @@ impl<T: Transport> Esplora<T> {
             }
         }
         for (&height, &hash) in &blocks {
-            if self.client.hash_at(height)? != hash {
+            if self.hash_at(height)? != hash {
                 return Err(Unverifiable(Issue::InconsistentHistory));
             }
         }
@@ -151,7 +167,7 @@ impl<T: Transport> Esplora<T> {
     fn transaction_position(&mut self, hash: Hash, txid: Hash, scan: &mut Scan) -> ReadResult<u32> {
         let positions = match scan.positions.entry(hash) {
             Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => entry.insert(self.client.transaction_positions(hash)?),
+            Entry::Vacant(entry) => entry.insert(self.transaction_positions(hash)?),
         };
         positions
             .get(&txid)
@@ -162,12 +178,23 @@ impl<T: Transport> Esplora<T> {
 
 impl<T: Transport> AddressHistorySource for Esplora<T> {
     fn history(&mut self, script_pubkey: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+        self.history_cancellable(script_pubkey, cutoff, &AtomicBool::new(false), &mut |_| {})
+    }
+
+    fn history_cancellable(
+        &mut self,
+        script_pubkey: &[u8],
+        cutoff: ChainCutoff,
+        cancelled: &AtomicBool,
+        report_progress: &mut dyn FnMut(HistoryProgress),
+    ) -> AddressHistory {
         let mut history = AddressHistory {
             cutoff,
             outputs: Vec::new(),
             status: CompleteAccordingToSource,
         };
-        if let Err(status) = self.read_history(script_pubkey, &mut history) {
+        let mut client = Client::new(&mut self.transport, cancelled);
+        if let Err(status) = client.read_history(script_pubkey, &mut history, report_progress) {
             history.status = status;
         }
         history

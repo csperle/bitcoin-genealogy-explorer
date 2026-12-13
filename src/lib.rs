@@ -6,8 +6,8 @@ mod output;
 mod paths;
 
 pub use address_history::{
-    AddressHistory, AddressHistorySource, ChainCutoff, HistoryIssue, HistoryStatus,
-    MainnetAddressError, load_address_history,
+    AddressHistory, AddressHistorySource, ChainCutoff, HistoryIssue, HistoryProgress,
+    HistoryStatus, MainnetAddressError, load_address_history,
 };
 pub use analysis::{Analysis, HistoryRequest};
 pub use ancestry::{

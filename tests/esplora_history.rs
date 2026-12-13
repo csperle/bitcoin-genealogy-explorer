@@ -1,9 +1,17 @@
-use std::collections::{HashMap, VecDeque};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
 
 use bitcoin_genealogy_explorer::esplora::{Esplora, Transport, TransportError};
 use bitcoin_genealogy_explorer::{
-    AddressHistory, AddressHistorySource, ChainCutoff, HistoryIssue, HistoryStatus, Inspection,
-    MainnetAddressError, load_address_history,
+    AddressHistory, AddressHistorySource, ChainCutoff, HistoryIssue, HistoryProgress,
+    HistoryStatus, Inspection, MainnetAddressError, load_address_history,
 };
 use serde_json::{Value, json};
 
@@ -220,8 +228,7 @@ fn reports_an_unsupported_script_lookup_as_a_source_outcome() {
     assert!(report.starting_graph().is_none());
 }
 
-#[test]
-fn paginates_and_passes_only_matching_outputs_at_the_cutoff_to_the_engine() {
+fn paginated_fixture() -> FixtureTransport {
     let [coinbase, spending] = transactions();
     let mut fixture = FixtureTransport::new(26, 26, 23);
     fixture.block_height(100);
@@ -241,8 +248,12 @@ fn paginates_and_passes_only_matching_outputs_at_the_cutoff_to_the_engine() {
     funding["vin"][0]["prevout"] = unrelated_prevout(24000);
     funding["vout"] = json!(vec![coinbase["vout"][0].clone(); 23]);
     fixture.page(Some(24), &[at_block(funding, 99)]);
+    fixture
+}
 
-    let report = fixture.load();
+#[test]
+fn paginates_and_passes_only_matching_outputs_at_the_cutoff_to_the_engine() {
+    let report = paginated_fixture().load();
     assert_eq!(report.cutoff, CUTOFF);
     assert_eq!(report.status, HistoryStatus::CompleteAccordingToSource);
     let graph = report.starting_graph().unwrap();
@@ -275,6 +286,107 @@ fn paginates_and_passes_only_matching_outputs_at_the_cutoff_to_the_engine() {
         assert_eq!(node.output.id.transaction.position, 1);
         assert_eq!(node.output.id.index, index as u32);
     }
+}
+
+#[test]
+fn cancels_an_in_flight_page_and_retries_from_the_original_cutoff() {
+    const TIMEOUT: Duration = Duration::from_secs(5);
+
+    struct BlockingPage {
+        fixture: FixtureTransport,
+        started: Option<mpsc::Sender<()>>,
+    }
+
+    impl Transport for BlockingPage {
+        fn get(&mut self, path: &str) -> Result<Vec<u8>, TransportError> {
+            self.fixture.get(path)
+        }
+
+        fn get_cancellable(
+            &mut self,
+            path: &str,
+            cancelled: &AtomicBool,
+        ) -> Result<Vec<u8>, TransportError> {
+            assert!(!cancelled.load(Ordering::Relaxed), "unexpected GET {path}");
+            if path == page_path(Some(24))
+                && let Some(started) = self.started.take()
+            {
+                started.send(()).unwrap();
+                let deadline = Instant::now() + TIMEOUT;
+                while !cancelled.load(Ordering::Relaxed) {
+                    assert!(Instant::now() < deadline, "transport was not cancelled");
+                    thread::park_timeout(Duration::from_millis(1));
+                }
+                return Err(TransportError::Cancelled);
+            }
+            self.get(path)
+        }
+    }
+
+    let (started, in_flight) = mpsc::channel();
+    let (send_progress, progress) = mpsc::channel();
+    let mut source = Esplora::new(BlockingPage {
+        fixture: paginated_fixture(),
+        started: Some(started),
+    });
+    let script = ADDRESS
+        .parse::<bitcoin::Address<_>>()
+        .unwrap()
+        .require_network(bitcoin::Network::Bitcoin)
+        .unwrap()
+        .script_pubkey();
+    let cancelled = AtomicBool::new(false);
+    let first_page = HistoryProgress {
+        verified_pages: 1,
+        starting_outputs: 2,
+    };
+    let partial = thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            source.history_cancellable(script.as_bytes(), CUTOFF, &cancelled, &mut |update| {
+                send_progress.send(update).unwrap();
+            })
+        });
+        in_flight.recv_timeout(TIMEOUT).unwrap();
+        assert_eq!(progress.recv_timeout(TIMEOUT).unwrap(), first_page);
+        cancelled.store(true, Ordering::Relaxed);
+        worker.join().unwrap()
+    });
+    assert!(matches!(
+        progress.try_recv(),
+        Err(mpsc::TryRecvError::Empty)
+    ));
+    assert_eq!(
+        partial.status,
+        HistoryStatus::Interrupted(HistoryIssue::Cancelled)
+    );
+    assert_eq!(partial.cutoff, CUTOFF);
+    assert_eq!(partial.outputs.len(), 2);
+    assert!(partial.starting_graph().is_none());
+
+    let mut retry_progress = Vec::new();
+    let retry = source.history_cancellable(
+        script.as_bytes(),
+        CUTOFF,
+        &AtomicBool::new(false),
+        &mut |update| {
+            retry_progress.push(update);
+        },
+    );
+    let uninterrupted = paginated_fixture().load();
+    assert_eq!(retry.status, HistoryStatus::CompleteAccordingToSource);
+    assert_eq!(retry.cutoff, CUTOFF);
+    assert_eq!(retry.outputs, uninterrupted.outputs);
+    assert_eq!(partial.outputs, retry.outputs[..2]);
+    assert_eq!(
+        retry_progress,
+        [
+            first_page,
+            HistoryProgress {
+                verified_pages: 2,
+                starting_outputs: 25
+            }
+        ]
+    );
 }
 
 #[test]

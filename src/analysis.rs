@@ -1,10 +1,10 @@
-use std::time::SystemTime;
+use std::{sync::atomic::AtomicBool, time::SystemTime};
 
 use bitcoin::ScriptBuf;
 
 use crate::{
-    AddressHistorySource, Ancestry, ChainCutoff, HistoryStatus, MainnetAddressError, Source,
-    address_history::mainnet_output_script,
+    AddressHistory, AddressHistorySource, Ancestry, ChainCutoff, HistoryProgress, HistoryStatus,
+    MainnetAddressError, Source, address_history::mainnet_output_script,
 };
 
 /// A validated history request that retains its cutoff and age reference while queued.
@@ -29,6 +29,25 @@ impl HistoryRequest {
 
     pub fn load(self, source: &mut dyn AddressHistorySource) -> Analysis {
         let history = source.history(self.script.as_bytes(), self.cutoff);
+        self.into_analysis(history)
+    }
+
+    pub fn load_cancellable(
+        self,
+        source: &mut dyn AddressHistorySource,
+        cancelled: &AtomicBool,
+        mut report_progress: impl FnMut(HistoryProgress),
+    ) -> Analysis {
+        let history = source.history_cancellable(
+            self.script.as_bytes(),
+            self.cutoff,
+            cancelled,
+            &mut report_progress,
+        );
+        self.into_analysis(history)
+    }
+
+    fn into_analysis(self, history: AddressHistory) -> Analysis {
         Analysis {
             address: self.address,
             cutoff: history.cutoff,

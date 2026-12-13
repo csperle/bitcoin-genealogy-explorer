@@ -1,7 +1,12 @@
-use std::sync::{Arc, atomic::AtomicBool, mpsc::TryRecvError};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+    mpsc::TryRecvError,
+};
 
 use bitcoin_genealogy_explorer::{
-    AddressHistorySource, Analysis, ChainCutoff, HistoryRequest, MainnetAddressError, Source,
+    AddressHistorySource, Analysis, ChainCutoff, HistoryIssue, HistoryProgress, HistoryRequest,
+    HistoryStatus, MainnetAddressError, Source,
 };
 use eframe::egui;
 
@@ -18,7 +23,7 @@ mod theme;
 mod tests;
 
 use graph_view::GraphView;
-use history_loader::HistoryLoader;
+use history_loader::{HistoryEvent, HistoryJob, HistoryLoader};
 use layer_worker::{LayerRequest, LayerTrace, LayerWorker};
 
 pub(crate) const APP_TITLE: &str = "Bitcoin Genealogy Explorer";
@@ -55,17 +60,18 @@ pub(crate) struct DesktopConfig {
     pub(crate) source_label: &'static str,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum HistoryLoad {
     Idle,
-    Loading,
-    Cancelling,
+    Running {
+        cancelled: Arc<AtomicBool>,
+        progress: Option<HistoryProgress>,
+    },
     Unavailable,
 }
 
 impl HistoryLoad {
-    fn is_running(self) -> bool {
-        matches!(self, Self::Loading | Self::Cancelling)
+    fn is_running(&self) -> bool {
+        matches!(self, Self::Running { .. })
     }
 }
 
@@ -120,15 +126,23 @@ impl ExplorerApp {
     }
 
     fn load_history(&mut self) {
-        if self.history_load != HistoryLoad::Idle || self.layer_trace.is_running() {
+        if !matches!(self.history_load, HistoryLoad::Idle) || self.layer_trace.is_running() {
             return;
         }
         match HistoryRequest::new(&self.address, self.config.cutoff) {
             Ok(request) => {
                 self.address_error = None;
                 let loader = self.history_loader.as_ref().expect("idle history worker");
-                self.history_load = if loader.requests.send(request).is_ok() {
-                    HistoryLoad::Loading
+                let cancelled = Arc::new(AtomicBool::new(false));
+                let job = HistoryJob {
+                    request,
+                    cancelled: Arc::clone(&cancelled),
+                };
+                self.history_load = if loader.requests.send(job).is_ok() {
+                    HistoryLoad::Running {
+                        cancelled,
+                        progress: None,
+                    }
                 } else {
                     HistoryLoad::Unavailable
                 };
@@ -138,23 +152,37 @@ impl ExplorerApp {
     }
 
     fn poll_history(&mut self, context: &egui::Context) {
-        if !self.history_load.is_running() {
+        let HistoryLoad::Running {
+            cancelled,
+            progress,
+        } = &mut self.history_load
+        else {
             return;
-        }
+        };
         let loader = self.history_loader.as_ref().expect("active history worker");
-        match loader.results.try_recv() {
-            Ok(analysis) => {
-                if self.history_load == HistoryLoad::Loading {
-                    self.graph_view.reset_analysis(analysis.graph());
-                    self.analysis = Some(Arc::new(analysis));
+        loop {
+            match loader.events.try_recv() {
+                Ok(HistoryEvent::Progress(update)) => *progress = Some(update),
+                Ok(HistoryEvent::Finished(analysis)) => {
+                    let cancelled_report = analysis.history_status()
+                        == HistoryStatus::Interrupted(HistoryIssue::Cancelled);
+                    if !cancelled.load(Ordering::Relaxed)
+                        || (cancelled_report
+                            && (!analysis.graph().nodes().is_empty() || self.analysis.is_none()))
+                    {
+                        self.graph_view.reset_analysis(analysis.graph());
+                        self.analysis = Some(Arc::new(analysis));
+                    }
+                    self.history_load = HistoryLoad::Idle;
+                    context.request_repaint();
+                    return;
                 }
-                self.history_load = HistoryLoad::Idle;
-                context.request_repaint();
-            }
-            Err(TryRecvError::Empty) => {}
-            Err(TryRecvError::Disconnected) => {
-                self.history_load = HistoryLoad::Unavailable;
-                context.request_repaint();
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    self.history_load = HistoryLoad::Unavailable;
+                    context.request_repaint();
+                    return;
+                }
             }
         }
     }
@@ -238,7 +266,7 @@ impl ExplorerApp {
                             self.address_error = None;
                         }
                         ui.add_enabled_ui(
-                            self.history_load == HistoryLoad::Idle
+                            matches!(self.history_load, HistoryLoad::Idle)
                                 && !self.layer_trace.is_running(),
                             |ui| {
                                 ui.add_sized(
@@ -256,18 +284,30 @@ impl ExplorerApp {
                 if submitted {
                     self.load_history();
                 }
-                match self.history_load {
+                match &self.history_load {
                     HistoryLoad::Idle => {}
-                    HistoryLoad::Loading => {
+                    HistoryLoad::Running {
+                        cancelled,
+                        progress,
+                    } => {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(HISTORY_LOADING);
-                            if ui.button(CANCEL_HISTORY).clicked() {
-                                self.history_load = HistoryLoad::Cancelling;
+                            if cancelled.load(Ordering::Relaxed) {
+                                ui.weak("Abbruch angefordert …");
+                            } else {
+                                ui.label(HISTORY_LOADING);
+                                if ui.button(CANCEL_HISTORY).clicked() {
+                                    cancelled.store(true, Ordering::Relaxed);
+                                    ui.ctx().request_repaint();
+                                }
+                            }
+                            if let Some(progress) = progress {
+                                ui.weak(format!(
+                                    "Geprüfte Seiten: {} · Gefundene Ausgangs-Outputs: {}",
+                                    output_format::number(progress.verified_pages),
+                                    output_format::number(progress.starting_outputs),
+                                ));
                             }
                         });
-                    }
-                    HistoryLoad::Cancelling => {
-                        ui.weak("Abgebrochen. Warte auf das Ende der laufenden Abfrage.");
                     }
                     HistoryLoad::Unavailable => {
                         ui.colored_label(theme::ERROR, "Die Historienabfrage ist nicht verfügbar.");

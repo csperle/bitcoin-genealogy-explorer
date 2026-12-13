@@ -57,15 +57,12 @@ fn submit_history(app: &mut Harness<'_, ExplorerApp>) {
 
 fn finish_history(app: &mut Harness<'_, ExplorerApp>) {
     let deadline = Instant::now() + WORKER_TIMEOUT;
-    while matches!(
-        app.state().history_load,
-        HistoryLoad::Loading | HistoryLoad::Cancelling
-    ) {
+    while app.state().history_load.is_running() {
         assert!(Instant::now() < deadline, "history request did not finish");
         thread::yield_now();
         app.run();
     }
-    assert!(app.state().history_load == HistoryLoad::Idle);
+    assert!(matches!(app.state().history_load, HistoryLoad::Idle));
 }
 
 fn load_history(app: &mut Harness<'_, ExplorerApp>) {
@@ -335,7 +332,7 @@ fn keeps_the_graph_interactive_and_discards_a_cancelled_history_response() {
     app.get_by_role_and_label(Role::Button, CANCEL_HISTORY)
         .click();
     app.run();
-    assert!(app.state().history_load == HistoryLoad::Cancelling);
+    app.get_by_label("Abbruch angefordert …");
     assert!(app.query_by_label(HISTORY_LOADING).is_none());
     assert!(app.query_by_label(CANCEL_HISTORY).is_none());
     let empty_history = || AddressHistory {
@@ -361,6 +358,77 @@ fn keeps_the_graph_interactive_and_discards_a_cancelled_history_response() {
     finish_history(&mut app);
     assert_eq!(analysis(app.state()).address(), other_address);
     app.get_by_label("Keine historischen Treffer.");
+}
+
+#[test]
+fn shows_verified_history_progress_and_keeps_cancelled_partial_outputs() {
+    struct PagedHistory {
+        first_page: Option<mpsc::Sender<()>>,
+        release: mpsc::Receiver<()>,
+    }
+
+    impl AddressHistorySource for PagedHistory {
+        fn history(&mut self, script: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+            ExampleSource::default().history(script, cutoff)
+        }
+
+        fn history_cancellable(
+            &mut self,
+            script: &[u8],
+            cutoff: ChainCutoff,
+            cancelled: &AtomicBool,
+            report_progress: &mut dyn FnMut(HistoryProgress),
+        ) -> AddressHistory {
+            let mut history = self.history(script, cutoff);
+            if let Some(first_page) = self.first_page.take() {
+                report_progress(HistoryProgress {
+                    verified_pages: 1,
+                    starting_outputs: 1,
+                });
+                first_page.send(()).unwrap();
+                self.release.recv_timeout(WORKER_TIMEOUT).unwrap();
+                assert!(cancelled.load(Ordering::Relaxed));
+                history.outputs.truncate(1);
+                history.status = HistoryStatus::Interrupted(HistoryIssue::Cancelled);
+            }
+            history
+        }
+    }
+
+    let (first_page, progress) = mpsc::channel();
+    let (release, pending) = mpsc::channel();
+    let mut app = build_app(
+        PagedHistory {
+            first_page: Some(first_page),
+            release: pending,
+        },
+        ExampleSource::default(),
+    );
+    submit_history(&mut app);
+    progress.recv_timeout(WORKER_TIMEOUT).unwrap();
+    app.run();
+    app.get_by_label("Geprüfte Seiten: 1 · Gefundene Ausgangs-Outputs: 1");
+    app.get_by_role_and_label(Role::Button, CANCEL_HISTORY)
+        .click();
+    app.run();
+    app.get_by_label("Abbruch angefordert …");
+    release.send(()).unwrap();
+    finish_history(&mut app);
+
+    assert_eq!(analysis(app.state()).cutoff(), example::CUTOFF);
+    app.get_by_label("Abruf der Historie abgebrochen.");
+    app.get_by_label("Vorläufiger Layer 0 · Rückverfolgung gesperrt.");
+    app.get_by_role_and_label(Role::Button, ROOT_A).click();
+    app.run();
+    app.get_by_label("Output #0  ·  Layer 0");
+    assert!(app.query_by_label(ROOT_B).is_none());
+    assert!(app.query_by_label(FIRST_LAYER).is_none());
+
+    load_history(&mut app);
+    assert_eq!(analysis(app.state()).cutoff(), example::CUTOFF);
+    app.get_by_role_and_label(Role::Button, ROOT_A);
+    app.get_by_role_and_label(Role::Button, ROOT_B);
+    app.get_by_role_and_label(Role::Button, FIRST_LAYER);
 }
 
 fn example_harness() -> Harness<'static, ExplorerApp> {

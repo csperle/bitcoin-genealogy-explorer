@@ -1,4 +1,7 @@
-use std::fmt;
+use std::{
+    fmt,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use bitcoin::{Address, Network, ScriptBuf};
 
@@ -12,6 +15,7 @@ pub struct ChainCutoff {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HistoryIssue {
+    Cancelled,
     Unavailable,
     HttpStatus(u16),
     InvalidResponse,
@@ -51,10 +55,39 @@ impl AddressHistory {
     }
 }
 
+/// Cumulative progress after a page has been checked against the fixed cutoff.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HistoryProgress {
+    pub verified_pages: usize,
+    pub starting_outputs: usize,
+}
+
 /// Looks up historical payments to a validated Mainnet output script.
 /// Network-backed implementations run this operation outside the UI thread.
 pub trait AddressHistorySource {
     fn history(&mut self, script_pubkey: &[u8], cutoff: ChainCutoff) -> AddressHistory;
+
+    /// Reports verified pages and returns any verified partial results on cancellation.
+    /// The default discards the result if cancellation occurs during a synchronous lookup.
+    fn history_cancellable(
+        &mut self,
+        script_pubkey: &[u8],
+        cutoff: ChainCutoff,
+        cancelled: &AtomicBool,
+        _report_progress: &mut dyn FnMut(HistoryProgress),
+    ) -> AddressHistory {
+        if !cancelled.load(Ordering::Relaxed) {
+            let history = self.history(script_pubkey, cutoff);
+            if !cancelled.load(Ordering::Relaxed) {
+                return history;
+            }
+        }
+        AddressHistory {
+            cutoff,
+            outputs: Vec::new(),
+            status: HistoryStatus::Interrupted(HistoryIssue::Cancelled),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
