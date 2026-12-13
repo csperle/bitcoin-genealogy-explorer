@@ -435,7 +435,7 @@ Die Anwendung muss berücksichtigen, dass sich bei der historischen Rückverfolg
 Daraus ergeben sich folgende Anforderungen:
 
 - Die Benutzeroberfläche bleibt während laufender Untersuchungen bedienbar.
-- Der Benutzer erhält eine nachvollziehbare Fortschrittsanzeige.
+- Der Benutzer erhält eine nachvollziehbare Fortschrittsanzeige. Bei einem Layer-Schritt zeigt sie die Anzahl bearbeiteter Outputs bezogen auf die zu Beginn offenen Outputs dieses Layers. Sie weist aus, wie viele der bearbeiteten Outputs weiterhin offen sind.
 - Laufende Untersuchungen können unterbrochen werden.
 - Bereits ermittelte Blockchain-Daten werden wiederverwendet.
 - Redundante Datenabfragen werden möglichst vermieden.

@@ -483,6 +483,7 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
     active.recv_timeout(WORKER_TIMEOUT).unwrap();
     app.run();
     app.get_by_label("Layer 0 wird untersucht …");
+    app.get_by_label("0 von 2 Outputs bearbeitet · 0 davon offen");
     assert!(app.query_by_label(FIRST_LAYER).is_none());
     assert_eq!(analysis(app.state()).graph().edges().count(), 0);
 
@@ -525,6 +526,61 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
     trace_layer(&mut app, FIRST_LAYER);
     assert_eq!(lookups.load(Ordering::Relaxed), 2);
     assert_eq!(analysis(app.state()).graph().edges().count(), 4);
+    app.get_by_label(SECOND_LAYER);
+}
+
+#[test]
+fn updates_layer_progress_while_the_next_output_is_loading() {
+    struct DelayedInputs {
+        second_output: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+        first_output: bool,
+        example: ExampleSource,
+    }
+
+    impl Source for DelayedInputs {
+        fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
+            if std::mem::replace(&mut self.first_output, false) {
+                return None;
+            }
+            self.second_output.send(()).unwrap();
+            self.release.recv_timeout(WORKER_TIMEOUT).unwrap();
+            self.example.inputs(transaction)
+        }
+
+        fn resolve(
+            &mut self,
+            spending: HistoricalTransaction,
+            input_index: usize,
+            previous: OutPoint,
+        ) -> Result<Output, OpenReason> {
+            self.example.resolve(spending, input_index, previous)
+        }
+    }
+
+    let (second_output, active) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
+    let mut app = build_app(
+        ExampleSource::default(),
+        DelayedInputs {
+            second_output,
+            release: wait,
+            first_output: true,
+            example: ExampleSource::default(),
+        },
+    );
+    load_history(&mut app);
+    submit_layer(&mut app, FIRST_LAYER);
+    active.recv_timeout(WORKER_TIMEOUT).unwrap();
+    app.run();
+    let progress = "1 von 2 Outputs bearbeitet · 1 davon offen";
+    app.get_by_label(progress);
+    assert_eq!(analysis(app.state()).graph().edges().count(), 0);
+
+    release.send(()).unwrap();
+    finish_layer(&mut app);
+    assert!(app.query_by_label(progress).is_none());
+    assert_eq!(analysis(app.state()).graph().edges().count(), 2);
     app.get_by_label(SECOND_LAYER);
 }
 

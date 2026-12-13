@@ -4,7 +4,7 @@ use bitcoin::ScriptBuf;
 
 use crate::{
     AddressHistory, AddressHistorySource, Ancestry, ChainCutoff, HistoryProgress, HistoryStatus,
-    MainnetAddressError, Source, address_history::mainnet_output_script,
+    LayerProgress, MainnetAddressError, Source, address_history::mainnet_output_script,
 };
 
 /// A validated history request that retains its cutoff and age reference while queued.
@@ -115,10 +115,23 @@ impl Analysis {
         source: &mut dyn Source,
         should_continue: impl FnMut() -> bool,
     ) -> bool {
+        self.trace_layer_with_progress(layer, source, should_continue, |_| {})
+    }
+
+    /// Reports progress when history coverage permits tracing the requested layer.
+    /// Returns whether the command was accepted.
+    pub fn trace_layer_with_progress(
+        &mut self,
+        layer: usize,
+        source: &mut dyn Source,
+        should_continue: impl FnMut() -> bool,
+        report_progress: impl FnMut(LayerProgress),
+    ) -> bool {
         if !self.can_trace() {
             return false;
         }
-        self.graph.trace_layer_while(layer, source, should_continue);
+        self.graph
+            .trace_layer_with_progress(layer, source, should_continue, report_progress);
         true
     }
 }

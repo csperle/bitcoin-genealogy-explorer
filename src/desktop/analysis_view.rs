@@ -3,7 +3,12 @@ use std::sync::atomic::Ordering;
 use bitcoin_genealogy_explorer::{Analysis, Ancestry, HistoryIssue, HistoryStatus};
 use eframe::egui::{self, RichText, vec2};
 
-use super::{graph_view::GraphView, layer_worker::LayerTrace, output_format::number, theme};
+use super::{
+    graph_view::GraphView,
+    layer_worker::LayerTrace,
+    output_format::{number, quantity},
+    theme,
+};
 
 const MIN_INSPECTOR_WIDTH: f32 = 278.0;
 const MAX_INSPECTOR_WIDTH: f32 = 400.0;
@@ -51,13 +56,22 @@ pub(super) fn show(
                     let requested = match trace {
                         LayerTrace::Idle if !history_running => layer_controls(ui, graph),
                         LayerTrace::Idle => None,
-                        LayerTrace::Running { layer, cancelled } => {
+                        LayerTrace::Running { layer, cancelled, progress } => {
                             ui.label(format!("Layer {} wird untersucht …", number(*layer)));
                             if cancelled.load(Ordering::Relaxed) {
                                 ui.weak("Abbruch angefordert. Der laufende Output wird fertig untersucht.");
                             } else if ui.button("Abbrechen").clicked() {
                                 cancelled.store(true, Ordering::Relaxed);
                                 ui.ctx().request_repaint();
+                            }
+                            let progress = *progress.lock().expect("layer progress lock");
+                            if let Some(progress) = progress {
+                                ui.label(format!(
+                                    "{} von {} bearbeitet · {} davon offen",
+                                    number(progress.processed),
+                                    quantity(progress.total, "Output", "Outputs"),
+                                    number(progress.unresolved),
+                                ));
                             }
                             None
                         }

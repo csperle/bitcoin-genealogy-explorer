@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use bitcoin_genealogy_explorer::{
-    Ancestry, HistoricalTransaction, Inspection, OpenReason, OutPoint, Output, OutputId, Source,
-    SpendStatus,
+    Ancestry, HistoricalTransaction, Inspection, LayerProgress, OpenReason, OutPoint, Output,
+    OutputId, Source, SpendStatus,
 };
 
 #[derive(Default)]
@@ -164,6 +164,81 @@ fn stops_between_outputs_and_resumes_with_the_same_graph() {
         assert_eq!(actual.inspection, expected.inspection);
     }
     assert!(graph.paths_complete());
+}
+
+#[test]
+fn reports_progress_for_the_fixed_work_list_and_recounts_open_outputs_on_retry() {
+    let roots = [output(4, 1, 0), output(5, 1, 0), output(6, 1, 0)];
+    let coinbase = output(1, 0, 0);
+    let predecessor = output(2, 1, 0);
+    let mut source = LocalSource::default();
+    for root in &roots {
+        source.link(root, std::slice::from_ref(&predecessor));
+    }
+    source.set_resolution(&roots[1], 0, Err(OpenReason::Unavailable));
+    let mut graph = Ancestry::new(roots.iter().cloned().chain([coinbase]));
+    let mut starts = 0;
+    let mut updates = Vec::new();
+
+    graph.trace_layer_with_progress(
+        0,
+        &mut source,
+        || {
+            starts += 1;
+            starts <= 2
+        },
+        |update| updates.push(update),
+    );
+
+    assert_eq!(
+        updates,
+        [
+            LayerProgress {
+                total: 3,
+                processed: 0,
+                unresolved: 0
+            },
+            LayerProgress {
+                total: 3,
+                processed: 1,
+                unresolved: 0
+            },
+            LayerProgress {
+                total: 3,
+                processed: 2,
+                unresolved: 1
+            },
+        ]
+    );
+    assert_eq!(graph.nodes()[4].layer, 1);
+    assert_eq!(graph.nodes()[4].inspection, Inspection::Pending);
+    assert_eq!(graph.nodes()[2].inspection, Inspection::Pending);
+
+    source.set_resolution(&roots[1], 0, Ok(predecessor));
+    updates.clear();
+    graph.trace_layer_with_progress(0, &mut source, || true, |update| updates.push(update));
+
+    assert_eq!(
+        updates,
+        [
+            LayerProgress {
+                total: 2,
+                processed: 0,
+                unresolved: 0
+            },
+            LayerProgress {
+                total: 2,
+                processed: 1,
+                unresolved: 0
+            },
+            LayerProgress {
+                total: 2,
+                processed: 2,
+                unresolved: 0
+            },
+        ]
+    );
+    assert_eq!(graph.next_layer(), Some(1));
 }
 
 #[test]

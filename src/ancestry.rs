@@ -67,6 +67,15 @@ impl Inspection {
     }
 }
 
+/// Progress through the fixed set of outputs selected at the start of a layer step.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LayerProgress {
+    pub total: usize,
+    pub processed: usize,
+    /// Processed outputs whose inspection is still incomplete.
+    pub unresolved: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct Node {
     pub output: Output,
@@ -159,7 +168,18 @@ impl Ancestry {
         &mut self,
         layer: usize,
         source: &mut (impl Source + ?Sized),
+        should_continue: impl FnMut() -> bool,
+    ) {
+        self.trace_layer_with_progress(layer, source, should_continue, |_| {});
+    }
+
+    /// Reports the work count before the first output and an update after each attempt.
+    pub fn trace_layer_with_progress(
+        &mut self,
+        layer: usize,
+        source: &mut (impl Source + ?Sized),
         mut should_continue: impl FnMut() -> bool,
+        mut report_progress: impl FnMut(LayerProgress),
     ) {
         let work: Vec<_> = self
             .nodes
@@ -168,15 +188,21 @@ impl Ancestry {
             .filter(|(_, node)| node.layer == layer && !node.inspection.is_complete())
             .map(|(index, _)| index)
             .collect();
-        let mut changed = false;
+        let mut progress = LayerProgress {
+            total: work.len(),
+            ..LayerProgress::default()
+        };
+        report_progress(progress);
         for index in work {
             if !should_continue() {
                 break;
             }
             self.trace_node(index, source);
-            changed = true;
+            progress.processed += 1;
+            progress.unresolved += usize::from(!self.nodes[index].inspection.is_complete());
+            report_progress(progress);
         }
-        if changed {
+        if progress.processed != 0 {
             self.update_layers();
         }
     }

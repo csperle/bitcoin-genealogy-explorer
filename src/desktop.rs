@@ -1,5 +1,5 @@
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
     mpsc::TryRecvError,
 };
@@ -199,14 +199,20 @@ impl ExplorerApp {
             return;
         };
         let cancelled = Arc::new(AtomicBool::new(false));
+        let progress = Arc::new(Mutex::new(None));
         let worker = self.layer_worker.as_ref().expect("idle layer worker");
         let request = LayerRequest {
             analysis: Arc::clone(analysis),
             layer,
             cancelled: Arc::clone(&cancelled),
+            progress: Arc::clone(&progress),
         };
         self.layer_trace = if worker.requests.send(request).is_ok() {
-            LayerTrace::Running { layer, cancelled }
+            LayerTrace::Running {
+                layer,
+                cancelled,
+                progress,
+            }
         } else {
             LayerTrace::Unavailable
         };
