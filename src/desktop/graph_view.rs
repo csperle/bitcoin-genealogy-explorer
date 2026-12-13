@@ -1,6 +1,6 @@
 use eframe::egui::{
-    self, Align2, Color32, FontId, Painter, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Vec2,
-    WidgetInfo, pos2, vec2,
+    self, Align2, FontId, Painter, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Vec2, WidgetInfo,
+    pos2, vec2,
 };
 
 use bitcoin_genealogy_explorer::{Ancestry, Inspection, Node};
@@ -230,11 +230,7 @@ impl GraphView {
                 FontId::proportional(11.0),
                 theme::MUTED,
             );
-            graph_painter.hline(
-                plot.x_range(),
-                y,
-                Stroke::new(1.0, Color32::from_rgb(31, 44, 53)),
-            );
+            graph_painter.hline(plot.x_range(), y, Stroke::new(1.0, theme::GRAPH_GUIDE));
         }
 
         for (source, destination) in graph.edges() {
@@ -245,9 +241,9 @@ impl GraphView {
             }
             let highlighted = self.selected == Some(source) || self.selected == Some(destination);
             let color = if highlighted {
-                theme::ACCENT
+                theme::HIGHLIGHTED_EDGE
             } else {
-                Color32::from_rgb(100, 123, 139)
+                theme::GRAPH_EDGE
             };
             let direction = (to.center() - from.center()).normalized();
             let offset = (from.size() / direction.abs()).min_elem() / 2.0;
@@ -292,11 +288,11 @@ impl GraphView {
             }
 
             let (fill, accent) = if node.output.coinbase {
-                (Color32::from_rgb(58, 44, 29), theme::AMBER)
+                (theme::SUCCESS_SURFACE, theme::SUCCESS)
             } else if node.is_root {
-                (Color32::from_rgb(23, 53, 51), theme::ACCENT)
+                (theme::ROOT_SURFACE, theme::ROOT)
             } else {
-                (Color32::from_rgb(31, 45, 56), theme::MUTED)
+                (theme::SURFACE, theme::MUTED)
             };
             let border = if selected || hit.has_focus() {
                 Stroke::new(2.0, theme::ACCENT)
@@ -318,7 +314,7 @@ impl GraphView {
             graph_painter.circle_filled(
                 rect.left_center() + vec2(12.0 * scale, 0.0),
                 3.0 * scale,
-                if open { theme::AMBER } else { accent },
+                if open { theme::ACCENT } else { accent },
             );
             if scale >= 0.65 {
                 let text_start = rect.left_center() + vec2(22.0 * scale, 0.0);
@@ -335,7 +331,7 @@ impl GraphView {
                     Align2::LEFT_CENTER,
                     caption,
                     FontId::monospace(11.0 * scale),
-                    if open { theme::AMBER } else { accent },
+                    if open { theme::ACCENT } else { accent },
                 );
             }
         }

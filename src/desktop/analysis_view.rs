@@ -51,7 +51,7 @@ pub(super) fn show(
                         if can_trace {
                             theme::MUTED
                         } else {
-                            theme::AMBER
+                            theme::ACCENT
                         },
                         history,
                     );
@@ -80,7 +80,7 @@ pub(super) fn show(
     }
     if !can_trace {
         ui.colored_label(
-            theme::AMBER,
+            theme::ACCENT,
             "Vorläufiger Layer 0 · Rückverfolgung gesperrt.",
         );
     }
@@ -181,7 +181,7 @@ fn layer_controls(ui: &mut egui::Ui, graph: &Ancestry) -> Option<usize> {
         ui.label(
             RichText::new("Abstammungspfade vollständig")
                 .strong()
-                .color(theme::ACCENT),
+                .color(theme::SUCCESS),
         );
     } else {
         ui.weak("Abstammungspfade offen");

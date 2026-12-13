@@ -11,6 +11,7 @@ fn main() -> eframe::Result {
         desktop::APP_TITLE,
         eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
+                .with_title(desktop::APP_TITLE)
                 .with_decorations(true)
                 .with_inner_size([1120.0, 720.0])
                 .with_min_inner_size([500.0, 360.0]),

@@ -1,14 +1,25 @@
 use eframe::egui::{self, Color32, FontId, RichText, Stroke, TextStyle, vec2};
 
-pub(super) const BACKGROUND: Color32 = Color32::from_rgb(15, 21, 26);
-pub(super) const SURFACE: Color32 = Color32::from_rgb(23, 31, 38);
-pub(super) const CANVAS: Color32 = Color32::from_rgb(14, 22, 29);
-pub(super) const BORDER: Color32 = Color32::from_rgb(50, 65, 76);
-pub(super) const TEXT: Color32 = Color32::from_rgb(231, 239, 244);
-pub(super) const MUTED: Color32 = Color32::from_rgb(164, 183, 196);
-pub(super) const ACCENT: Color32 = Color32::from_rgb(117, 226, 195);
-pub(super) const AMBER: Color32 = Color32::from_rgb(246, 191, 113);
+pub(super) const BACKGROUND: Color32 = Color32::from_rgb(20, 27, 39);
+pub(super) const SURFACE: Color32 = Color32::from_rgb(28, 38, 53);
+pub(super) const CANVAS: Color32 = Color32::from_rgb(14, 21, 32);
+pub(super) const BORDER: Color32 = Color32::from_rgb(56, 71, 92);
+pub(super) const TEXT: Color32 = Color32::from_rgb(241, 244, 250);
+pub(super) const MUTED: Color32 = Color32::from_rgb(182, 193, 210);
+pub(super) const ACCENT: Color32 = Color32::from_rgb(255, 184, 102);
+pub(super) const ACCENT_SURFACE: Color32 = Color32::from_rgb(61, 46, 37);
+pub(super) const ROOT: Color32 = Color32::from_rgb(198, 182, 255);
+pub(super) const ROOT_SURFACE: Color32 = Color32::from_rgb(69, 56, 101);
+pub(super) const SUCCESS: Color32 = Color32::from_rgb(139, 226, 179);
+pub(super) const SUCCESS_SURFACE: Color32 = Color32::from_rgb(25, 50, 46);
+pub(super) const GRAPH_GUIDE: Color32 = Color32::from_rgb(35, 46, 63);
+pub(super) const GRAPH_EDGE: Color32 = Color32::from_rgb(117, 134, 158);
+pub(super) const HIGHLIGHTED_EDGE: Color32 = Color32::from_rgb(208, 196, 255);
 pub(super) const ERROR: Color32 = Color32::from_rgb(255, 154, 145);
+
+const INPUT: Color32 = Color32::from_rgb(19, 27, 40);
+const CONTROL: Color32 = Color32::from_rgb(25, 35, 51);
+const ON_ACCENT: Color32 = Color32::from_rgb(38, 26, 14);
 
 pub(super) fn apply(ui: &mut egui::Ui) {
     let style = ui.style_mut();
@@ -36,25 +47,20 @@ pub(super) fn apply(ui: &mut egui::Ui) {
     visuals.override_text_color = Some(TEXT);
     visuals.weak_text_color = Some(MUTED);
     visuals.error_fg_color = ERROR;
-    visuals.warn_fg_color = AMBER;
+    visuals.warn_fg_color = ACCENT;
+    visuals.hyperlink_color = ACCENT;
     visuals.panel_fill = BACKGROUND;
     visuals.window_fill = SURFACE;
-    visuals.extreme_bg_color = CANVAS;
-    visuals.selection.bg_fill = Color32::from_rgb(35, 91, 80);
+    visuals.window_stroke = Stroke::new(1.0, BORDER);
+    visuals.extreme_bg_color = INPUT;
+    visuals.selection.bg_fill = ACCENT_SURFACE;
     visuals.selection.stroke = Stroke::new(1.0, ACCENT);
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
     for (widget, fill, stroke) in [
-        (&mut visuals.widgets.inactive, SURFACE, BORDER),
-        (
-            &mut visuals.widgets.hovered,
-            Color32::from_rgb(36, 53, 63),
-            MUTED,
-        ),
-        (
-            &mut visuals.widgets.active,
-            Color32::from_rgb(39, 62, 69),
-            ACCENT,
-        ),
+        (&mut visuals.widgets.inactive, CONTROL, BORDER),
+        (&mut visuals.widgets.hovered, GRAPH_GUIDE, MUTED),
+        (&mut visuals.widgets.active, ACCENT_SURFACE, ACCENT),
+        (&mut visuals.widgets.open, ACCENT_SURFACE, ACCENT),
     ] {
         widget.bg_fill = fill;
         widget.weak_bg_fill = fill;
@@ -75,7 +81,7 @@ pub(super) fn panel(fill: Color32) -> egui::Frame {
 }
 
 pub(super) fn primary(text: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(text).color(BACKGROUND).strong())
+    egui::Button::new(RichText::new(text).color(ON_ACCENT).strong())
         .fill(ACCENT)
         .stroke(Stroke::new(1.0, ACCENT))
 }

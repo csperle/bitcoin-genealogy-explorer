@@ -26,11 +26,11 @@ fn show_details(ui: &mut egui::Ui, node: &Node, label: &str) {
 
     let (status, color) = match &node.inspection {
         Inspection::Pending => ("Noch nicht untersucht", theme::MUTED),
-        Inspection::Coinbase => ("Coinbase-Endpunkt", theme::AMBER),
-        Inspection::Unavailable => ("Transaktionsdaten nicht abrufbar", theme::AMBER),
-        Inspection::Inconsistent => ("Widersprüchliche Transaktionsdaten", theme::AMBER),
-        Inspection::Inputs(_) if node.inspection.is_complete() => ("Untersucht", theme::ACCENT),
-        Inspection::Inputs(_) => ("Offene Input-Referenzen", theme::AMBER),
+        Inspection::Coinbase => ("Coinbase-Endpunkt", theme::SUCCESS),
+        Inspection::Unavailable => ("Transaktionsdaten nicht abrufbar", theme::ACCENT),
+        Inspection::Inconsistent => ("Widersprüchliche Transaktionsdaten", theme::ACCENT),
+        Inspection::Inputs(_) if node.inspection.is_complete() => ("Untersucht", theme::SUCCESS),
+        Inspection::Inputs(_) => ("Offene Input-Referenzen", theme::ACCENT),
     };
     ui.colored_label(color, status);
 
@@ -47,7 +47,7 @@ fn show_details(ui: &mut egui::Ui, node: &Node, label: &str) {
                     OpenReason::Ambiguous => "mehrdeutig",
                     OpenReason::Inconsistent => "widersprüchlich",
                 };
-                ui.colored_label(theme::AMBER, format!("Input {index} · {reason}"));
+                ui.colored_label(theme::ACCENT, format!("Input {index} · {reason}"));
                 ui.add(
                     egui::Label::new(
                         RichText::new(format!(
