@@ -336,7 +336,9 @@ fn fit_recovers_the_graph_after_zooming_and_keeps_selected_output() {
     app.get_by_role_and_label(Role::Button, "Ausgang A").click();
     app.run();
     let root = app.get_by_role_and_label(Role::Button, "Ausgang A").rect();
-    app.get_by_label("Vergrössern").click();
+    let zoom_in = app.get_by_role_and_label(Role::Button, "Vergrössern");
+    let zoom_in_rect = zoom_in.rect();
+    zoom_in.click();
     app.run();
     assert!(
         app.get_by_role_and_label(Role::Button, "Ausgang A")
@@ -344,7 +346,41 @@ fn fit_recovers_the_graph_after_zooming_and_keeps_selected_output() {
             .width()
             > root.width()
     );
-    app.get_by_label("Einpassen").click();
+    app.get_by_role_and_label(Role::Button, "Verkleinern")
+        .click();
+    app.run();
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, "Ausgang A")
+            .rect()
+            .width(),
+        root.width()
+    );
+    let fit = app.get_by_role_and_label(Role::Button, "Einpassen");
+    let fit_rect = fit.rect();
+    assert!(zoom_in_rect.right() < fit_rect.left());
+    assert_eq!(zoom_in_rect.bottom(), fit_rect.bottom());
+    assert!(fit_rect.right() < app.get_by_label("Output-Details").rect().left());
+    assert!(fit_rect.bottom() > 550.0);
+
+    app.hover_at(fit_rect.center());
+    app.run();
+    app.drag_at(fit_rect.center());
+    app.run();
+    app.hover_at(fit_rect.center() - vec2(30.0, 30.0));
+    app.run();
+    app.drop_at(fit_rect.center() - vec2(30.0, 30.0));
+    app.run();
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, "Ausgang A").rect(),
+        root
+    );
+
+    app.get_by_role_and_label(Role::Button, "Vergrössern")
+        .click();
+    app.run();
+    let fit = app.get_by_role_and_label(Role::Button, "Einpassen");
+    assert_eq!(fit.rect(), fit_rect);
+    fit.click();
     app.run();
     assert_eq!(
         app.get_by_role_and_label(Role::Button, "Ausgang A")
@@ -379,6 +415,9 @@ fn narrow_workspace_opens_output_details_on_demand() {
     let mut app = example_harness();
     app.set_size(vec2(500.0, 360.0));
     app.run();
+    let fit = app.get_by_role_and_label(Role::Button, "Einpassen").rect();
+    assert!((460.0..500.0).contains(&fit.right()));
+    assert!((320.0..360.0).contains(&fit.bottom()));
     app.get_by_role_and_label(Role::Button, "Ausgang A").click();
     app.run();
     assert!(app.query_by_label("Output-Details").is_none());

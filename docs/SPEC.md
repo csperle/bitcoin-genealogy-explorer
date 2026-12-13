@@ -190,6 +190,8 @@ Die Graphansicht soll folgende Funktionen bereitstellen:
 - Anpassung des sichtbaren Graphenausschnitts.
 - Öffnen des ausgewählten historischen Transaktionsvorkommens in einem externen Blockchain Explorer.
 
+Rechts unten im sichtbaren Graphenausschnitt schweben Schaltflächen zum Verkleinern, Vergrössern und Einpassen des gesamten Graphen. Die Schaltflächen zeigen Symbole und haben zugängliche Namen sowie Kurzinfos.
+
 Wenn der Explorer bei einer mehrfach vorkommenden TXID das ausgewählte Vorkommen nicht eindeutig öffnen kann, öffnet die Anwendung stattdessen den eindeutig identifizierbaren zugehörigen Block. Ist auch dieser nicht eindeutig zu öffnen, zeigt die Anwendung die Einschränkung an. Jeder angebotene Link muss zum ausgewählten Transaktionsvorkommen oder zu dessen Block führen.
 
 Filter dürfen ausschliesslich die Darstellung beeinflussen und nicht die zugrunde liegenden Abstammungsbeziehungen verändern.

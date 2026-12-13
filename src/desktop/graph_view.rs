@@ -9,6 +9,8 @@ use super::{graph_layout::GraphLayout, output_details, theme};
 
 const NODE_SIZE: Vec2 = vec2(166.0, 52.0);
 const LAYER_LABEL_WIDTH: f32 = 60.0;
+const VIEWPORT_BUTTON_SIZE: f32 = 30.0;
+const VIEWPORT_BUTTON_GAP: f32 = 4.0;
 
 #[derive(Default)]
 pub(super) struct GraphView {
@@ -35,9 +37,7 @@ impl GraphView {
         label: &impl Fn(&Node) -> &'static str,
         compact: bool,
     ) {
-        let previous_zoom = self.camera.zoom;
-        let mut zoom_factor = 1.0;
-        let mut fit = false;
+        let previous_camera = self.camera;
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new("Abstammungsgraph").strong());
             if !compact {
@@ -48,20 +48,10 @@ impl GraphView {
                     format!("{count} Outputs")
                 });
             }
-            if canvas_button(ui, "−", "Verkleinern").clicked() {
-                zoom_factor = 1.0 / 1.25;
-            }
-            if canvas_button(ui, "+", "Vergrössern").clicked() {
-                zoom_factor = 1.25;
-            }
-            fit = ui
-                .button("Einpassen")
-                .on_hover_text("Gesamten Graphen einpassen")
-                .clicked();
-            if previous_zoom < 0.01 {
+            if previous_camera.zoom < 0.01 {
                 ui.weak("< 1 %");
             } else {
-                ui.weak(format!("{:.0} %", previous_zoom * 100.0));
+                ui.weak(format!("{:.0} %", previous_camera.zoom * 100.0));
             }
             if compact
                 && ui
@@ -84,15 +74,9 @@ impl GraphView {
         let (response, painter) = ui.allocate_painter(canvas_size, Sense::drag());
         let canvas = response.rect;
         let plot = canvas_plot(canvas);
-        let fit_camera = self.fit_camera(canvas);
-        if fit {
-            self.camera = fit_camera;
-        }
+        let controls = viewport_controls_rect(canvas);
+        let fit_camera = self.fit_camera(canvas, controls);
         let min_zoom = fit_camera.zoom.min(0.4);
-        if zoom_factor != 1.0 {
-            self.camera
-                .zoom_at(plot.center(), canvas, zoom_factor, min_zoom);
-        }
         if response.drag_started() {
             self.drag_anchor = ui
                 .input(|input| input.pointer.press_origin())
@@ -115,6 +99,7 @@ impl GraphView {
             }
             if let Some(cursor) = ui.input(|input| input.pointer.hover_pos())
                 && ui.rect_contains_pointer(canvas)
+                && !controls.contains(cursor)
             {
                 let factor = ui.input(|input| {
                     input.zoom_delta() * (input.smooth_scroll_delta.y * 0.004).exp()
@@ -125,10 +110,21 @@ impl GraphView {
             }
         }
 
-        if self.camera.zoom != previous_zoom {
+        self.paint_graph(ui, &painter, canvas, graph, label);
+        match viewport_controls(ui, controls) {
+            Some(ViewportAction::ZoomOut) => {
+                self.camera
+                    .zoom_at(plot.center(), canvas, 1.0 / 1.25, min_zoom);
+            }
+            Some(ViewportAction::ZoomIn) => {
+                self.camera.zoom_at(plot.center(), canvas, 1.25, min_zoom);
+            }
+            Some(ViewportAction::Fit) => self.camera = fit_camera,
+            None => {}
+        }
+        if self.camera != previous_camera {
             ui.ctx().request_repaint();
         }
-        self.paint_graph(ui, &painter, canvas, graph, label);
         if hint {
             ui.label(egui::RichText::new("Ziehen zum Verschieben  ·  Mausrad zum Zoomen  ·  Output anklicken für Details").small().color(theme::MUTED));
         }
@@ -150,15 +146,27 @@ impl GraphView {
         }
     }
 
-    fn fit_camera(&self, canvas: Rect) -> Camera {
+    fn fit_camera(&self, canvas: Rect, controls: Rect) -> Camera {
+        const MARGIN: f32 = 16.0;
         let plot = canvas_plot(canvas);
         let first = GraphLayout::row_y(0) - NODE_SIZE.y / 2.0;
         let last = GraphLayout::row_y(self.layout.row_count.saturating_sub(1)) + NODE_SIZE.y / 2.0;
-        let zoom = ((plot.width() - 32.0).max(1.0) / (self.layout.width + NODE_SIZE.x))
-            .min((plot.height() - 32.0).max(1.0) / (last - first))
+        let graph_width = self.layout.width + NODE_SIZE.x;
+        let graph_height = last - first;
+        let zoom = ((plot.width() - 2.0 * MARGIN).max(1.0) / graph_width)
+            .min((plot.height() - 2.0 * MARGIN).max(1.0) / graph_height)
             .min(1.0);
+        // Keep the fitted bounds clear of the overlay if they reach its corner.
+        let left_of_controls = (controls.left() - plot.center().x - VIEWPORT_BUTTON_GAP) * 2.0;
+        let above_controls = controls.top() - plot.top() - MARGIN - VIEWPORT_BUTTON_GAP;
+        let unobstructed_zoom = (left_of_controls / graph_width).max(above_controls / graph_height);
+        let zoom = if unobstructed_zoom > 0.0 {
+            zoom.min(unobstructed_zoom)
+        } else {
+            zoom
+        };
         Camera {
-            pan: vec2(0.0, 16.0 - first * zoom),
+            pan: vec2(0.0, MARGIN - first * zoom),
             zoom,
         }
     }
@@ -342,13 +350,87 @@ fn canvas_plot(canvas: Rect) -> Rect {
     Rect::from_min_max(canvas.left_top() + vec2(LAYER_LABEL_WIDTH, 0.0), canvas.max)
 }
 
-fn canvas_button(ui: &mut egui::Ui, symbol: &str, label: &str) -> egui::Response {
-    let button = ui.add_sized(
-        [30.0, ui.spacing().interact_size.y],
-        egui::Button::new(symbol),
+#[derive(Clone, Copy)]
+enum ViewportAction {
+    ZoomOut,
+    ZoomIn,
+    Fit,
+}
+
+fn viewport_controls_rect(canvas: Rect) -> Rect {
+    let size = vec2(
+        3.0 * VIEWPORT_BUTTON_SIZE + 4.0 * VIEWPORT_BUTTON_GAP,
+        VIEWPORT_BUTTON_SIZE + 2.0 * VIEWPORT_BUTTON_GAP,
     );
-    button.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-    button.on_hover_text(label)
+    let bottom_right = canvas.right_bottom() - vec2(8.0, 8.0);
+    Rect::from_min_size(bottom_right - size, size)
+}
+
+fn viewport_controls(ui: &mut egui::Ui, rect: Rect) -> Option<ViewportAction> {
+    let mut ui = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("viewport_controls")
+            .max_rect(rect),
+    );
+    // The overlay takes pointer input even in the gaps between buttons.
+    ui.interact(
+        rect,
+        ui.scope_id().with("pointer_capture"),
+        Sense::CLICK | Sense::DRAG,
+    );
+    ui.painter().rect(
+        rect,
+        8.0,
+        theme::SURFACE,
+        Stroke::new(1.0, theme::BORDER),
+        StrokeKind::Inside,
+    );
+    let buttons = [
+        (ViewportAction::ZoomOut, "Verkleinern"),
+        (ViewportAction::ZoomIn, "Vergrössern"),
+        (ViewportAction::Fit, "Einpassen"),
+    ];
+    let mut action = None;
+    for (index, (candidate, label)) in buttons.into_iter().enumerate() {
+        let left =
+            VIEWPORT_BUTTON_GAP + index as f32 * (VIEWPORT_BUTTON_SIZE + VIEWPORT_BUTTON_GAP);
+        let button_rect = Rect::from_min_size(
+            rect.min + vec2(left, VIEWPORT_BUTTON_GAP),
+            Vec2::splat(VIEWPORT_BUTTON_SIZE),
+        );
+        let button = ui.put(
+            button_rect,
+            egui::Button::new("").min_size(button_rect.size()),
+        );
+        button.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+        let stroke = Stroke::new(1.5, ui.style().interact(&button).fg_stroke.color);
+        paint_viewport_icon(ui.painter(), button.rect.center(), candidate, stroke);
+        if button.on_hover_text(label).clicked() {
+            action = Some(candidate);
+        }
+    }
+    action
+}
+
+fn paint_viewport_icon(painter: &Painter, center: Pos2, action: ViewportAction, stroke: Stroke) {
+    match action {
+        ViewportAction::ZoomOut | ViewportAction::ZoomIn => {
+            let lens = center - vec2(1.5, 1.5);
+            painter.circle_stroke(lens, 5.0, stroke);
+            painter.line_segment([lens + vec2(3.5, 3.5), center + vec2(6.5, 6.5)], stroke);
+            painter.line_segment([lens - vec2(2.5, 0.0), lens + vec2(2.5, 0.0)], stroke);
+            if matches!(action, ViewportAction::ZoomIn) {
+                painter.line_segment([lens - vec2(0.0, 2.5), lens + vec2(0.0, 2.5)], stroke);
+            }
+        }
+        ViewportAction::Fit => {
+            for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                let corner = center + vec2(6.5 * x, 6.5 * y);
+                painter.line_segment([corner, corner - vec2(4.0 * x, 0.0)], stroke);
+                painter.line_segment([corner, corner - vec2(0.0, 4.0 * y)], stroke);
+            }
+        }
+    }
 }
 
 fn node_caption(node: &Node) -> String {
@@ -389,5 +471,29 @@ impl Camera {
             self.pan += offset * (1.0 - zoom / self.zoom);
             self.zoom = zoom;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fitting_keeps_the_graph_clear_of_the_viewport_controls() {
+        let view = GraphView {
+            layout: GraphLayout {
+                positions: vec![vec2(392.0, GraphLayout::row_y(4))],
+                row_count: 5,
+                width: 784.0,
+            },
+            ..GraphView::default()
+        };
+        let canvas = Rect::from_min_size(Pos2::ZERO, vec2(600.0, 300.0));
+        let controls = viewport_controls_rect(canvas);
+        let camera = view.fit_camera(canvas, controls);
+        let corner = camera.screen_position(view.layout.positions[0] + NODE_SIZE / 2.0, canvas);
+
+        assert!(canvas.contains(corner));
+        assert!(corner.x < controls.left() || corner.y < controls.top());
     }
 }
