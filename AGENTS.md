@@ -9,6 +9,11 @@
 
 Lies vor Produktänderungen die Spezifikation und den Umsetzungsstand. Pflege jede Information an ihrer zuständigen Stelle und verlinke aus anderen Dateien direkt auf den passenden Abschnitt. Die Dokumentation soll schlank und frei von Duplikationen sein. Aktualisiere beim Abschluss die betroffenen Einträge und prüfe geänderte Verweise.
 
+## Sprachkonvention
+
+- Verfasse Commit-Nachrichten einschliesslich Betreff und Beschreibung immer auf Englisch.
+- Verwende im Code immer englische Namen für Variablen, Funktionen und Methoden. Verfasse Codekommentare einschliesslich Dokumentationskommentaren auf Englisch.
+
 ## Ziel und Stack
 
 - Setze den [Produktumfang](docs/SPEC.md#1-ziel-der-anwendung) nativ unter Linux um. Verwende aktuelles stabiles Rust mit Edition 2024 und Cargo. `eframe` integriert egui, wgpu und winit.
