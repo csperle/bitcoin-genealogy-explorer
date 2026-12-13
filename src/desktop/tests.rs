@@ -698,6 +698,61 @@ fn analysis(app: &ExplorerApp) -> &Analysis {
 }
 
 #[test]
+fn graph_search_aligns_with_the_toolbar_and_opens_a_single_hit_with_enter() {
+    let mut app = example_harness();
+    for size in [
+        DEFAULT_WINDOW_SIZE.into(),
+        vec2(850.0, 620.0),
+        vec2(500.0, 360.0),
+    ] {
+        app.set_size(size);
+        app.run();
+        let search = app.get_by_role_and_label(Role::Button, "Graphsuche");
+        let statistics = app.get_by_role_and_label(Role::Button, "Statistik").rect();
+        let fit = app.get_by_role_and_label(Role::Button, "Einpassen").rect();
+        let search_rect = search.rect();
+        assert_eq!(search_rect.center().y, statistics.center().y);
+        assert!((0.0..=10.0).contains(&(statistics.left() - search_rect.right())));
+        assert!((0.0..=16.0).contains(&(statistics.right() - fit.right())));
+
+        search.click();
+        app.run();
+        let field = app
+            .get_by_role_and_label(Role::TextInput, "Adresse oder TXID")
+            .rect();
+        assert!(field.width() > 320.0);
+        assert!((0.0..=16.0).contains(&(search_rect.right() - field.right())));
+        assert!(field.left() > 0.0 && field.bottom() < size.y);
+        app.key_press(egui::Key::Escape);
+        app.run();
+        assert!(
+            app.query_by_role_and_label(Role::TextInput, "Adresse oder TXID")
+                .is_none()
+        );
+    }
+
+    trace_layer(&mut app, FIRST_LAYER);
+    trace_layer(&mut app, SECOND_LAYER);
+    let coinbase = analysis(app.state())
+        .graph()
+        .nodes()
+        .iter()
+        .find(|node| node.output.coinbase)
+        .unwrap();
+    let txid = hex::encode(coinbase.output.txid);
+    app.get_by_role_and_label(Role::Button, "Graphsuche")
+        .click();
+    app.run();
+    app.event(egui::Event::Text(txid));
+    app.run();
+    app.get_by_label("1 Treffer");
+    app.key_press(egui::Key::Enter);
+    app.run();
+    assert!(app.query_by_label("1 Treffer").is_none());
+    app.get_by_role_and_label(Role::Button, COINBASE);
+}
+
+#[test]
 fn graph_search_finds_new_outputs_and_jumps_to_a_result_at_the_current_zoom() {
     let mut full_graph = example::graph();
     let mut source = ExampleSource::default();
@@ -1006,6 +1061,8 @@ fn paints(app: &Harness<'_, ExplorerApp>, label: &str) -> bool {
 #[test]
 fn grouping_is_optional_and_preserves_independent_output_selection() {
     let mut app = example_harness();
+    app.set_size(DEFAULT_WINDOW_SIZE.into());
+    app.run();
     let first = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
     let second = app.get_by_role_and_label(Role::Button, ROOT_B).rect();
     let graph = analysis(app.state()).graph();

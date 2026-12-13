@@ -8,13 +8,7 @@ use super::{
 };
 
 pub(super) fn toggle(ui: &mut egui::Ui, open: &mut bool) {
-    let mut button = egui::Button::new("Statistik").selected(*open);
-    if *open {
-        button = button
-            .fill(theme::GRAPH_GUIDE)
-            .stroke(egui::Stroke::new(1.0, theme::GRAPH_EDGE));
-    }
-    if ui.add(button).clicked() {
+    if ui.add(theme::toolbar_toggle("Statistik", *open)).clicked() {
         *open = !*open;
     }
 }

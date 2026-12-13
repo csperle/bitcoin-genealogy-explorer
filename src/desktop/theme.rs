@@ -85,3 +85,14 @@ pub(super) fn primary(text: &str) -> egui::Button<'_> {
         .fill(ACCENT)
         .stroke(Stroke::new(1.0, ACCENT))
 }
+
+pub(super) fn toolbar_toggle(text: &str, selected: bool) -> egui::Button<'_> {
+    let button = egui::Button::new(text).selected(selected);
+    if selected {
+        button
+            .fill(GRAPH_GUIDE)
+            .stroke(Stroke::new(1.0, GRAPH_EDGE))
+    } else {
+        button
+    }
+}

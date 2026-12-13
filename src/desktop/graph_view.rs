@@ -72,28 +72,30 @@ impl GraphView {
         compact: bool,
         statistics_open: &mut bool,
     ) -> Option<usize> {
-        ui.horizontal_wrapped(|ui| {
+        let toolbar_left = ui.available_rect_before_wrap().left();
+        let short_group_label = compact || ui.available_width() < 600.0;
+        ui.horizontal(|ui| {
             ui.strong(if compact { "Graph" } else { "Abstammungsgraph" });
-            if graph.nodes().is_empty() {
-                analysis_statistics::toggle(ui, statistics_open);
-                return None;
-            }
-            if !compact {
+            let has_graph = !graph.nodes().is_empty();
+            if has_graph && !compact {
                 ui.weak(output_format::quantity(
                     graph.nodes().len(),
                     "Output",
                     "Outputs",
                 ));
             }
-            if self.camera.zoom < 0.01 {
-                ui.weak("< 1 %");
-            } else {
-                ui.weak(format!(
-                    "{} %",
-                    output_format::number((self.camera.zoom * 100.0).round() as u32)
-                ));
+            if has_graph {
+                if self.camera.zoom < 0.01 {
+                    ui.weak("< 1 %");
+                } else {
+                    ui.weak(format!(
+                        "{} %",
+                        output_format::number((self.camera.zoom * 100.0).round() as u32)
+                    ));
+                }
             }
-            if compact
+            if has_graph
+                && compact
                 && ui
                     .add_enabled(self.selected.is_some(), egui::Button::new("Details"))
                     .clicked()
@@ -102,7 +104,7 @@ impl GraphView {
                 *statistics_open = false;
             }
             if !self.layout.groups.is_empty() {
-                let label = if compact {
+                let label = if short_group_label {
                     "Gruppieren"
                 } else {
                     "Nach Transaktion gruppieren"
@@ -110,8 +112,16 @@ impl GraphView {
                 ui.checkbox(&mut self.group_transactions, label)
                     .on_hover_text("Nach Transaktion gruppieren");
             }
-            let target = self.search.show(ui, graph, self.selected);
-            analysis_statistics::toggle(ui, statistics_open);
+            let target = ui
+                .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    analysis_statistics::toggle(ui, statistics_open);
+                    if has_graph {
+                        self.search.show(ui, graph, self.selected, toolbar_left)
+                    } else {
+                        None
+                    }
+                })
+                .inner;
             if target.is_some() && compact {
                 *statistics_open = false;
             }
