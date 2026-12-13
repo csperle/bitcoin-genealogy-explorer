@@ -1,0 +1,17 @@
+{
+  "scripthash": "d6e232ee36e1356d2b73afe9d4e19fc2bf63e47114e49fead5a0ca5f52675d02",
+  "chain_stats": {
+    "tx_count": 0,
+    "funded_txo_count": 0,
+    "funded_txo_sum": 0,
+    "spent_txo_count": 0,
+    "spent_txo_sum": 0
+  },
+  "mempool_stats": {
+    "tx_count": 0,
+    "funded_txo_count": 0,
+    "funded_txo_sum": 0,
+    "spent_txo_count": 0,
+    "spent_txo_sum": 0
+  }
+}
