@@ -19,6 +19,32 @@ pub struct RootPaths {
 }
 
 impl Ancestry {
+    /// Marks nodes reachable from at least two different starting outputs.
+    pub fn shared_ancestors(&self) -> Vec<bool> {
+        let nodes = self.nodes();
+        let mut order: Vec<_> = (0..nodes.len()).collect();
+        order.sort_unstable_by_key(|&index| {
+            let output = &nodes[index].output;
+            std::cmp::Reverse((output.block_height, output.id.transaction.position))
+        });
+        let mut origins: Vec<_> = nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| node.is_root.then_some(index))
+            .collect();
+        let mut shared = vec![false; nodes.len()];
+        for index in order {
+            let Some(origin) = origins[index] else {
+                continue;
+            };
+            for predecessor in predecessors(&nodes[index]) {
+                let first_origin = *origins[predecessor].get_or_insert(origin);
+                shared[predecessor] |= shared[index] || first_origin != origin;
+            }
+        }
+        shared
+    }
+
     /// Counts the known paths to the selected node, including any zero-edge path.
     pub fn path_statistics(&self, target: usize) -> Option<PathStatistics> {
         let nodes = self.nodes();

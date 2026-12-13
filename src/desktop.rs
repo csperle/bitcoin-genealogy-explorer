@@ -1,7 +1,5 @@
-use std::collections::HashMap;
-
 use bitcoin_genealogy_explorer::{
-    AddressHistorySource, Analysis, ChainCutoff, MainnetAddressError, OutputId, Source,
+    AddressHistorySource, Analysis, ChainCutoff, MainnetAddressError, Source,
 };
 use eframe::egui;
 
@@ -18,6 +16,7 @@ mod tests;
 use graph_view::GraphView;
 
 pub(crate) const APP_TITLE: &str = "Bitcoin Genealogy Explorer";
+pub(crate) const DEFAULT_WINDOW_SIZE: [f32; 2] = [1242.0, 720.0];
 const LOAD_HISTORY: &str = "Historie laden";
 const WELCOME_TITLE: &str = "Entdecke die Herkunft von Bitcoin";
 const WELCOME_SUMMARY: &str = "Verfolge die Zahlungseingänge einer Bitcoin-Adresse im interaktiven Graphen bis zu den Coinbase-Transaktionen zurück.";
@@ -46,7 +45,6 @@ pub(crate) struct DesktopConfig {
     pub(crate) initial_address: &'static str,
     pub(crate) cutoff: ChainCutoff,
     pub(crate) source_label: &'static str,
-    pub(crate) output_labels: HashMap<OutputId, &'static str>,
 }
 
 pub(crate) struct ExplorerApp {
@@ -92,8 +90,7 @@ impl ExplorerApp {
         match result {
             Ok(analysis) => {
                 self.address_error = None;
-                self.graph_view = GraphView::default();
-                self.graph_view.update_layout(analysis.graph());
+                self.graph_view.reset_analysis(analysis.graph());
                 self.analysis = Some(analysis);
             }
             Err(error) => self.address_error = Some(error),
@@ -197,7 +194,8 @@ impl eframe::App for ExplorerApp {
             .show(ui, |ui| {
                 let source = format!(
                     "{}  ·  Stichtag: Block {}",
-                    self.config.source_label, self.config.cutoff.height
+                    self.config.source_label,
+                    output_format::number(self.config.cutoff.height)
                 );
                 let wide_header = ui.available_width() >= 560.0;
                 ui.horizontal(|ui| {
@@ -222,7 +220,6 @@ impl eframe::App for ExplorerApp {
                         analysis,
                         self.address.trim(),
                         &mut self.graph_view,
-                        &self.config.output_labels,
                     );
                     if let Some(layer) = requested_layer
                         && analysis.trace_layer(layer, self.ancestry_source.as_mut())

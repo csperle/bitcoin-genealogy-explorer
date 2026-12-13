@@ -14,6 +14,12 @@ use super::*;
 const FIRST_LAYER: &str = "Layer 0 untersuchen";
 const SECOND_LAYER: &str = "Layer 1 untersuchen";
 
+const ROOT_A: &str = "bc1zzyg3…jg4mh7 · Output #0 · Block 840’101 · Position 1";
+const ROOT_B: &str = "bc1zzyg3…jg4mh7 · Output #1 · Block 840’101 · Position 1";
+const PREDECESSOR_A: &str = "bc1qft5p…2gp3gp · Output #0 · Block 840’100 · Position 1";
+const PREDECESSOR_B: &str = "Skript 51 · Output #1 · Block 840’100 · Position 1";
+const COINBASE: &str = "bc1qft5p…2gp3gp · Output #0 · Block 840’000 · Position 0";
+
 fn build_app(
     history: impl AddressHistorySource + 'static,
     ancestry: impl Source + 'static,
@@ -27,7 +33,6 @@ fn build_app(
                     initial_address: example::ADDRESS,
                     cutoff: example::CUTOFF,
                     source_label: "Offline-Beispiel",
-                    output_labels: example::output_labels(),
                 },
                 Box::new(history),
                 Box::new(ancestry),
@@ -38,7 +43,7 @@ fn build_app(
 #[test]
 fn draws_the_app_icon_beside_the_title_at_both_window_widths() {
     let mut app = example_harness();
-    for size in [vec2(1120.0, 720.0), vec2(500.0, 360.0)] {
+    for size in [DEFAULT_WINDOW_SIZE.into(), vec2(500.0, 360.0)] {
         app.set_size(size);
         app.run();
         let title = app.get_by_label(APP_TITLE).rect();
@@ -53,7 +58,7 @@ fn draws_the_app_icon_beside_the_title_at_both_window_widths() {
 fn welcomes_the_user_until_an_analysis_is_loaded() {
     let mut app = build_app(ExampleSource::default(), ExampleSource::default());
     let texture = app.state().welcome_icon.id();
-    for size in [vec2(1120.0, 720.0), vec2(500.0, 360.0)] {
+    for size in [DEFAULT_WINDOW_SIZE.into(), vec2(500.0, 360.0)] {
         app.set_size(size);
         app.run();
 
@@ -69,7 +74,7 @@ fn welcomes_the_user_until_an_analysis_is_loaded() {
 
     app.get_by_label(LOAD_HISTORY).click();
     app.run();
-    app.get_by_role_and_label(Role::Button, "Ausgang A");
+    app.get_by_role_and_label(Role::Button, ROOT_A);
     assert!(app.query_by_label(WELCOME_TITLE).is_none());
     assert!(painted_icon(&app, texture).is_none());
 }
@@ -172,10 +177,10 @@ fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() 
         app.run();
         app.get_by_label(message);
         app.get_by_label("Vorläufiger Layer 0 · Rückverfolgung gesperrt.");
-        app.get_by_role_and_label(Role::Button, "Ausgang A").click();
+        app.get_by_role_and_label(Role::Button, ROOT_A).click();
         app.run();
         app.get_by_label("Output #0  ·  Layer 0");
-        app.get_by_label("Ausgang B");
+        app.get_by_label(ROOT_B);
         assert!(app.query_by_label(FIRST_LAYER).is_none());
         assert!(app.query_by_label("Offene Layer").is_none());
     }
@@ -184,13 +189,13 @@ fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() 
     app.get_by_label(LOAD_HISTORY).click();
     app.run();
     app.get_by_label("Historie vollständig gemäss Datenquelle.");
-    app.get_by_role_and_label(Role::Button, "Ausgang A");
-    app.get_by_label("Ausgang B");
+    app.get_by_role_and_label(Role::Button, ROOT_A);
+    app.get_by_label(ROOT_B);
     app.get_by_label(FIRST_LAYER).click();
     app.run();
-    app.get_by_label("Gemeinsamer Vorfahr");
+    app.get_by_label(PREDECESSOR_A);
     assert!(
-        app.query_by_role_and_label(Role::Button, "Coinbase")
+        app.query_by_role_and_label(Role::Button, COINBASE)
             .is_none()
     );
 }
@@ -235,28 +240,30 @@ fn analysis(app: &ExplorerApp) -> &Analysis {
 fn tracing_layers_preserves_selection_and_visible_layout() {
     let mut app = example_harness();
     app.get_by_role_and_label(Role::Label, APP_TITLE);
-    let root = app.get_by_role_and_label(Role::Button, "Ausgang A").rect();
-    app.get_by_label("Ausgang B");
-    assert!(app.query_by_label("Gemeinsamer Vorfahr").is_none());
+    let root = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
+    app.get_by_label(ROOT_B);
+    assert!(app.query_by_label(PREDECESSOR_A).is_none());
     assert!(
-        app.query_by_role_and_label(Role::Button, "Coinbase")
+        app.query_by_role_and_label(Role::Button, COINBASE)
             .is_none()
     );
     assert_eq!(analysis(app.state()).graph().edges().count(), 0);
 
-    app.get_by_role_and_label(Role::Button, "Ausgang A").click();
+    app.get_by_role_and_label(Role::Button, ROOT_A).click();
     app.run();
     app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_label("Transaktion und Block").click();
+    app.run();
     app.get_by_label(&hex::encode(
         analysis(app.state()).graph().nodes()[0].output.txid,
     ));
 
     app.get_by_label(FIRST_LAYER).click();
     app.run();
-    let shared = app.get_by_label("Gemeinsamer Vorfahr").rect();
-    app.get_by_label("Weiterer Vorfahr");
+    let shared = app.get_by_label(PREDECESSOR_A).rect();
+    app.get_by_label(PREDECESSOR_B);
     assert!(
-        app.query_by_role_and_label(Role::Button, "Coinbase")
+        app.query_by_role_and_label(Role::Button, COINBASE)
             .is_none()
     );
     let state = analysis(app.state());
@@ -265,19 +272,13 @@ fn tracing_layers_preserves_selection_and_visible_layout() {
         state.graph().edges().collect::<Vec<_>>(),
         [(0, 2), (0, 3), (1, 2), (1, 3)]
     );
-    assert_eq!(
-        app.get_by_role_and_label(Role::Button, "Ausgang A").rect(),
-        root
-    );
+    assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
 
     app.get_by_label(SECOND_LAYER).click();
     app.run();
-    app.get_by_role_and_label(Role::Button, "Coinbase");
-    assert_eq!(app.get_by_label("Gemeinsamer Vorfahr").rect(), shared);
-    assert_eq!(
-        app.get_by_role_and_label(Role::Button, "Ausgang A").rect(),
-        root
-    );
+    app.get_by_role_and_label(Role::Button, COINBASE);
+    assert_eq!(app.get_by_label(PREDECESSOR_A).rect(), shared);
+    assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
     app.get_by_label("Output #0  ·  Layer 0");
     let state = analysis(app.state());
     assert!(state.graph().paths_complete());
@@ -325,16 +326,21 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
     app.run();
     app.get_by_label(FIRST_LAYER).click();
     app.run();
-    app.get_by_role_and_label(Role::Button, "Ausgang A").click();
+    app.get_by_role_and_label(Role::Button, ROOT_A).click();
     app.run();
+    app.get_by_label("Transaktion und Block").click();
+    app.run();
+    app.get_by_label("Tatsächliche Transaktions-Inputs  2");
+    app.get_by_label("Kanten zu Vorgänger-Outputs  1");
+    app.get_by_label("Anliegende Graphkanten gesamt  1");
     app.get_by_label("Input 1 · mehrdeutig");
     let previous = analysis(app.state()).graph().nodes()[0].inputs().unwrap()[1].previous;
     app.get_by_label(&format!("{}:1", hex::encode(previous.txid)));
-    assert!(app.query_by_label("Weiterer Vorfahr").is_none());
+    assert!(app.query_by_label(PREDECESSOR_B).is_none());
 
     app.get_by_label(SECOND_LAYER).click();
     app.run();
-    app.get_by_role_and_label(Role::Button, "Coinbase");
+    app.get_by_role_and_label(Role::Button, COINBASE);
     assert!(!analysis(app.state()).graph().paths_complete());
 
     ambiguous.set(false);
@@ -342,14 +348,14 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
     app.run();
     app.get_by_label("Layer 0 untersuchen").click();
     app.run();
-    app.get_by_label("Weiterer Vorfahr");
+    app.get_by_label(PREDECESSOR_B);
     assert_eq!(analysis(app.state()).graph().next_layer(), Some(1));
 }
 
 #[test]
 fn canvas_preserves_pan_and_cursor_centered_zoom_when_extending() {
     let mut app = example_harness();
-    let root = app.get_by_role_and_label(Role::Button, "Ausgang A").rect();
+    let root = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
     let start = root.center() + vec2(0.0, 42.0);
     let shift = vec2(28.0, 22.0);
     app.hover_at(start - vec2(85.0, 12.0));
@@ -357,16 +363,13 @@ fn canvas_preserves_pan_and_cursor_centered_zoom_when_extending() {
     app.hover_at(start);
     app.drag_at(start);
     app.run();
-    assert_eq!(
-        app.get_by_role_and_label(Role::Button, "Ausgang A").rect(),
-        root
-    );
+    assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
     app.hover_at(start + shift);
     app.run();
     app.drop_at(start + shift);
     app.run();
     assert_eq!(
-        app.get_by_role_and_label(Role::Button, "Ausgang A").rect(),
+        app.get_by_role_and_label(Role::Button, ROOT_A).rect(),
         root.translate(shift)
     );
 
@@ -380,14 +383,14 @@ fn canvas_preserves_pan_and_cursor_centered_zoom_when_extending() {
         modifiers: egui::Modifiers::NONE,
     });
     app.run();
-    let zoomed = app.get_by_role_and_label(Role::Button, "Ausgang A").rect();
+    let zoomed = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
     assert!(zoomed.width() > root.width());
     assert!(zoomed.center().distance(center) < 0.01);
 
     app.get_by_label(FIRST_LAYER).click();
     app.run();
     assert_eq!(
-        app.get_by_role_and_label(Role::Button, "Ausgang A").rect(),
+        app.get_by_role_and_label(Role::Button, ROOT_A).rect(),
         zoomed
     );
 }
@@ -395,15 +398,15 @@ fn canvas_preserves_pan_and_cursor_centered_zoom_when_extending() {
 #[test]
 fn fit_recovers_the_graph_after_zooming_and_keeps_selected_output() {
     let mut app = example_harness();
-    app.get_by_role_and_label(Role::Button, "Ausgang A").click();
+    app.get_by_role_and_label(Role::Button, ROOT_A).click();
     app.run();
-    let root = app.get_by_role_and_label(Role::Button, "Ausgang A").rect();
+    let root = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
     let zoom_in = app.get_by_role_and_label(Role::Button, "Vergrössern");
     let zoom_in_rect = zoom_in.rect();
     zoom_in.click();
     app.run();
     assert!(
-        app.get_by_role_and_label(Role::Button, "Ausgang A")
+        app.get_by_role_and_label(Role::Button, ROOT_A)
             .rect()
             .width()
             > root.width()
@@ -412,7 +415,7 @@ fn fit_recovers_the_graph_after_zooming_and_keeps_selected_output() {
         .click();
     app.run();
     assert_eq!(
-        app.get_by_role_and_label(Role::Button, "Ausgang A")
+        app.get_by_role_and_label(Role::Button, ROOT_A)
             .rect()
             .width(),
         root.width()
@@ -432,10 +435,7 @@ fn fit_recovers_the_graph_after_zooming_and_keeps_selected_output() {
     app.run();
     app.drop_at(fit_rect.center() - vec2(30.0, 30.0));
     app.run();
-    assert_eq!(
-        app.get_by_role_and_label(Role::Button, "Ausgang A").rect(),
-        root
-    );
+    assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
 
     app.get_by_role_and_label(Role::Button, "Vergrössern")
         .click();
@@ -445,7 +445,7 @@ fn fit_recovers_the_graph_after_zooming_and_keeps_selected_output() {
     fit.click();
     app.run();
     assert_eq!(
-        app.get_by_role_and_label(Role::Button, "Ausgang A")
+        app.get_by_role_and_label(Role::Button, ROOT_A)
             .rect()
             .size(),
         root.size()
@@ -456,7 +456,7 @@ fn fit_recovers_the_graph_after_zooming_and_keeps_selected_output() {
 #[test]
 fn invalid_address_preserves_the_loaded_analysis() {
     let mut app = example_harness();
-    app.get_by_role_and_label(Role::Button, "Ausgang A").click();
+    app.get_by_role_and_label(Role::Button, ROOT_A).click();
     app.run();
     app.get_by_role_and_label(egui::accesskit::Role::TextInput, "Mainnet-Adresse")
         .click();
@@ -480,7 +480,7 @@ fn narrow_workspace_opens_output_details_on_demand() {
     let fit = app.get_by_role_and_label(Role::Button, "Einpassen").rect();
     assert!((460.0..500.0).contains(&fit.right()));
     assert!((320.0..360.0).contains(&fit.bottom()));
-    app.get_by_role_and_label(Role::Button, "Ausgang A").click();
+    app.get_by_role_and_label(Role::Button, ROOT_A).click();
     app.run();
     assert!(app.query_by_label("Output-Details").is_none());
     app.get_by_label("Details").click();
@@ -491,14 +491,96 @@ fn narrow_workspace_opens_output_details_on_demand() {
     assert!(app.query_by_label("Output-Details").is_none());
 }
 
+fn paints(app: &Harness<'_, ExplorerApp>, label: &str) -> bool {
+    app.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Text(text)
+            if text.galley.job.text == label
+                && clipped.clip_rect.contains_rect(text.visual_bounding_rect()))
+    })
+}
+
+#[test]
+fn grouping_is_optional_and_preserves_independent_output_selection() {
+    let mut app = example_harness();
+    let first = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
+    let second = app.get_by_role_and_label(Role::Button, ROOT_B).rect();
+    let graph = analysis(app.state()).graph();
+    let caption = format!(
+        "TXID {}",
+        output_format::short_txid(graph.nodes()[0].output.txid)
+    );
+    assert!(!paints(&app, &caption));
+    app.get_by_label("Nach Transaktion gruppieren").click();
+    app.run();
+    assert!(paints(&app, &caption));
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, ROOT_A).rect(),
+        first
+    );
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, ROOT_B).rect(),
+        second
+    );
+    for (label, index) in [(ROOT_A, 0), (ROOT_B, 1)] {
+        app.get_by_role_and_label(Role::Button, label).click();
+        app.run();
+        app.get_by_label(&format!("Output #{index}  ·  Layer 0"));
+    }
+    app.get_by_label("Nach Transaktion gruppieren").click();
+    app.run();
+    assert!(!paints(&app, &caption));
+    app.get_by_label("Output #1  ·  Layer 0");
+}
+
+#[test]
+fn output_details_expose_sections_counts_and_known_paths() {
+    let mut app = example_harness();
+    app.set_size(vec2(DEFAULT_WINDOW_SIZE[0], 1100.0));
+    app.run();
+    for layer in [FIRST_LAYER, SECOND_LAYER] {
+        app.get_by_label(layer).click();
+        app.run();
+    }
+    app.get_by_role_and_label(Role::Button, ROOT_A).click();
+    app.run();
+    for section in [
+        "Output-Eigenschaften",
+        "Transaktion und Block",
+        "Untersuchungsstatus",
+        "Abstammungspfade",
+        "Technische Details",
+    ] {
+        app.get_by_label(section);
+    }
+    app.get_by_label("Untersucht");
+    app.get_by_label("Bekannte Pfade  1");
+    app.get_by_label("Kürzester Pfad  0 Schritte");
+    app.get_by_label("Transaktion und Block").click();
+    app.run();
+    app.get_by_label("Tatsächliche Transaktions-Inputs  2");
+    app.get_by_role_and_label(Role::Button, PREDECESSOR_A)
+        .click();
+    app.run();
+    app.get_by_label("Tatsächliche Transaktions-Inputs  1");
+    app.get_by_label("Kanten zu Vorgänger-Outputs  1");
+    app.get_by_label("Anliegende Graphkanten gesamt  3");
+    app.get_by_role_and_label(Role::Button, COINBASE).click();
+    app.run();
+    assert!(app.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Text(text)
+            if text.galley.job.text == "Betrag  3,125 BTC · 312’500’000 Satoshis"
+                && text.galley.rows.len() == 1)
+    }));
+    app.get_by_label("Kanten zu Vorgänger-Outputs  0");
+    app.get_by_label("Anliegende Graphkanten gesamt  2");
+    app.get_by_label("Bekannte Pfade  4");
+    app.get_by_label("Kürzester Pfad  2 Schritte");
+    app.get_by_label("Längster Pfad  2 Schritte");
+    app.get_by_label("Erreichende Ausgangsknoten  2");
+}
+
 #[test]
 fn node_labels_show_metadata_at_readable_zoom() {
-    fn paints(app: &Harness<'_, ExplorerApp>, label: &str) -> bool {
-        app.output().shapes.iter().any(|clipped| {
-            matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.job.text == label)
-        })
-    }
-
     let mut app = example_harness();
     app.get_by_label(FIRST_LAYER).click();
     app.run();
@@ -508,19 +590,16 @@ fn node_labels_show_metadata_at_readable_zoom() {
     assert!(paints(&app, "bc1zzyg3…jg4mh7"));
     assert!(paints(&app, "Skript 51"));
     assert!(paints(&app, "1,5 BTC"));
-    assert!(paints(&app, "Block 840101"));
+    assert!(paints(&app, "Block 840’101"));
     assert!(paints(&app, "3,125 BTC"));
-    let date = "Block 840000 · 20.04.2024";
-    assert!(app.output().shapes.iter().any(|clipped| {
-        matches!(&clipped.shape, egui::Shape::Text(text)
-            if text.galley.job.text == date
-            && clipped.clip_rect.contains_rect(text.visual_bounding_rect()))
-    }));
+    assert!(paints(&app, "Block 840’000 · 20.04.2024"));
+    assert!(paints(&app, "Gemeinsamer Vorfahr"));
+    assert!(paints(&app, "Output #0 · Coinbase"));
 
     app.get_by_role_and_label(Role::Button, "Verkleinern")
         .click();
     app.run();
-    assert!(paints(&app, "Ausgang A"));
-    assert!(!paints(&app, "Skript 51"));
+    assert!(paints(&app, "bc1zzyg3…jg4mh7"));
+    assert!(paints(&app, "Skript 51"));
     assert!(!paints(&app, "3,125 BTC"));
 }

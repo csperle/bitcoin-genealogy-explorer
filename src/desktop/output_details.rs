@@ -5,23 +5,24 @@ use chrono::{DateTime, Utc};
 use eframe::egui::{self, RichText};
 
 use super::{
-    output_format::{self, UNKNOWN},
+    graph_layout::EdgeCounts,
+    output_format::{self, UNKNOWN, number, quantity},
     theme,
 };
 
 pub(super) fn show(
     ui: &mut egui::Ui,
     analysis: &Analysis,
-    selected: Option<(&Node, &str)>,
+    selected: Option<(&Node, EdgeCounts)>,
     paths: Option<&PathStatistics>,
 ) {
     ui.label(RichText::new("Output-Details").size(17.0).strong());
     ui.separator();
-    if let Some((node, label)) = selected {
+    if let Some((node, edges)) = selected {
         egui::ScrollArea::vertical()
             .id_salt(node.output.id)
             .auto_shrink([false, false])
-            .show(ui, |ui| show_details(ui, analysis, node, label, paths));
+            .show(ui, |ui| show_details(ui, analysis, node, edges, paths));
     } else {
         ui.weak("Wähle einen Output im Graphen aus.");
     }
@@ -31,25 +32,50 @@ fn show_details(
     ui: &mut egui::Ui,
     analysis: &Analysis,
     node: &Node,
-    label: &str,
+    edges: EdgeCounts,
     paths: Option<&PathStatistics>,
 ) {
     let output = &node.output;
-    ui.label(RichText::new(label).size(19.0).strong());
+    ui.label(
+        RichText::new(output_format::short_identity(output))
+            .monospace()
+            .size(17.0)
+            .strong(),
+    );
     ui.weak(format!(
         "Output #{}  ·  Layer {}",
-        output.id.index, node.layer
+        number(output.id.index),
+        number(node.layer)
     ));
-
-    show_inspection(ui, node);
-
+    let role = output_format::node_role(node, paths.is_some_and(|paths| paths.roots.len() > 1));
+    if !role.is_empty() {
+        ui.weak(role);
+    }
     ui.add_space(4.0);
-    ui.separator();
+    egui::CollapsingHeader::new("Output-Eigenschaften")
+        .default_open(true)
+        .show(ui, |ui| show_output(ui, analysis, node));
+    egui::CollapsingHeader::new("Transaktion und Block")
+        .show(ui, |ui| show_transaction(ui, analysis, node));
+    egui::CollapsingHeader::new("Untersuchungsstatus")
+        .default_open(true)
+        .show(ui, |ui| show_inspection(ui, node, edges));
+    egui::CollapsingHeader::new("Abstammungspfade")
+        .default_open(true)
+        .show(ui, |ui| {
+            if let Some(paths) = paths {
+                show_paths(ui, analysis, paths);
+            }
+        });
+    egui::CollapsingHeader::new("Technische Details")
+        .show(ui, |ui| show_technical_details(ui, node));
+}
+
+fn show_output(ui: &mut egui::Ui, analysis: &Analysis, node: &Node) {
+    let output = &node.output;
     let metadata = &output.metadata;
     match metadata.address() {
-        Some(address) => {
-            copyable(ui, "Bitcoin-Adresse", address.to_string());
-        }
+        Some(address) => copyable(ui, "Bitcoin-Adresse", address.to_string()),
         None if metadata.script_pubkey.is_some() => {
             ui.weak("Keine zuordenbare Bitcoin-Adresse");
         }
@@ -62,32 +88,53 @@ fn show_details(
         "Betrag",
         metadata
             .value_sat
-            .map(|sat| format!("{} · {sat} Satoshis", output_format::btc(sat)))
+            .map(|sat| {
+                let unit = if sat == 1 { "Satoshi" } else { "Satoshis" };
+                format!("{} · {} {unit}", output_format::btc(sat), number(sat))
+            })
             .unwrap_or_else(|| UNKNOWN.to_owned()),
     );
-    ui.separator();
-    copyable(ui, "Transaktions-ID", hex::encode(output.txid));
-    ui.weak(format!(
-        "Block {}  ·  Position {}",
-        output.block_height, output.id.transaction.position
-    ));
-    copyable(
+    field(ui, "Coinbase", if output.coinbase { "Ja" } else { "Nein" });
+    field(
         ui,
-        "Block-Hash",
-        hex::encode(output.id.transaction.block_hash),
+        &format!(
+            "Ausgabestatus am Stichtag (Block {})",
+            number(analysis.cutoff().height)
+        ),
+        match node.spend_status() {
+            SpendStatus::Spent => "Ausgegeben",
+            SpendStatus::Unspent => "Nicht ausgegeben",
+            SpendStatus::Unspendable => "Nachweislich nicht ausgebbar",
+            SpendStatus::Overwritten => "Durch historisches Transaktionsvorkommen überschrieben",
+            SpendStatus::Unknown => "Nicht zuverlässig bestimmbar",
+        },
     );
-    ui.separator();
-    if let Some(script) = &metadata.script_pubkey {
-        if script.is_empty() {
-            field(ui, "Ausgabeskript", "Leer");
-        } else {
-            copyable(ui, "Ausgabeskript (Hex)", hex::encode(script.as_bytes()));
-        }
-    } else {
-        field(ui, "Ausgabeskript", UNKNOWN);
-    }
-    field(ui, "Skripttyp", metadata.script_type().unwrap_or(UNKNOWN));
+}
 
+fn show_transaction(ui: &mut egui::Ui, analysis: &Analysis, node: &Node) {
+    let output = &node.output;
+    let metadata = &output.metadata;
+    copyable(ui, "Transaktions-ID", hex::encode(output.txid));
+    let input_count = metadata
+        .input_count
+        .or_else(|| node.inputs().map(<[_]>::len))
+        .or(output.coinbase.then_some(1));
+    field(
+        ui,
+        "Tatsächliche Transaktions-Inputs",
+        optional_count(input_count),
+    );
+    field(
+        ui,
+        "Transaktions-Outputs",
+        optional_count(metadata.output_count),
+    );
+    field(ui, "Blockhöhe", number(output.block_height));
+    field(
+        ui,
+        "Transaktionsposition im Block",
+        number(output.id.transaction.position),
+    );
     let block_time = output_format::block_time(output);
     field(
         ui,
@@ -103,51 +150,29 @@ fn show_details(
         "Alter bei Analysestart",
         age.map(format_age).unwrap_or_else(|| UNKNOWN.to_owned()),
     );
-    field(ui, "Coinbase", if output.coinbase { "Ja" } else { "Nein" });
-
-    field(
-        ui,
-        &format!(
-            "Ausgabestatus am Stichtag (Block {})",
-            analysis.cutoff().height
-        ),
-        match node.spend_status() {
-            SpendStatus::Spent => "Ausgegeben",
-            SpendStatus::Unspent => "Nicht ausgegeben",
-            SpendStatus::Unspendable => "Nachweislich nicht ausgebbar",
-            SpendStatus::Overwritten => "Durch historisches Transaktionsvorkommen überschrieben",
-            SpendStatus::Unknown => "Nicht zuverlässig bestimmbar",
-        },
-    );
-    let input_count = metadata
-        .input_count
-        .or_else(|| node.inputs().map(<[_]>::len))
-        .or(output.coinbase.then_some(1));
-    field(ui, "Transaktions-Inputs", optional_count(input_count));
-    field(
-        ui,
-        "Transaktions-Outputs",
-        optional_count(metadata.output_count),
-    );
-    field(
-        ui,
-        "Abstammungskanten",
-        node.inputs()
-            .map_or(0, |inputs| {
-                inputs
-                    .iter()
-                    .filter(|input| input.predecessor.is_ok())
-                    .count()
-            })
-            .to_string(),
-    );
-
-    if let Some(paths) = paths {
-        show_paths(ui, analysis, paths);
-    }
 }
 
-fn show_inspection(ui: &mut egui::Ui, node: &Node) {
+fn show_technical_details(ui: &mut egui::Ui, node: &Node) {
+    let output = &node.output;
+    let metadata = &output.metadata;
+    if let Some(script) = &metadata.script_pubkey {
+        if script.is_empty() {
+            field(ui, "Ausgabeskript", "Leer");
+        } else {
+            copyable(ui, "Ausgabeskript (Hex)", hex::encode(script.as_bytes()));
+        }
+    } else {
+        field(ui, "Ausgabeskript", UNKNOWN);
+    }
+    field(ui, "Skripttyp", metadata.script_type().unwrap_or(UNKNOWN));
+    copyable(
+        ui,
+        "Block-Hash",
+        hex::encode(output.id.transaction.block_hash),
+    );
+}
+
+fn show_inspection(ui: &mut egui::Ui, node: &Node, edges: EdgeCounts) {
     let (status, color) = match &node.inspection {
         Inspection::Pending => ("Noch nicht untersucht", theme::MUTED),
         Inspection::Coinbase => ("Coinbase-Endpunkt", theme::SUCCESS),
@@ -158,12 +183,18 @@ fn show_inspection(ui: &mut egui::Ui, node: &Node) {
     };
     ui.colored_label(color, status);
 
+    field(
+        ui,
+        "Kanten zu Vorgänger-Outputs",
+        number(edges.to_predecessors),
+    );
+    field(ui, "Anliegende Graphkanten gesamt", number(edges.incident));
     if let Some(inputs) = node.inputs() {
-        let resolved = inputs
-            .iter()
-            .filter(|input| input.predecessor.is_ok())
-            .count();
-        ui.label(format!("{resolved} von {} Inputs aufgelöst", inputs.len()));
+        ui.label(format!(
+            "{} von {} aufgelöst",
+            number(edges.to_predecessors),
+            quantity(inputs.len(), "Input", "Inputs"),
+        ));
         for (index, input) in inputs.iter().enumerate() {
             if let Err(reason) = input.predecessor {
                 let reason = match reason {
@@ -171,13 +202,13 @@ fn show_inspection(ui: &mut egui::Ui, node: &Node) {
                     OpenReason::Ambiguous => "mehrdeutig",
                     OpenReason::Inconsistent => "widersprüchlich",
                 };
-                ui.colored_label(theme::ACCENT, format!("Input {index} · {reason}"));
+                ui.colored_label(theme::ACCENT, format!("Input {} · {reason}", number(index)));
                 ui.add(
                     egui::Label::new(
                         RichText::new(format!(
                             "{}:{}",
                             hex::encode(input.previous.txid),
-                            input.previous.index
+                            number(input.previous.index)
                         ))
                         .monospace(),
                     )
@@ -189,35 +220,34 @@ fn show_inspection(ui: &mut egui::Ui, node: &Node) {
 }
 
 fn show_paths(ui: &mut egui::Ui, analysis: &Analysis, paths: &PathStatistics) {
-    ui.separator();
     let complete = analysis.can_trace() && analysis.graph().paths_complete();
-    ui.strong(if complete {
-        "Abstammungspfade"
+    ui.weak(if complete {
+        "Vollständig"
     } else {
-        "Abstammungspfade · vorläufig"
+        "Vorläufig"
     });
     field(ui, "Kürzester Pfad", path_length(paths.shortest));
     field(ui, "Längster Pfad", path_length(paths.longest));
-    field(ui, "Bekannte Pfade", paths.count.to_string());
-    field(
-        ui,
-        "Erreichende Ausgangsknoten",
-        paths.roots.len().to_string(),
-    );
-    if paths.roots.len() > 1 {
-        ui.weak("Gemeinsamer Vorfahr mehrerer Ausgangsknoten");
-    }
+    field(ui, "Bekannte Pfade", number(&paths.count));
+    field(ui, "Erreichende Ausgangsknoten", number(paths.roots.len()));
     ui.collapsing("Pfade je Ausgangs-Output", |ui| {
         for root in &paths.roots {
             let start = &analysis.graph().nodes()[root.node_index].output;
             ui.strong(format!(
                 "Output #{} · Block {} · Position {}",
-                start.id.index, start.block_height, start.id.transaction.position
+                number(start.id.index),
+                number(start.block_height),
+                number(start.id.transaction.position)
             ));
             ui.add(egui::Label::new(RichText::new(hex::encode(start.txid)).monospace()).wrap());
             ui.label(format!(
-                "{} Pfade · kürzester {} · längster {}",
-                root.count,
+                "{} {} · kürzester {} · längster {}",
+                number(&root.count),
+                if root.count.bits() == 1 {
+                    "Pfad"
+                } else {
+                    "Pfade"
+                },
                 path_length(root.shortest),
                 path_length(root.longest)
             ));
@@ -242,19 +272,16 @@ fn field(ui: &mut egui::Ui, label: &str, value: impl AsRef<str>) {
 }
 
 fn optional_count(count: Option<usize>) -> String {
-    count.map_or_else(|| UNKNOWN.to_owned(), |count| count.to_string())
+    count.map_or_else(|| UNKNOWN.to_owned(), number)
 }
 
 fn path_length(steps: usize) -> String {
-    format!(
-        "{steps} {}",
-        if steps == 1 { "Schritt" } else { "Schritte" }
-    )
+    quantity(steps, "Schritt", "Schritte")
 }
 
 fn format_age(seconds: i64) -> String {
     let elapsed = seconds.unsigned_abs();
-    let days = elapsed / 86_400;
+    let days = number(elapsed / 86_400);
     let hours = elapsed / 3_600 % 24;
     let minutes = elapsed / 60 % 60;
     if seconds < 0 {

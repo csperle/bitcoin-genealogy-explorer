@@ -1,16 +1,52 @@
-use bitcoin_genealogy_explorer::Output;
+use bitcoin_genealogy_explorer::{Node, Output};
 use chrono::{DateTime, Utc};
 
 pub(super) const UNKNOWN: &str = "Nicht verfügbar";
 
 pub(super) fn btc(value: u64) -> String {
     let fraction = value % 100_000_000;
-    let whole = value / 100_000_000;
+    let whole = number(value / 100_000_000);
     if fraction == 0 {
         return format!("{whole} BTC");
     }
     let decimal = format!("{fraction:08}");
     format!("{whole},{} BTC", decimal.trim_end_matches('0'))
+}
+
+pub(super) fn number(value: impl ToString) -> String {
+    let digits = value.to_string();
+    let mut grouped = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push('’');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+pub(super) fn quantity(value: usize, singular: &str, plural: &str) -> String {
+    format!(
+        "{} {}",
+        number(value),
+        if value == 1 { singular } else { plural }
+    )
+}
+
+pub(super) fn short_txid(txid: [u8; 32]) -> String {
+    format!("{}…{}", hex::encode(&txid[..2]), hex::encode(&txid[30..]))
+}
+
+pub(super) fn node_role(node: &Node, shared: bool) -> String {
+    [
+        node.is_root.then_some("Ausgangs-Output"),
+        node.output.coinbase.then_some("Coinbase"),
+        shared.then_some("Gemeinsamer Vorfahr"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
 }
 
 pub(super) fn block_time(output: &Output) -> Option<DateTime<Utc>> {
@@ -31,10 +67,10 @@ pub(super) fn short_identity(output: &Output) -> String {
     match &output.metadata.script_pubkey {
         Some(script) if script.is_empty() => "Leeres Skript".to_owned(),
         Some(script) => {
-            let prefix = hex::encode(&script.as_bytes()[..script.len().min(7)]);
-            let suffix = if script.len() > 7 { "…" } else { "" };
+            let prefix = hex::encode(&script.as_bytes()[..script.len().min(5)]);
+            let suffix = if script.len() > 5 { "…" } else { "" };
             format!("Skript {prefix}{suffix}")
         }
-        None => "Skript nicht verfügbar".to_owned(),
+        None => "Skript unbekannt".to_owned(),
     }
 }

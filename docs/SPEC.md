@@ -109,7 +109,7 @@ Die Pfeilrichtung entspricht der Rückverfolgungsrichtung von der Gegenwart in d
 
 Jede Kante muss einer tatsächlich in der Blockchain dokumentierten Input-Referenz entsprechen, deren historischer Vorgänger eindeutig aufgelöst ist. Eine mehrdeutige oder anderweitig offene Referenz bleibt am betroffenen Knoten sichtbar und als nicht aufgelöst gekennzeichnet.
 
-Jeder untersuchte Output einer Transaktion ist mit allen aufgelösten Vorgänger-Outputs dieser Transaktion verbunden. Die Anzahl der tatsächlichen Transaktions-Inputs ist getrennt von der Anzahl der Abstammungskanten auszuweisen.
+Jeder untersuchte Output einer Transaktion ist mit allen aufgelösten Vorgänger-Outputs dieser Transaktion verbunden. Die tatsächlichen Transaktions-Inputs umfassen auch offene Inputs und den Coinbase-Input. Die Kanten zu Vorgänger-Outputs zählen die aufgelösten Input-Referenzen des ausgewählten Outputs. Die Gesamtzahl anliegender Graphkanten umfasst die ein- und ausgehenden Kanten des ausgewählten Outputs.
 
 Den Kanten werden keine hypothetischen Bitcoin-Beträge zugeordnet.
 
@@ -172,7 +172,9 @@ Folgende Elemente sollen eindeutig unterscheidbar sein:
 
 Ein Knoten kann gleichzeitig mehrere dieser Eigenschaften besitzen.
 
-Bei ausreichender Zoomstufe zeigt jeder Knoten den Output-Index, die verkürzte Bitcoin-Adresse, den BTC-Betrag und die Blockhöhe, soweit diese Informationen verfügbar sind. Für Outputs ohne Adresse dient das Ausgabeskript als Beschriftung. Coinbase-Knoten zeigen zusätzlich das Blockdatum. Der angezeigte BTC-Betrag gehört zum jeweiligen Coinbase-Output.
+Die verkürzte Bitcoin-Adresse dient als Hauptbeschriftung. Für Outputs ohne Adresse übernimmt das Ausgabeskript diese Funktion. Eigenschaften wie «Gemeinsamer Vorfahr» erscheinen ergänzend. Bei ausreichender Zoomstufe sind Output-Index, BTC-Betrag und Blockhöhe sichtbar, soweit diese Informationen verfügbar sind. Coinbase-Knoten zeigen zusätzlich das Blockdatum. Der angezeigte BTC-Betrag gehört zum jeweiligen Coinbase-Output.
+
+Eine zuschaltbare Ansicht kennzeichnet benachbarte Outputs desselben historischen Transaktionsvorkommens innerhalb eines Layers durch einen gemeinsamen Rahmen mit verkürzter TXID. Jeder Output bleibt einzeln auswählbar.
 
 ### 6.2 Interaktionsmöglichkeiten
 
@@ -228,6 +230,8 @@ Für jeden Transaktions-Output sollen, soweit verfügbar, folgende Informationen
 Falls einem Output keine eindeutige Bitcoin-Adresse zugeordnet werden kann, soll stattdessen eine geeignete Darstellung des Ausgabeskripts erfolgen.
 
 Fehlende Informationen dürfen nicht durch Vermutungen ersetzt werden.
+
+Die Detailansicht gliedert die Angaben in die aufklappbaren Bereiche «Output-Eigenschaften», «Transaktion und Block», «Untersuchungsstatus», «Abstammungspfade» und «Technische Details». «Untersucht» kennzeichnet die abgeschlossene Rückverfolgung der Inputs. Zahlen verwenden Schweizer Tausendertrennzeichen und passende Einzahl- oder Mehrzahlformen.
 
 ### 7.1 Ausgabestatus
 
@@ -514,6 +518,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Transaktion mit mehreren Inputs | Alle Inputs werden zurückverfolgt |
 | Gemeinsamer Vorfahre | Ein Knoten mit sämtlichen zugehörigen Verbindungen |
 | Zwei untersuchte Outputs einer Transaktion mit drei Inputs | Zwei eigenständige Output-Knoten mit insgesamt sechs Kanten zu den drei Vorgänger-Outputs. Die tatsächliche Input-Anzahl der Transaktion ist drei |
+| Offline-Referenzgraph mit zwei Ausgangs-Outputs, zwei gemeinsamen Vorgänger-Outputs und einem Coinbase-Output | Die Coinbase hat vier bekannte Pfade, je zwei Pfade mit zwei Schritten von jedem Ausgangs-Output. Jeder Ausgangs-Output hat einen eigenen Pfad mit null Schritten. Für den Coinbase-Output zeigt die Detailansicht einen tatsächlichen Transaktions-Input, null Kanten zu Vorgänger-Outputs und zwei anliegende Graphkanten |
 | Wiederverwendete Adresse | Unterschiedliche Outputs bleiben unterscheidbar |
 | Ausgangsknoten ist gleichzeitig Vorfahre | Ein Knoten in Layer 0, sämtliche Kanten bleiben erhalten. Der eigene Null-Kanten-Pfad und die Pfade anderer Ausgangsknoten werden gezählt |
 | Ausgabe innerhalb desselben Blocks | Die Kante führt zum Output der früheren Transaktion im selben Block. Der Layer ergibt sich aus der Pfadlänge |

@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use bitcoin::{
     Address, Amount, Network, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, Witness,
     absolute, hashes::Hash, script::Builder, transaction,
@@ -147,26 +145,6 @@ pub(crate) fn graph() -> bitcoin_genealogy_explorer::Ancestry {
     bitcoin_genealogy_explorer::Ancestry::new((0..2).filter_map(|index| source.output(2, index)))
 }
 
-pub(crate) fn output_labels() -> HashMap<OutputId, &'static str> {
-    [
-        (2, 0, "Ausgang A"),
-        (2, 1, "Ausgang B"),
-        (1, 0, "Gemeinsamer Vorfahr"),
-        (1, 1, "Weiterer Vorfahr"),
-        (0, 0, "Coinbase"),
-    ]
-    .map(|(slot, index, label)| {
-        (
-            OutputId {
-                transaction: occurrence(slot),
-                index,
-            },
-            label,
-        )
-    })
-    .into()
-}
-
 impl Source for ExampleSource {
     fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
         let slot = (1..self.transactions.len()).find(|&slot| occurrence(slot) == transaction)?;
@@ -232,6 +210,37 @@ mod tests {
     use bitcoin::blockdata::constants::COINBASE_MATURITY;
 
     use super::*;
+
+    #[test]
+    fn reference_graph_counts_paths_from_both_starting_outputs() {
+        let mut graph = graph();
+        let mut source = ExampleSource::default();
+        graph.trace_layer(0, &mut source);
+        graph.trace_layer(1, &mut source);
+        assert!(graph.paths_complete());
+        assert_eq!(graph.shared_ancestors(), [false, false, true, true, true]);
+
+        let coinbase = graph
+            .nodes()
+            .iter()
+            .position(|node| node.output.coinbase)
+            .unwrap();
+        let paths = graph.path_statistics(coinbase).unwrap();
+        assert_eq!(paths.count, 4_u32.into());
+        assert_eq!((paths.shortest, paths.longest), (2, 2));
+        assert_eq!(paths.roots.len(), 2);
+        for (index, root) in paths.roots.iter().enumerate() {
+            assert_eq!(root.node_index, index);
+            assert_eq!(root.count, 2_u32.into());
+            assert_eq!((root.shortest, root.longest), (2, 2));
+
+            let own_paths = graph.path_statistics(index).unwrap();
+            assert_eq!(own_paths.count, 1_u32.into());
+            assert_eq!((own_paths.shortest, own_paths.longest), (0, 0));
+            assert_eq!(own_paths.roots.len(), 1);
+            assert_eq!(own_paths.roots[0].node_index, index);
+        }
+    }
 
     #[test]
     fn fixture_spends_each_mature_outpoint_once_and_conserves_value() {

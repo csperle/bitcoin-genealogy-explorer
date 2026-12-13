@@ -140,6 +140,7 @@ fn keeps_a_root_in_layer_zero_when_it_is_also_an_ancestor() {
     assert!(graph.nodes()[1].is_root);
     assert_eq!(graph.nodes()[1].spend_status(), SpendStatus::Spent);
     assert!(graph.paths_complete());
+    assert_eq!(graph.shared_ancestors(), [false, true]);
     let paths = graph.path_statistics(1).unwrap();
     assert_eq!((paths.shortest, paths.longest), (0, 1));
     assert_eq!(paths.count, 2_u32.into());

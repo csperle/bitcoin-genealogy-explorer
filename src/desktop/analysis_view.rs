@@ -1,16 +1,17 @@
-use std::collections::HashMap;
-
-use bitcoin_genealogy_explorer::{Analysis, Ancestry, HistoryIssue, HistoryStatus, Node, OutputId};
+use bitcoin_genealogy_explorer::{Analysis, Ancestry, HistoryIssue, HistoryStatus};
 use eframe::egui::{self, RichText, vec2};
 
-use super::{graph_view::GraphView, theme};
+use super::{graph_view::GraphView, output_format::number, theme};
+
+const MIN_INSPECTOR_WIDTH: f32 = 278.0;
+const MAX_INSPECTOR_WIDTH: f32 = 400.0;
+const MIN_GRAPH_WIDTH: f32 = 504.0;
 
 pub(super) fn show(
     ui: &mut egui::Ui,
     analysis: &Analysis,
     draft_address: &str,
     view: &mut GraphView,
-    labels: &HashMap<OutputId, &'static str>,
 ) -> Option<usize> {
     let graph = analysis.graph();
     let can_trace = analysis.can_trace();
@@ -85,42 +86,27 @@ pub(super) fn show(
         );
     }
 
-    let label = |node: &Node| {
-        labels.get(&node.output.id).copied().unwrap_or({
-            if node.output.coinbase {
-                "Coinbase"
-            } else if node.is_root {
-                "Ausgangs-Output"
-            } else {
-                "Output"
-            }
-        })
-    };
-    workspace(ui, analysis, view, &label);
+    workspace(ui, analysis, view);
     requested_layer
 }
 
-fn workspace(
-    ui: &mut egui::Ui,
-    analysis: &Analysis,
-    view: &mut GraphView,
-    label: &impl Fn(&Node) -> &'static str,
-) {
+fn workspace(ui: &mut egui::Ui, analysis: &Analysis, view: &mut GraphView) {
     let width = ui.available_width();
     let height = ui.available_height().max(88.0);
-    let inspector_width = if width >= 790.0 { 278.0 } else { 0.0 };
-    let compact = inspector_width == 0.0;
+    let columns_width = width - ui.spacing().item_spacing.x;
+    let inspector_width = (columns_width - MIN_GRAPH_WIDTH).min(MAX_INSPECTOR_WIDTH);
+    let compact = inspector_width < MIN_INSPECTOR_WIDTH;
     ui.horizontal_top(|ui| {
         let graph_width = if compact {
             width
         } else {
-            width - inspector_width - ui.spacing().item_spacing.x
+            columns_width - inspector_width
         };
         ui.allocate_ui_with_layout(
             vec2(graph_width, height),
             egui::Layout::top_down(egui::Align::LEFT),
             |ui| {
-                view.show(ui, analysis, label, compact);
+                view.show(ui, analysis, compact);
             },
         );
         if !compact {
@@ -130,7 +116,7 @@ fn workspace(
                 |ui| {
                     theme::panel(theme::SURFACE).show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
-                        view.show_details(ui, analysis, label);
+                        view.show_details(ui, analysis);
                     });
                 },
             );
@@ -154,7 +140,10 @@ fn layer_controls(ui: &mut egui::Ui, graph: &Ancestry) -> Option<usize> {
     let next = graph.next_layer();
     if let Some(layer) = next
         && ui
-            .add(theme::primary(&format!("Layer {layer} untersuchen")))
+            .add(theme::primary(&format!(
+                "Layer {} untersuchen",
+                number(layer)
+            )))
             .clicked()
     {
         requested_layer = Some(layer);
@@ -167,7 +156,10 @@ fn layer_controls(ui: &mut egui::Ui, graph: &Ancestry) -> Option<usize> {
     if !other_layers.is_empty() {
         ui.menu_button("Offene Layer", |ui| {
             for layer in other_layers {
-                if ui.button(format!("Layer {layer} untersuchen")).clicked() {
+                if ui
+                    .button(format!("Layer {} untersuchen", number(layer)))
+                    .clicked()
+                {
                     requested_layer = Some(layer);
                     ui.close();
                 }

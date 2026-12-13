@@ -8,6 +8,8 @@ use bitcoin_genealogy_explorer::{Analysis, Ancestry, Inspection, Node, PathStati
 use super::{graph_layout::GraphLayout, output_details, output_format, theme};
 
 const NODE_SIZE: Vec2 = vec2(174.0, 82.0);
+const GROUP_TOP: f32 = 21.0;
+const GROUP_PADDING: f32 = 6.0;
 const LAYER_LABEL_WIDTH: f32 = 60.0;
 const VIEWPORT_BUTTON_SIZE: f32 = 30.0;
 const VIEWPORT_BUTTON_GAP: f32 = 4.0;
@@ -20,6 +22,7 @@ pub(super) struct GraphView {
     camera: Camera,
     drag_anchor: Option<Pos2>,
     details_open: bool,
+    group_transactions: bool,
 }
 
 impl GraphView {
@@ -32,42 +35,43 @@ impl GraphView {
         self.path_statistics = self.selected.and_then(|index| graph.path_statistics(index));
     }
 
-    pub(super) fn show_details(
-        &self,
-        ui: &mut egui::Ui,
-        analysis: &Analysis,
-        label: &impl Fn(&Node) -> &'static str,
-    ) {
+    pub(super) fn reset_analysis(&mut self, graph: &Ancestry) {
+        *self = Self {
+            group_transactions: self.group_transactions,
+            ..Self::default()
+        };
+        self.update_layout(graph);
+    }
+
+    pub(super) fn show_details(&self, ui: &mut egui::Ui, analysis: &Analysis) {
         let selected = self.selected.map(|index| {
-            let node = &analysis.graph().nodes()[index];
-            (node, label(node))
+            (
+                &analysis.graph().nodes()[index],
+                self.layout.edge_counts[index],
+            )
         });
         output_details::show(ui, analysis, selected, self.path_statistics.as_ref());
     }
 
-    pub(super) fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        analysis: &Analysis,
-        label: &impl Fn(&Node) -> &'static str,
-        compact: bool,
-    ) {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, analysis: &Analysis, compact: bool) {
         let graph = analysis.graph();
         let previous_camera = self.camera;
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new("Abstammungsgraph").strong());
             if !compact {
-                let count = graph.nodes().len();
-                ui.weak(if count == 1 {
-                    "1 Output".to_owned()
-                } else {
-                    format!("{count} Outputs")
-                });
+                ui.weak(output_format::quantity(
+                    graph.nodes().len(),
+                    "Output",
+                    "Outputs",
+                ));
             }
             if previous_camera.zoom < 0.01 {
                 ui.weak("< 1 %");
             } else {
-                ui.weak(format!("{:.0} %", previous_camera.zoom * 100.0));
+                ui.weak(format!(
+                    "{} %",
+                    output_format::number((previous_camera.zoom * 100.0).round() as u32)
+                ));
             }
             if compact
                 && ui
@@ -75,6 +79,9 @@ impl GraphView {
                     .clicked()
             {
                 self.details_open = true;
+            }
+            if !self.layout.groups.is_empty() {
+                ui.checkbox(&mut self.group_transactions, "Nach Transaktion gruppieren");
             }
         });
         let hint = !compact;
@@ -126,7 +133,7 @@ impl GraphView {
             }
         }
 
-        self.paint_graph(ui, &painter, canvas, graph, label);
+        self.paint_graph(ui, &painter, canvas, graph);
         match viewport_controls(ui, controls) {
             Some(ViewportAction::ZoomOut) => {
                 self.camera
@@ -153,7 +160,7 @@ impl GraphView {
                     ui.set_width(350.0);
                     ui.set_max_height((ui.ctx().content_rect().height() - 70.0).max(180.0));
                     let closed = ui.button("Schliessen").clicked();
-                    self.show_details(ui, analysis, label);
+                    self.show_details(ui, analysis);
                     closed
                 });
             self.details_open = !(modal.inner || modal.should_close());
@@ -165,9 +172,15 @@ impl GraphView {
     fn fit_camera(&self, canvas: Rect, controls: Rect) -> Camera {
         const MARGIN: f32 = 16.0;
         let plot = canvas_plot(canvas);
-        let first = GraphLayout::row_y(0) - NODE_SIZE.y / 2.0;
-        let last = GraphLayout::row_y(self.layout.row_count.saturating_sub(1)) + NODE_SIZE.y / 2.0;
-        let graph_width = self.layout.width + NODE_SIZE.x;
+        let mut first = GraphLayout::row_y(0) - NODE_SIZE.y / 2.0;
+        let mut last =
+            GraphLayout::row_y(self.layout.row_count.saturating_sub(1)) + NODE_SIZE.y / 2.0;
+        let mut graph_width = self.layout.width + NODE_SIZE.x;
+        if self.group_transactions && !self.layout.groups.is_empty() {
+            first -= GROUP_TOP;
+            last += GROUP_PADDING;
+            graph_width += 2.0 * GROUP_PADDING;
+        }
         let graph_height = last - first;
         let zoom = ((plot.width() - 2.0 * MARGIN).max(1.0) / graph_width)
             .min((plot.height() - 2.0 * MARGIN).max(1.0) / graph_height)
@@ -200,7 +213,6 @@ impl GraphView {
         painter: &Painter,
         canvas: Rect,
         graph: &Ancestry,
-        label: &impl Fn(&Node) -> &'static str,
     ) {
         painter.rect_filled(canvas, 8.0, theme::CANVAS);
         painter.rect_stroke(
@@ -250,11 +262,15 @@ impl GraphView {
             painter.text(
                 pos2(rail.center().x, y),
                 Align2::CENTER_CENTER,
-                format!("Layer {layer}"),
+                format!("Layer {}", output_format::number(layer)),
                 FontId::proportional(11.0),
                 theme::MUTED,
             );
             graph_painter.hline(plot.x_range(), y, Stroke::new(1.0, theme::GRAPH_GUIDE));
+        }
+
+        if self.group_transactions {
+            self.paint_transaction_groups(&graph_painter, canvas, plot);
         }
 
         for (source, destination) in graph.edges() {
@@ -305,8 +321,18 @@ impl GraphView {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             let selected = self.selected == Some(index);
-            let label = label(node);
-            hit.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
+            let identity = output_format::short_identity(&node.output);
+            let index_label = output_index(node);
+            let block = output_format::number(node.output.block_height);
+            let position = output_format::number(node.output.id.transaction.position);
+            hit.widget_info(|| {
+                WidgetInfo::selected(
+                    Role::Button,
+                    true,
+                    selected,
+                    format!("{identity} · {index_label} · Block {block} · Position {position}"),
+                )
+            });
             let (fill, accent) = if node.output.coinbase {
                 (theme::SUCCESS_SURFACE, theme::SUCCESS)
             } else if node.is_root {
@@ -336,10 +362,22 @@ impl GraphView {
                 3.0 * scale,
                 if open { theme::ACCENT } else { accent },
             );
-            let caption = node_caption(node);
+            let role = match (node.is_root, self.layout.shared_ancestors[index]) {
+                (true, true) => "Start · Gemeinsamer Vorfahr",
+                (true, false) => "Ausgangs-Output",
+                (false, true) => "Gemeinsamer Vorfahr",
+                (false, false) => "",
+            };
+            let caption = format!("{index_label} · {}", node_status(node));
             let detail = scale >= 0.9;
             if !detail {
-                hit.on_hover_text(format!("{label} · {caption}"));
+                hit.on_hover_text(
+                    [identity.as_str(), &caption, role]
+                        .into_iter()
+                        .filter(|line| !line.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                );
             }
             if scale >= 0.65 {
                 let text_start = rect.left_center() + vec2(22.0 * scale, 0.0);
@@ -348,28 +386,63 @@ impl GraphView {
                 text_painter.text(
                     text_start + vec2(0.0, title_offset * scale),
                     Align2::LEFT_CENTER,
-                    label,
-                    FontId::proportional(14.0 * scale),
+                    &identity,
+                    FontId::monospace(13.0 * scale),
                     theme::TEXT,
                 );
-                let caption_offset = if detail { -11.0 } else { 10.0 };
+                let caption_offset = if detail { -13.0 } else { 10.0 };
                 text_painter.text(
                     text_start + vec2(0.0, caption_offset * scale),
                     Align2::LEFT_CENTER,
                     caption,
-                    FontId::monospace(11.0 * scale),
+                    FontId::proportional(11.0 * scale),
                     if open { theme::ACCENT } else { accent },
                 );
                 if detail {
-                    for (row, text) in node_metadata(node).into_iter().enumerate() {
+                    let [amount, block] = node_metadata(node);
+                    for (offset, text, color) in [
+                        (0.0, role, theme::MUTED),
+                        (13.0, &amount, theme::TEXT),
+                        (26.0, &block, theme::TEXT),
+                    ] {
                         text_painter.text(
-                            text_start + vec2(0.0, (3.0 + 13.0 * row as f32) * scale),
+                            text_start + vec2(0.0, offset * scale),
                             Align2::LEFT_CENTER,
                             text,
                             FontId::proportional(11.0 * scale),
-                            theme::TEXT,
+                            color,
                         );
                     }
+                }
+            }
+        }
+    }
+    fn paint_transaction_groups(&self, painter: &Painter, canvas: Rect, plot: Rect) {
+        let scale = self.camera.zoom;
+        for group in &self.layout.groups {
+            let nodes = self
+                .node_rect(group.first, canvas)
+                .union(self.node_rect(group.last, canvas));
+            let frame = Rect::from_min_max(
+                nodes.min - vec2(GROUP_PADDING, GROUP_TOP) * scale,
+                nodes.max + Vec2::splat(GROUP_PADDING * scale),
+            );
+            if frame.intersects(plot) {
+                painter.rect(
+                    frame,
+                    8.0 * scale,
+                    theme::SURFACE.gamma_multiply(0.55),
+                    Stroke::new(1.0, theme::BORDER),
+                    StrokeKind::Inside,
+                );
+                if scale >= 0.65 {
+                    painter.text(
+                        frame.left_top() + vec2(7.0, 10.0) * scale,
+                        Align2::LEFT_CENTER,
+                        &group.label,
+                        FontId::monospace(10.0 * scale),
+                        theme::MUTED,
+                    );
                 }
             }
         }
@@ -463,32 +536,35 @@ fn paint_viewport_icon(painter: &Painter, center: Pos2, action: ViewportAction, 
     }
 }
 
-fn node_caption(node: &Node) -> String {
-    let status = match &node.inspection {
-        Inspection::Pending => "offen",
-        Inspection::Coinbase => "Endpunkt",
-        Inspection::Unavailable | Inspection::Inconsistent => "Daten fehlen",
-        Inspection::Inputs(_) if node.inspection.is_complete() => "geprüft",
-        Inspection::Inputs(_) => "Inputs offen",
-    };
-    format!("Output #{} · {status}", node.output.id.index)
+fn output_index(node: &Node) -> String {
+    format!("Output #{}", output_format::number(node.output.id.index))
 }
 
-fn node_metadata(node: &Node) -> [String; 3] {
+fn node_status(node: &Node) -> &'static str {
+    match &node.inspection {
+        Inspection::Pending => "Offen",
+        Inspection::Coinbase => "Coinbase",
+        Inspection::Unavailable | Inspection::Inconsistent => "Daten fehlen",
+        Inspection::Inputs(_) if node.inspection.is_complete() => "Untersucht",
+        Inspection::Inputs(_) => "Inputs offen",
+    }
+}
+
+fn node_metadata(node: &Node) -> [String; 2] {
     let output = &node.output;
     let amount = output
         .metadata
         .value_sat
         .map(output_format::btc)
         .unwrap_or_else(|| "Betrag unbekannt".to_owned());
-    let mut block = format!("Block {}", output.block_height);
+    let mut block = format!("Block {}", output_format::number(output.block_height));
     if output.coinbase {
         let date = output_format::block_time(output)
             .map(|time| time.format("%d.%m.%Y").to_string())
             .unwrap_or_else(|| "Datum offen".to_owned());
         block.push_str(&format!(" · {date}"));
     }
-    [output_format::short_identity(output), amount, block]
+    [amount, block]
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -532,6 +608,7 @@ mod tests {
                 positions: vec![vec2(392.0, GraphLayout::row_y(4))],
                 row_count: 5,
                 width: 784.0,
+                ..GraphLayout::default()
             },
             ..GraphView::default()
         };
