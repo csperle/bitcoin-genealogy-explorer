@@ -79,6 +79,43 @@ fn outpoint(output: &Output) -> OutPoint {
 }
 
 #[test]
+fn searches_full_addresses_and_transaction_ids_without_merging_outputs() {
+    use bitcoin::{Address, Network};
+
+    let address = "bc1zzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygsjg4mh7";
+    let script = address
+        .parse::<Address<_>>()
+        .unwrap()
+        .require_network(Network::Bitcoin)
+        .unwrap()
+        .script_pubkey();
+    let mut first = output(4, 1, 0);
+    first.txid = [0xab, 0xcd].repeat(16).try_into().unwrap();
+    first.metadata.script_pubkey = Some(script.clone());
+    let mut sibling = output(4, 1, 1);
+    sibling.txid = first.txid;
+    sibling.metadata.script_pubkey = Some(script.clone());
+    let mut duplicate = output(3, 1, 0);
+    duplicate.txid = first.txid;
+    duplicate.metadata = first.metadata.clone();
+    let txid = hex::encode_upper(first.txid);
+    let mut same_address = output(2, 1, 0);
+    same_address.metadata.script_pubkey = Some(script);
+    let unrelated = output(1, 1, 0);
+    let graph = Ancestry::new([first, sibling, duplicate, same_address, unrelated]);
+
+    assert_eq!(
+        graph.search_outputs(&format!("  {address}  ")),
+        [0, 1, 2, 3]
+    );
+    assert_eq!(graph.search_outputs(&address.to_uppercase()), [0, 1, 2, 3]);
+    assert_eq!(graph.search_outputs(&txid), [0, 1, 2]);
+    for query in ["", &address[..20], &txid[..63], &"ff".repeat(32)] {
+        assert!(graph.search_outputs(query).is_empty(), "{query}");
+    }
+}
+
+#[test]
 fn traces_one_layer_and_keeps_each_siblings_edges_to_shared_predecessors() {
     let roots = [output(4, 1, 0), output(4, 1, 1)];
     let earlier_in_block = output(4, 0, 0);

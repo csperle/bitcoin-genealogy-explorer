@@ -183,7 +183,7 @@ Die Graphansicht soll folgende Funktionen bereitstellen:
 - Freies Verschieben des sichtbaren Graphenausschnitts.
 - Auswahl einzelner Knoten.
 - Anzeige detaillierter Knoteninformationen.
-- Suche nach Adressen und Transaktions-IDs innerhalb des Graphen.
+- Suche nach vollständigen Adressen und Transaktions-IDs innerhalb des geladenen Graphen. Jeder passende Output erscheint einzeln. Die Auswahl eines Treffers zentriert den Knoten bei gleicher Zoomstufe.
 - Hervorhebung ausgewählter Abstammungspfade.
 - Hervorhebung gemeinsamer Vorfahren.
 - Hervorhebung sämtlicher Coinbase-Knoten.
@@ -516,6 +516,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Zwei untersuchte Outputs einer Transaktion mit drei Inputs | Zwei eigenständige Output-Knoten mit insgesamt sechs Kanten zu den drei Vorgänger-Outputs. Die tatsächliche Input-Anzahl der Transaktion ist drei |
 | Offline-Referenzgraph mit zwei Ausgangs-Outputs, zwei gemeinsamen Vorgänger-Outputs und einem Coinbase-Output | Die Coinbase hat vier bekannte Pfade, je zwei Pfade mit zwei Schritten von jedem Ausgangs-Output. Jeder Ausgangs-Output hat einen eigenen Pfad mit null Schritten. Für den Coinbase-Output zeigt die Detailansicht einen tatsächlichen Transaktions-Input, null Kanten zu Vorgänger-Outputs und zwei anliegende Graphkanten |
 | Wiederverwendete Adresse | Unterschiedliche Outputs bleiben unterscheidbar |
+| Graphsuche nach einer wiederverwendeten Adresse oder mehrfach vorkommenden TXID | Alle passenden Outputs erscheinen einzeln. Nach einem Layer-Schritt umfasst die Suche auch neu gefundene Outputs. Die Auswahl zentriert den Treffer bei gleicher Zoomstufe |
 | Ausgangsknoten ist gleichzeitig Vorfahre | Ein Knoten in Layer 0, sämtliche Kanten bleiben erhalten. Der eigene Null-Kanten-Pfad und die Pfade anderer Ausgangsknoten werden gezählt |
 | Ausgabe innerhalb desselben Blocks | Die Kante führt zum Output der früheren Transaktion im selben Block. Der Layer ergibt sich aus der Pfadlänge |
 | Stark verzweigter Graph mit mehr als 2⁶⁴ Pfaden | Exakte Pfadanzahl ohne Auflistung oder Materialisierung sämtlicher Pfade |

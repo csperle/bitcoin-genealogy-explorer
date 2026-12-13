@@ -5,7 +5,9 @@ use eframe::egui::{
 
 use bitcoin_genealogy_explorer::{Analysis, Ancestry, Inspection, Node, PathStatistics};
 
-use super::{graph_layout::GraphLayout, output_details, output_format, theme};
+use super::{
+    graph_layout::GraphLayout, graph_search::GraphSearch, output_details, output_format, theme,
+};
 
 const NODE_SIZE: Vec2 = vec2(174.0, 82.0);
 const GROUP_TOP: f32 = 21.0;
@@ -23,16 +25,25 @@ pub(super) struct GraphView {
     drag_anchor: Option<Pos2>,
     details_open: bool,
     group_transactions: bool,
+    search: GraphSearch,
 }
 
 impl GraphView {
     pub(super) fn update_layout(&mut self, graph: &Ancestry) {
         self.layout = GraphLayout::new(graph);
         self.update_path_statistics(graph);
+        self.search.refresh(graph);
     }
 
     fn update_path_statistics(&mut self, graph: &Ancestry) {
         self.path_statistics = self.selected.and_then(|index| graph.path_statistics(index));
+    }
+
+    fn select(&mut self, graph: &Ancestry, index: usize) {
+        if self.selected != Some(index) {
+            self.selected = Some(index);
+            self.update_path_statistics(graph);
+        }
     }
 
     pub(super) fn reset_analysis(&mut self, graph: &Ancestry) {
@@ -56,7 +67,7 @@ impl GraphView {
     pub(super) fn show(&mut self, ui: &mut egui::Ui, analysis: &Analysis, compact: bool) {
         let graph = analysis.graph();
         let previous_camera = self.camera;
-        ui.horizontal_wrapped(|ui| {
+        let toolbar = ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new("Abstammungsgraph").strong());
             if !compact {
                 ui.weak(output_format::quantity(
@@ -81,8 +92,15 @@ impl GraphView {
                 self.details_open = true;
             }
             if !self.layout.groups.is_empty() {
-                ui.checkbox(&mut self.group_transactions, "Nach Transaktion gruppieren");
+                let label = if compact {
+                    "Gruppieren"
+                } else {
+                    "Nach Transaktion gruppieren"
+                };
+                ui.checkbox(&mut self.group_transactions, label)
+                    .on_hover_text("Nach Transaktion gruppieren");
             }
+            self.search.show(ui, graph, self.selected)
         });
         let hint = !compact;
         let hint_height = if hint {
@@ -133,6 +151,10 @@ impl GraphView {
             }
         }
 
+        if let Some(index) = toolbar.inner {
+            self.select(graph, index);
+            self.camera.pan += plot.center() - self.node_rect(index, canvas).center();
+        }
         self.paint_graph(ui, &painter, canvas, graph);
         match viewport_controls(ui, controls) {
             Some(ViewportAction::ZoomOut) => {
@@ -313,8 +335,7 @@ impl GraphView {
                 Sense::click(),
             );
             if hit.clicked() && self.selected != Some(index) {
-                self.selected = Some(index);
-                self.update_path_statistics(graph);
+                self.select(graph, index);
                 ui.ctx().request_repaint();
             }
             if hit.hovered() {

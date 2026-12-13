@@ -12,6 +12,7 @@ use eframe::egui;
 
 mod analysis_view;
 mod graph_layout;
+mod graph_search;
 mod graph_view;
 mod history_loader;
 mod layer_worker;

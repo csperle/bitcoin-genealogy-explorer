@@ -589,6 +589,56 @@ fn analysis(app: &ExplorerApp) -> &Analysis {
 }
 
 #[test]
+fn graph_search_finds_new_outputs_and_jumps_to_a_result_at_the_current_zoom() {
+    let mut full_graph = example::graph();
+    let mut source = ExampleSource::default();
+    full_graph.trace_layer(0, &mut source);
+    full_graph.trace_layer(1, &mut source);
+    let coinbase = full_graph
+        .nodes()
+        .iter()
+        .find(|node| node.output.coinbase)
+        .unwrap();
+    let address = coinbase.output.metadata.address().unwrap().to_string();
+
+    let mut app = example_harness();
+    app.set_size(vec2(500.0, 360.0));
+    app.run();
+    let search = app.get_by_role_and_label(Role::Button, "Graphsuche");
+    let grouping = app.get_by_label("Gruppieren");
+    assert!(search.rect().y_range().contains(grouping.rect().center().y));
+    search.click();
+    app.run();
+    app.event(egui::Event::Text(address));
+    app.run();
+    app.get_by_label("Keine Treffer im geladenen Graphen.");
+    app.key_press(egui::Key::Escape);
+    app.run();
+
+    trace_layer(&mut app, FIRST_LAYER);
+    trace_layer(&mut app, SECOND_LAYER);
+    assert!(
+        app.query_by_role_and_label(Role::Button, COINBASE)
+            .is_none()
+    );
+    let zoom = app.get_by_label("100 %").rect();
+    app.get_by_role_and_label(Role::Button, "Graphsuche")
+        .click();
+    app.run();
+    app.get_by_label("2 Treffer");
+    app.get_by_label("Output #0 · Block 840’100 · Position 1");
+    app.get_by_label("Output #0 · Block 840’000 · Position 0")
+        .click();
+    app.run();
+    assert!(app.query_by_label("2 Treffer").is_none());
+    app.get_by_role_and_label(Role::Button, COINBASE);
+    assert_eq!(app.get_by_label("100 %").rect(), zoom);
+    app.get_by_label("Details").click();
+    app.run();
+    app.get_by_label("Output #0  ·  Layer 2");
+}
+
+#[test]
 fn tracing_layers_preserves_selection_and_visible_layout() {
     let mut app = example_harness();
     app.get_by_role_and_label(Role::Label, APP_TITLE);

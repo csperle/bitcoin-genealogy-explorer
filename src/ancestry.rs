@@ -127,6 +127,29 @@ impl Ancestry {
         &self.nodes
     }
 
+    /// Finds all output indices matching a full Mainnet address or display-order TXID.
+    pub fn search_outputs(&self, query: &str) -> Vec<usize> {
+        let query = query.trim();
+        let script = crate::address_history::mainnet_output_script(query).ok();
+        let mut txid = [0; 32];
+        let txid = hex::decode_to_slice(query, &mut txid).ok().map(|()| txid);
+        if script.is_none() && txid.is_none() {
+            return Vec::new();
+        }
+
+        self.nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(index, node)| {
+                let output = &node.output;
+                let matches_address = script
+                    .as_ref()
+                    .is_some_and(|script| output.metadata.script_pubkey.as_ref() == Some(script));
+                (matches_address || txid == Some(output.txid)).then_some(index)
+            })
+            .collect()
+    }
+
     pub fn edges(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         self.nodes.iter().enumerate().flat_map(|(index, node)| {
             predecessors(node).map(move |predecessor| (index, predecessor))
