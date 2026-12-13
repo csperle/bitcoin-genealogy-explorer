@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use bitcoin_genealogy_explorer::{
-    Ancestry, HistoricalTransaction, Inspection, LayerProgress, OpenReason, OutPoint, Output,
-    OutputId, Source, SpendStatus,
+    Ancestry, CoinbaseSummary, DatedCoinbase, HistoricalTransaction, Inspection, LayerProgress,
+    OpenReason, OutPoint, Output, OutputId, Source, SpendStatus,
 };
 
 #[derive(Default)]
@@ -440,13 +440,67 @@ fn groups_coinbase_occurrences_by_utc_year_and_subsidy_epoch() {
     let non_coinbase = output(4, 1, 0);
     let graph = Ancestry::new([before, sibling, after, undated, non_coinbase]);
 
-    let distribution = graph.coinbase_distribution();
+    let summary = graph.coinbase_summary();
+    let distribution = summary.distribution;
     assert_eq!(distribution.by_utc_year, [(2023, 1), (2024, 1)].into());
     assert_eq!(distribution.unknown_year, 1);
     assert_eq!(
         distribution.by_epoch_start,
         [(630_000, 1), (840_000, 2)].into()
     );
+    assert_eq!(summary.block_heights, Some((839_999, 840_001)));
+    assert_eq!(
+        summary.dated_origins,
+        Some((
+            DatedCoinbase {
+                block_time: 1_704_067_199,
+                block_height: 839_999
+            },
+            DatedCoinbase {
+                block_time: 1_704_067_200,
+                block_height: 840_000
+            },
+        )),
+    );
+}
+
+#[test]
+fn separates_coinbase_timestamp_extremes_from_block_height_extremes() {
+    let mut first = output(1, 0, 0);
+    first.metadata.block_time = Some(200);
+    let mut earlier_time = output(2, 0, 0);
+    earlier_time.metadata.block_time = Some(100);
+    let mut tied = output(3, 0, 0);
+    tied.metadata.block_time = first.metadata.block_time;
+    let undated = output(4, 0, 0);
+
+    let empty = Ancestry::new([output(5, 1, 0)]).coinbase_summary();
+    assert_eq!(empty, CoinbaseSummary::default());
+    let undated_only = Ancestry::new([undated.clone()]).coinbase_summary();
+    assert_eq!(undated_only.dated_origins, None);
+    assert_eq!(
+        undated_only.block_heights,
+        Some((undated.block_height, undated.block_height))
+    );
+    assert_eq!(undated_only.distribution.unknown_year, 1);
+
+    let expected_heights = (first.block_height, undated.block_height);
+    let expected_dates = (
+        DatedCoinbase {
+            block_time: 100,
+            block_height: earlier_time.block_height,
+        },
+        DatedCoinbase {
+            block_time: 200,
+            block_height: tied.block_height,
+        },
+    );
+    let outputs = [first, earlier_time, tied, undated];
+    let forward = Ancestry::new(outputs.clone()).coinbase_summary();
+    let backward = Ancestry::new(outputs.into_iter().rev()).coinbase_summary();
+    assert_eq!(forward.block_heights, Some(expected_heights));
+    assert_eq!(forward.dated_origins, Some(expected_dates));
+    assert_eq!(forward, backward);
 }
 
 #[test]

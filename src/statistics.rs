@@ -36,6 +36,22 @@ pub struct CoinbaseDistribution {
     pub by_epoch_start: BTreeMap<u32, usize>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CoinbaseSummary {
+    pub distribution: CoinbaseDistribution,
+    /// Inclusive block-height bounds across all reached occurrences.
+    pub block_heights: Option<(u32, u32)>,
+    /// Earliest and latest reached occurrences with a known block timestamp.
+    pub dated_origins: Option<(DatedCoinbase, DatedCoinbase)>,
+}
+
+/// Ordered by block timestamp, with block height as the tie-breaker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DatedCoinbase {
+    pub block_time: u32,
+    pub block_height: u32,
+}
+
 impl Ancestry {
     pub fn statistics(&self) -> GraphStatistics {
         let mut statistics = GraphStatistics {
@@ -107,6 +123,10 @@ impl Ancestry {
     }
 
     pub fn coinbase_distribution(&self) -> CoinbaseDistribution {
+        self.coinbase_summary().distribution
+    }
+
+    pub fn coinbase_summary(&self) -> CoinbaseSummary {
         let mut transactions: HashMap<_, &Output> = HashMap::new();
         for node in self.nodes() {
             if node.inspection == Inspection::Coinbase {
@@ -122,21 +142,39 @@ impl Ancestry {
             }
         }
 
-        let mut distribution = CoinbaseDistribution::default();
+        let mut summary = CoinbaseSummary::default();
         for output in transactions.values() {
+            let height = output.block_height;
+            include_in_range(&mut summary.block_heights, height);
             match output.metadata.block_time {
                 Some(seconds) => {
+                    include_in_range(
+                        &mut summary.dated_origins,
+                        DatedCoinbase {
+                            block_time: seconds,
+                            block_height: height,
+                        },
+                    );
                     let year = DateTime::from_timestamp(i64::from(seconds), 0)
                         .expect("every u32 Unix timestamp has a UTC date")
                         .year();
-                    *distribution.by_utc_year.entry(year).or_default() += 1;
+                    *summary.distribution.by_utc_year.entry(year).or_default() += 1;
                 }
-                None => distribution.unknown_year += 1,
+                None => summary.distribution.unknown_year += 1,
             }
-            let height = output.block_height;
             let epoch_start = height - height % SUBSIDY_HALVING_INTERVAL;
-            *distribution.by_epoch_start.entry(epoch_start).or_default() += 1;
+            *summary
+                .distribution
+                .by_epoch_start
+                .entry(epoch_start)
+                .or_default() += 1;
         }
-        distribution
+        summary
     }
+}
+
+fn include_in_range<T: Copy + Ord>(range: &mut Option<(T, T)>, value: T) {
+    *range = Some(range.map_or((value, value), |(min, max)| {
+        (min.min(value), max.max(value))
+    }));
 }

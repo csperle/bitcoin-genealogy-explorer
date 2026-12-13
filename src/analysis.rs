@@ -4,8 +4,8 @@ use bitcoin::ScriptBuf;
 
 use crate::{
     AddressHistory, AddressHistorySource, Ancestry, ChainCutoff, CoinbaseDistribution,
-    GraphStatistics, HistoryProgress, HistoryStatus, LayerProgress, MainnetAddressError, Source,
-    address_history::mainnet_output_script,
+    CoinbaseSummary, GraphStatistics, HistoryProgress, HistoryStatus, LayerProgress,
+    MainnetAddressError, Source, address_history::mainnet_output_script,
 };
 
 /// A validated history request that retains its cutoff and age reference while queued.
@@ -56,7 +56,7 @@ impl HistoryRequest {
             history_status: history.status,
             started_at: self.started_at,
             statistics: graph.statistics(),
-            coinbase_distribution: graph.coinbase_distribution(),
+            coinbase_summary: graph.coinbase_summary(),
             graph,
         }
     }
@@ -71,7 +71,7 @@ pub struct Analysis {
     started_at: SystemTime,
     graph: Ancestry,
     statistics: GraphStatistics,
-    coinbase_distribution: CoinbaseDistribution,
+    coinbase_summary: CoinbaseSummary,
 }
 
 impl Analysis {
@@ -112,7 +112,11 @@ impl Analysis {
     }
 
     pub fn coinbase_distribution(&self) -> &CoinbaseDistribution {
-        &self.coinbase_distribution
+        &self.coinbase_summary.distribution
+    }
+
+    pub fn coinbase_summary(&self) -> &CoinbaseSummary {
+        &self.coinbase_summary
     }
 
     /// Runs the requested layer when history coverage permits tracing.
@@ -147,7 +151,7 @@ impl Analysis {
         self.graph
             .trace_layer_with_progress(layer, source, should_continue, report_progress);
         self.statistics = self.graph.statistics();
-        self.coinbase_distribution = self.graph.coinbase_distribution();
+        self.coinbase_summary = self.graph.coinbase_summary();
         true
     }
 }

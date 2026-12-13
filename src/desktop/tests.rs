@@ -497,6 +497,7 @@ fn updates_statistics_after_each_layer_and_marks_the_completed_analysis() {
     app.get_by_label("Coinbase-Herkunft").click();
     app.run();
     assert_row_value(&app, "Coinbase-Transaktionen", "0");
+    assert!(app.query_by_label("Niedrigste Blockhöhe").is_none());
     assert!(app.query_by_label("Transaktionen nach UTC-Jahr").is_none());
 
     trace_layer(&mut app, FIRST_LAYER);
@@ -505,6 +506,7 @@ fn updates_statistics_after_each_layer_and_marks_the_completed_analysis() {
     assert_row_value(&app, "Transaktionsvorkommen", "2");
     assert_summary(&app, "Graphkanten", "4");
     assert_row_value(&app, "Coinbase-Transaktionen", "0");
+    assert!(app.query_by_label("Älteste Coinbase").is_none());
     assert!(app.query_by_label("Transaktionen nach UTC-Jahr").is_none());
 
     trace_layer(&mut app, SECOND_LAYER);
@@ -516,6 +518,14 @@ fn updates_statistics_after_each_layer_and_marks_the_completed_analysis() {
     assert_row_value(&app, "Coinbase-Outputs", "1");
     assert_row_value(&app, "Coinbase-Transaktionen", "1");
     assert_row_value(&app, "Coinbase-Blöcke", "1");
+    assert_row_value(&app, "Niedrigste Blockhöhe", "840’000");
+    assert_row_value(&app, "Höchste Blockhöhe", "840’000");
+    assert_summary(&app, "Älteste Coinbase", "20.04.2024");
+    assert_summary(&app, "Jüngste Coinbase", "20.04.2024");
+    let reference = analysis(app.state()).started_at().into();
+    let block_time = chrono::DateTime::from_timestamp(1_713_571_767, 0).unwrap();
+    let age = super::output_format::age_at(block_time, reference);
+    assert_eq!(app.query_all_by_label(&age).count(), 2);
     assert_row_value(&app, "Laufender Untersuchungs-Layer", "Keiner");
     assert_row_value(&app, "Tiefster erreichter Layer", "2");
     assert_row_value(&app, "2024", "1");
@@ -524,6 +534,7 @@ fn updates_statistics_after_each_layer_and_marks_the_completed_analysis() {
     app.get_by_label("Coinbase-Herkunft").click();
     app.run();
     assert!(app.query_by_label("2024").is_none());
+    assert!(app.query_by_label("Älteste Coinbase").is_none());
     assert!(app.query_by_label("Ab Block 840’000").is_none());
     assert_row_value(&app, "Coinbase-Outputs", "1");
 }
@@ -574,6 +585,9 @@ fn switches_between_statistics_and_graph_in_the_compact_workspace() {
     assert!(app.query_by_label("2024").is_none());
     app.get_by_label("Coinbase-Herkunft").click();
     app.run();
+    assert_summary(&app, "Älteste Coinbase", "20.04.2024");
+    assert_summary(&app, "Jüngste Coinbase", "20.04.2024");
+    assert_row_value(&app, "Höchste Blockhöhe", "840’000");
     scroll_to_bottom(&mut app);
     assert_row_value(&app, "2024", "1");
     assert_row_value(&app, "Ab Block 840’000", "1");

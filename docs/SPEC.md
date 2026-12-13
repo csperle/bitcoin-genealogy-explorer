@@ -283,9 +283,10 @@ Für die bisher erreichten Coinbase-Transaktionen sollen folgende Informationen 
 - Verteilung nach Blockhöhen.
 - Verteilung nach Bitcoin-Halving-Epochen.
 - Alter der einzelnen Coinbase-Ursprünge.
-- Durchschnittliches und medianes Alter der unterschiedlichen Coinbase-Transaktionen.
 
 Die zeitlichen Auswertungen verwenden die Zeitstempel der zugehörigen Blöcke. Jahre werden nach UTC abgegrenzt. Das Alter wird relativ zum [festen zeitlichen Bezugspunkt des Analysestands](#10-blockchain-stichtag-und-reproduzierbarkeit) berechnet. Die Zuordnung zu Halving-Epochen erfolgt nach Blockhöhe. Ohne erreichte Coinbase entfallen Extrem- und Alterskennzahlen.
+
+Die älteste und die jüngste Coinbase werden nach Blockzeit bestimmt, bei gleicher Blockzeit nach Blockhöhe. Vorkommen ohne Zeitstempel zählen für die niedrigste und höchste Blockhöhe. Sobald Zeitstempel fehlen, zeigt die Übersicht, für wie viele erreichte Vorkommen die Blockzeit bekannt ist.
 
 Die Anzahl der Coinbase-Outputs, Coinbase-Transaktionen und Coinbase-Blöcke muss getrennt ausgewiesen werden.
 
@@ -545,6 +546,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Ausdrückliche Aktualisierung zu einem späteren Zeitpunkt | Der neue Stand verwendet den Zeitpunkt des Aktualisierungsstarts für das Alter. Der bisherige Stand behält seinen Bezugspunkt und seine statistischen Werte |
 | Fortsetzen einer unterbrochenen Untersuchung innerhalb derselben Programmsitzung | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
 | Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen. Die Coinbase des Offline-Referenzgraphs erscheint nach dem zweiten Layer-Schritt einmal unter 2024 und einmal in der Epoche ab Block 840’000 |
+| Coinbase-Extremwerte bei fehlenden oder nicht mit der Blockhöhe ansteigenden Zeitstempeln | Die zeitlichen Extremwerte verwenden die bekannten Blockzeiten. Alle erreichten Coinbase-Vorkommen gehen in die Blockhöhengrenzen ein. Im Offline-Referenzgraph stimmen nach dem zweiten Layer-Schritt beide zeitlichen Extremwerte überein und beide Blockhöhengrenzen zeigen 840’000 |
 | Vollständige Rückverfolgung | Alle Endpunkte des ermittelten Graphen sind Coinbase-Outputs, sämtliche Nicht-Coinbase-Knoten sind untersucht und alle Input-Referenzen sind aufgelöst |
 | Vollständiger Datenexport einer unvollständigen Analyse mit aktiven Ansichtsfiltern | Alle bisher ermittelten Knoten, Kanten und offenen Referenzen werden exportiert. Stichtag und getrennte Vollständigkeitsangaben sind enthalten |
 | Grafik- oder Pfadexport eines Ausschnitts | Der Ausschnitt ist erkennbar. Stichtag und Vollständigkeitsangaben sind enthalten |

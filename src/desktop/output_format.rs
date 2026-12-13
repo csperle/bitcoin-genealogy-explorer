@@ -57,6 +57,19 @@ pub(super) fn block_time(output: &Output) -> Option<DateTime<Utc>> {
         .and_then(|seconds| DateTime::from_timestamp(i64::from(seconds), 0))
 }
 
+pub(super) fn age_at(time: DateTime<Utc>, reference: DateTime<Utc>) -> String {
+    let seconds = reference.signed_duration_since(time).num_seconds();
+    let elapsed = seconds.unsigned_abs();
+    let days = number(elapsed / 86_400);
+    let hours = elapsed / 3_600 % 24;
+    let minutes = elapsed / 60 % 60;
+    if seconds < 0 {
+        format!("{days} d {hours} h {minutes} min nach Analysestart")
+    } else {
+        format!("{days} d {hours} h {minutes} min")
+    }
+}
+
 pub(super) fn short_identity(output: &Output) -> String {
     if let Some(address) = output.metadata.address() {
         let address = address.to_string();

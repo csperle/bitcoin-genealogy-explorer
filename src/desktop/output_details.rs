@@ -1,7 +1,6 @@
 use bitcoin_genealogy_explorer::{
     Analysis, Inspection, Node, OpenReason, PathStatistics, SpendStatus,
 };
-use chrono::{DateTime, Utc};
 use eframe::egui::{self, RichText};
 
 use super::{
@@ -169,12 +168,13 @@ fn show_transaction(ui: &mut egui::Ui, analysis: &Analysis, node: &Node) {
             .map(|time| time.format("%d.%m.%Y · %H:%M:%S UTC").to_string())
             .unwrap_or_else(|| UNKNOWN.to_owned()),
     );
-    let reference: DateTime<Utc> = analysis.started_at().into();
-    let age = block_time.map(|time| reference.signed_duration_since(time).num_seconds());
     field(
         ui,
         "Alter bei Analysestart",
-        age.map(format_age).unwrap_or_else(|| UNKNOWN.to_owned()),
+        block_time.map_or_else(
+            || UNKNOWN.to_owned(),
+            |time| output_format::age_at(time, analysis.started_at().into()),
+        ),
     );
 }
 
@@ -324,18 +324,6 @@ fn optional_count(count: Option<usize>) -> String {
 
 fn path_length(steps: usize) -> String {
     quantity(steps, "Schritt", "Schritte")
-}
-
-fn format_age(seconds: i64) -> String {
-    let elapsed = seconds.unsigned_abs();
-    let days = number(elapsed / 86_400);
-    let hours = elapsed / 3_600 % 24;
-    let minutes = elapsed / 60 % 60;
-    if seconds < 0 {
-        format!("{days} d {hours} h {minutes} min nach Analysestart")
-    } else {
-        format!("{days} d {hours} h {minutes} min")
-    }
 }
 
 fn copyable(ui: &mut egui::Ui, label: &str, value: String) {

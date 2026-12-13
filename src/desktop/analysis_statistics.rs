@@ -1,9 +1,10 @@
-use bitcoin_genealogy_explorer::Analysis;
+use bitcoin_genealogy_explorer::{Analysis, DatedCoinbase};
+use chrono::{DateTime, Utc};
 use eframe::egui::{self, Align, Color32, Layout, Rect, RichText, Sense, pos2, vec2};
 
 use super::{
     layer_worker::LayerTrace,
-    output_format::{UNKNOWN, btc, number},
+    output_format::{UNKNOWN, age_at, btc, number},
     theme,
 };
 
@@ -176,11 +177,38 @@ fn show_coinbase(ui: &mut egui::Ui, analysis: &Analysis) {
         &number(statistics.coinbase_blocks),
         None,
     );
-    if total == 0 {
+    let summary = analysis.coinbase_summary();
+    let Some((lowest, highest)) = summary.block_heights else {
         return;
-    }
+    };
 
-    let distribution = analysis.coinbase_distribution();
+    let distribution = &summary.distribution;
+    ui.add_space(8.0);
+    ui.strong("Blockzeit und Alter bei Analysestart");
+    if let Some((oldest, youngest)) = summary.dated_origins {
+        let reference = analysis.started_at().into();
+        egui::Frame::new()
+            .fill(theme::BACKGROUND)
+            .corner_radius(6)
+            .inner_margin(8)
+            .show(ui, |ui| {
+                ui.columns(2, |columns| {
+                    dated_origin(&mut columns[0], "Älteste Coinbase", oldest, reference);
+                    dated_origin(&mut columns[1], "Jüngste Coinbase", youngest, reference);
+                });
+            });
+    }
+    if distribution.unknown_year > 0 {
+        ui.weak(format!(
+            "Blockzeit bekannt für {} von {} Vorkommen",
+            number(total - distribution.unknown_year),
+            number(total),
+        ));
+    }
+    ui.add_space(4.0);
+    row(ui, "Niedrigste Blockhöhe", &number(lowest), None);
+    row(ui, "Höchste Blockhöhe", &number(highest), None);
+
     ui.add_space(8.0);
     ui.strong("Transaktionen nach UTC-Jahr");
     for (year, count) in &distribution.by_utc_year {
@@ -195,6 +223,16 @@ fn show_coinbase(ui: &mut egui::Ui, analysis: &Analysis) {
     for (height, count) in &distribution.by_epoch_start {
         distribution_row(ui, &format!("Ab Block {}", number(height)), *count, total);
     }
+}
+
+fn dated_origin(ui: &mut egui::Ui, label: &str, origin: DatedCoinbase, reference: DateTime<Utc>) {
+    let time = DateTime::from_timestamp(i64::from(origin.block_time), 0)
+        .expect("every u32 Unix timestamp has a UTC date");
+    ui.weak(label);
+    ui.strong(time.format("%d.%m.%Y").to_string());
+    ui.label(time.format("%H:%M:%S UTC").to_string());
+    ui.weak(format!("Block {}", number(origin.block_height)));
+    ui.label(age_at(time, reference));
 }
 
 fn distribution_row(ui: &mut egui::Ui, label: &str, count: usize, total: usize) {
