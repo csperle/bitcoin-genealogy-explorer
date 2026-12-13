@@ -1,9 +1,10 @@
+use bitcoin_genealogy_explorer::Ancestry;
 use eframe::egui;
 
-mod graph;
+mod example;
 mod graph_view;
 
-use graph::Graph;
+use example::ExampleSource;
 use graph_view::GraphView;
 
 const APP_TITLE: &str = "Bitcoin Genealogy Explorer";
@@ -23,15 +24,20 @@ fn main() -> eframe::Result {
 }
 
 struct ExplorerApp {
-    graph: Graph,
+    graph: Ancestry,
+    source: ExampleSource,
     view: GraphView,
 }
 
 impl ExplorerApp {
     fn new() -> Self {
-        let graph = Graph::example();
+        let graph = example::graph();
         let view = GraphView::new(&graph);
-        Self { graph, view }
+        Self {
+            graph,
+            source: ExampleSource,
+            view,
+        }
     }
 }
 
@@ -42,7 +48,7 @@ impl eframe::App for ExplorerApp {
                 ui.heading(APP_TITLE);
                 ui.label("Beispielgraph");
             });
-            self.view.show(ui, &self.graph);
+            self.view.show(ui, &mut self.graph, &mut self.source);
         });
     }
 }

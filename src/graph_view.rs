@@ -3,9 +3,11 @@ use eframe::egui::{
     WidgetInfo, pos2, vec2,
 };
 
-use crate::graph::{Graph, NodeKind};
+use bitcoin_genealogy_explorer::{Ancestry, Inspection, Node, OpenReason, Source};
 
-const NEXT_LAYER: &str = "Nächsten Layer anzeigen";
+use crate::example;
+
+const NEXT_LAYER: &str = "Nächsten Layer untersuchen";
 const NODE_SIZE: Vec2 = vec2(178.0, 54.0);
 const FIRST_ROW: f32 = 82.0;
 const ROW_SPACING: f32 = 132.0;
@@ -13,55 +15,70 @@ const COLUMN_SPACING: f32 = 228.0;
 
 pub(crate) struct GraphView {
     positions: Vec<Vec2>,
-    visible_layer: usize,
     selected: Option<usize>,
     camera: Camera,
     drag_anchor: Option<Pos2>,
 }
 
 impl GraphView {
-    pub(crate) fn new(graph: &Graph) -> Self {
-        let mut row_lengths = vec![0; graph.last_layer() + 1];
-        for node in graph.nodes {
-            row_lengths[node.layer] += 1;
-        }
-        let mut next_column = vec![0; row_lengths.len()];
-        let positions = graph
-            .nodes
-            .iter()
-            .map(|node| {
-                let column = &mut next_column[node.layer];
-                let center = (row_lengths[node.layer] - 1) as f32 / 2.0;
-                let x = (*column as f32 - center) * COLUMN_SPACING;
-                *column += 1;
-                vec2(x, FIRST_ROW + node.layer as f32 * ROW_SPACING)
-            })
-            .collect();
+    pub(crate) fn new(graph: &Ancestry) -> Self {
         Self {
-            positions,
-            visible_layer: 0,
+            positions: layout(graph),
             selected: None,
             camera: Camera::default(),
             drag_anchor: None,
         }
     }
 
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, graph: &Graph) {
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        graph: &mut Ancestry,
+        source: &mut impl Source,
+    ) {
+        let mut requested_layer = None;
         ui.horizontal_wrapped(|ui| {
-            let has_next = self.visible_layer < graph.last_layer();
-            if ui
-                .add_enabled(has_next, egui::Button::new(NEXT_LAYER))
-                .clicked()
+            let next = graph.next_layer();
+            if let Some(layer) = next
+                && ui
+                    .button(NEXT_LAYER)
+                    .on_hover_text(format!("Layer {layer}"))
+                    .clicked()
             {
-                self.visible_layer += 1;
+                requested_layer = Some(layer);
+            }
+            let other_layers: Vec<_> = graph
+                .open_layers()
+                .into_iter()
+                .filter(|&layer| Some(layer) != next)
+                .collect();
+            if !other_layers.is_empty() {
+                ui.menu_button("Offene Layer", |ui| {
+                    for layer in other_layers {
+                        if ui.button(format!("Layer {layer} untersuchen")).clicked() {
+                            requested_layer = Some(layer);
+                            ui.close();
+                        }
+                    }
+                });
+            }
+            if graph.paths_complete() {
+                ui.label("Abstammungspfade vollständig");
             }
             ui.label("Mausrad zoomt · Hintergrund ziehen verschiebt");
         });
+        if let Some(layer) = requested_layer {
+            graph.trace_layer(layer, source);
+            self.positions = layout(graph);
+            ui.ctx().request_repaint();
+        }
         ui.add_space(6.0);
 
+        let available_height = ui.available_height();
+        let details_height = (available_height * 0.30).clamp(90.0, 136.0);
         let canvas_size = vec2(
             ui.available_width(),
-            (ui.available_height() - 108.0).max(0.0),
+            (available_height - details_height).max(0.0),
         );
         let (response, painter) = ui.allocate_painter(canvas_size, Sense::drag());
         let canvas = response.rect;
@@ -99,15 +116,7 @@ impl GraphView {
         ui.add_space(8.0);
         ui.heading("Output-Details");
         if let Some(index) = self.selected {
-            let node = &graph.nodes[index];
-            ui.label(format!(
-                "{} · Output-Index {} · Layer {}",
-                node.label, node.output_index, node.layer
-            ));
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Transaktions-ID");
-                ui.monospace(node.txid);
-            });
+            egui::ScrollArea::vertical().show(ui, |ui| show_details(ui, &graph.nodes()[index]));
         } else {
             ui.label("Wähle einen Output im Graphen aus.");
         }
@@ -118,12 +127,18 @@ impl GraphView {
         Rect::from_center_size(center, NODE_SIZE * self.camera.zoom)
     }
 
-    fn paint_graph(&mut self, ui: &mut egui::Ui, painter: &Painter, canvas: Rect, graph: &Graph) {
+    fn paint_graph(
+        &mut self,
+        ui: &mut egui::Ui,
+        painter: &Painter,
+        canvas: Rect,
+        graph: &Ancestry,
+    ) {
         let background = Color32::from_rgb(19, 25, 35);
         let muted = Color32::from_rgb(163, 178, 198);
         painter.rect_filled(canvas, 8.0, background);
 
-        for layer in 0..=self.visible_layer {
+        for layer in 0..=last_layer(graph) {
             let row = FIRST_ROW + layer as f32 * ROW_SPACING;
             let y = self.camera.screen_position(vec2(0.0, row), canvas).y;
             let x = canvas.left() + 14.0;
@@ -142,7 +157,7 @@ impl GraphView {
 
         let plot = Rect::from_min_max(canvas.left_top() + vec2(64.0, 0.0), canvas.max);
         let painter = painter.with_clip_rect(plot);
-        for (from, to) in graph.visible_edges(self.visible_layer) {
+        for (from, to) in graph.edges() {
             let from = self.node_rect(from, canvas);
             let to = self.node_rect(to, canvas);
             let direction = (to.center() - from.center()).normalized();
@@ -159,7 +174,7 @@ impl GraphView {
             ));
         }
 
-        for (index, node) in graph.visible_nodes(self.visible_layer) {
+        for (index, node) in graph.nodes().iter().enumerate() {
             let rect = self.node_rect(index, canvas);
             if !rect.intersects(plot) {
                 continue;
@@ -176,18 +191,21 @@ impl GraphView {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             let selected = self.selected == Some(index);
-            hit.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, node.label));
+            let label = example::label(&node.output);
+            hit.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
 
-            let (fill, accent) = match node.kind {
-                NodeKind::Root => (
-                    Color32::from_rgb(29, 50, 76),
-                    Color32::from_rgb(125, 189, 252),
-                ),
-                NodeKind::Ancestor => (Color32::from_rgb(35, 44, 61), muted),
-                NodeKind::Coinbase => (
+            let (fill, accent) = if node.output.coinbase {
+                (
                     Color32::from_rgb(61, 46, 24),
                     Color32::from_rgb(245, 194, 112),
-                ),
+                )
+            } else if node.is_root {
+                (
+                    Color32::from_rgb(29, 50, 76),
+                    Color32::from_rgb(125, 189, 252),
+                )
+            } else {
+                (Color32::from_rgb(35, 44, 61), muted)
             };
             let border = if selected || hit.has_focus() {
                 Stroke::new(2.0, Color32::WHITE)
@@ -199,19 +217,122 @@ impl GraphView {
             painter.text(
                 rect.center() - vec2(0.0, 8.0 * scale),
                 Align2::CENTER_CENTER,
-                node.label,
+                label,
                 FontId::proportional(15.0 * scale),
                 Color32::WHITE,
             );
             painter.text(
                 rect.center() + vec2(0.0, 10.0 * scale),
                 Align2::CENTER_CENTER,
-                format!("Output #{}", node.output_index),
+                node_caption(node),
                 FontId::monospace(12.0 * scale),
                 accent,
             );
         }
     }
+}
+
+fn last_layer(graph: &Ancestry) -> usize {
+    graph
+        .nodes()
+        .iter()
+        .map(|node| node.layer)
+        .max()
+        .unwrap_or(0)
+}
+
+fn layout(graph: &Ancestry) -> Vec<Vec2> {
+    let mut row_lengths = vec![0; last_layer(graph) + 1];
+    for node in graph.nodes() {
+        row_lengths[node.layer] += 1;
+    }
+    let mut next_column = vec![0; row_lengths.len()];
+    graph
+        .nodes()
+        .iter()
+        .map(|node| {
+            let column = &mut next_column[node.layer];
+            let center = (row_lengths[node.layer] - 1) as f32 / 2.0;
+            let x = (*column as f32 - center) * COLUMN_SPACING;
+            *column += 1;
+            vec2(x, FIRST_ROW + node.layer as f32 * ROW_SPACING)
+        })
+        .collect()
+}
+
+fn node_caption(node: &Node) -> String {
+    let status = match &node.inspection {
+        Inspection::Pending => "offen",
+        Inspection::Coinbase => "Endpunkt",
+        Inspection::Unavailable | Inspection::Inconsistent => "Daten fehlen",
+        Inspection::Inputs(_) if node.inspection.is_complete() => "untersucht",
+        Inspection::Inputs(_) => "Inputs offen",
+    };
+    format!("Output #{} · {status}", node.output.id.index)
+}
+
+fn show_details(ui: &mut egui::Ui, node: &Node) {
+    let output = &node.output;
+    ui.label(format!(
+        "{} · Output-Index {} · Layer {}",
+        example::label(output),
+        output.id.index,
+        node.layer
+    ));
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Transaktions-ID");
+        ui.monospace(hex(&output.txid));
+    });
+    if let Some(inputs) = node.inputs() {
+        let resolved = inputs
+            .iter()
+            .filter(|input| input.predecessor.is_ok())
+            .count();
+        ui.label(format!(
+            "{} Inputs · {resolved} Abstammungskanten",
+            inputs.len()
+        ));
+        for (index, input) in inputs.iter().enumerate() {
+            if let Err(reason) = input.predecessor {
+                let reason = match reason {
+                    OpenReason::Unavailable => "nicht abrufbar",
+                    OpenReason::Ambiguous => "mehrdeutig",
+                    OpenReason::Inconsistent => "widersprüchlich",
+                };
+                ui.label(format!(
+                    "Input {index} · {reason} · {}:{}",
+                    hex(&input.previous.txid),
+                    input.previous.index
+                ));
+            }
+        }
+    } else {
+        ui.label(match node.inspection {
+            Inspection::Pending => "Noch nicht untersucht",
+            Inspection::Coinbase => "Coinbase-Endpunkt",
+            Inspection::Unavailable => "Transaktionsdaten nicht abrufbar",
+            Inspection::Inconsistent => "Widersprüchliche Transaktionsdaten",
+            Inspection::Inputs(_) => unreachable!(),
+        });
+    }
+    ui.label(format!(
+        "Block {} · Transaktionsposition {}",
+        output.block_height, output.id.transaction.position
+    ));
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Block-Hash");
+        ui.monospace(hex(&output.id.transaction.block_hash));
+    });
+}
+
+fn hex(bytes: &[u8; 32]) -> String {
+    use std::fmt::Write;
+
+    let mut result = String::with_capacity(64);
+    for byte in bytes {
+        write!(result, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    result
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -258,19 +379,19 @@ mod tests {
     }
 
     #[test]
-    fn revealing_layers_preserves_selection_and_visible_layout() {
+    fn tracing_layers_preserves_selection_and_visible_layout() {
         let mut app = harness();
         app.get_by_role_and_label(Role::Label, crate::APP_TITLE);
         let root = app.get_by_label("Ausgang A").rect();
         app.get_by_label("Ausgang B");
         assert!(app.query_by_label("Gemeinsamer Vorfahr").is_none());
         assert!(app.query_by_label("Coinbase").is_none());
-        assert_eq!(app.state().graph.visible_edges(0).count(), 0);
+        assert_eq!(app.state().graph.edges().count(), 0);
 
         app.get_by_label("Ausgang A").click();
         app.run();
         app.get_by_label("Ausgang A · Output-Index 0 · Layer 0");
-        app.get_by_label(app.state().graph.nodes[0].txid);
+        app.get_by_label(&hex(&app.state().graph.nodes()[0].output.txid));
 
         app.get_by_label(NEXT_LAYER).click();
         app.run();
@@ -278,10 +399,10 @@ mod tests {
         app.get_by_label("Weiterer Vorfahr");
         assert!(app.query_by_label("Coinbase").is_none());
         let state = app.state();
-        assert_eq!(state.view.visible_layer, 1);
+        assert_eq!(state.graph.next_layer(), Some(1));
         assert_eq!(
-            state.graph.visible_edges(1).collect::<Vec<_>>(),
-            [(0, 2), (1, 2), (1, 3)]
+            state.graph.edges().collect::<Vec<_>>(),
+            [(0, 2), (0, 3), (1, 2), (1, 3)]
         );
         assert_eq!(app.get_by_label("Ausgang A").rect(), root);
 
@@ -292,12 +413,68 @@ mod tests {
         assert_eq!(app.get_by_label("Ausgang A").rect(), root);
         app.get_by_label("Ausgang A · Output-Index 0 · Layer 0");
         let state = app.state();
-        assert_eq!(state.view.visible_layer, 2);
+        assert!(state.graph.paths_complete());
         assert_eq!(state.view.selected, Some(0));
         assert_eq!(
-            state.graph.visible_edges(2).collect::<Vec<_>>(),
-            [(0, 2), (1, 2), (1, 3), (2, 4), (3, 4)]
+            state.graph.edges().collect::<Vec<_>>(),
+            [(0, 2), (0, 3), (1, 2), (1, 3), (2, 4), (3, 4)]
         );
+    }
+
+    #[test]
+    fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
+        use bitcoin_genealogy_explorer::{HistoricalTransaction, OutPoint, Output};
+
+        struct AmbiguousSource {
+            ambiguous: bool,
+        }
+
+        impl Source for AmbiguousSource {
+            fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
+                example::ExampleSource.inputs(transaction)
+            }
+
+            fn resolve(
+                &mut self,
+                spending: HistoricalTransaction,
+                input_index: usize,
+                previous: OutPoint,
+            ) -> Result<Output, OpenReason> {
+                if self.ambiguous && previous.index == 2 {
+                    Err(OpenReason::Ambiguous)
+                } else {
+                    example::ExampleSource.resolve(spending, input_index, previous)
+                }
+            }
+        }
+
+        let graph = example::graph();
+        let view = GraphView::new(&graph);
+        let mut app = Harness::builder()
+            .with_size(vec2(850.0, 620.0))
+            .build_ui_state(
+                |ui, (graph, view, source)| view.show(ui, graph, source),
+                (graph, view, AmbiguousSource { ambiguous: true }),
+            );
+        app.get_by_label(NEXT_LAYER).click();
+        app.run();
+        app.get_by_label("Ausgang A").click();
+        app.run();
+        app.get_by_label(&format!("Input 1 · mehrdeutig · {}:2", "c3".repeat(32)));
+        assert!(app.query_by_label("Weiterer Vorfahr").is_none());
+
+        app.get_by_label(NEXT_LAYER).click();
+        app.run();
+        app.get_by_label("Coinbase");
+        assert!(!app.state().0.paths_complete());
+
+        app.state_mut().2.ambiguous = false;
+        app.get_by_label("Offene Layer").click();
+        app.run();
+        app.get_by_label("Layer 0 untersuchen").click();
+        app.run();
+        app.get_by_label("Weiterer Vorfahr");
+        assert_eq!(app.state().0.next_layer(), Some(1));
     }
 
     #[test]

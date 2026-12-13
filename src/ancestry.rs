@@ -1,0 +1,268 @@
+use std::collections::{HashMap, VecDeque};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct HistoricalTransaction {
+    pub block_hash: [u8; 32],
+    pub position: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct OutputId {
+    pub transaction: HistoricalTransaction,
+    pub index: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Output {
+    pub id: OutputId,
+    pub txid: [u8; 32],
+    pub block_height: u32,
+    pub coinbase: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutPoint {
+    pub txid: [u8; 32],
+    pub index: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenReason {
+    Unavailable,
+    Ambiguous,
+    Inconsistent,
+}
+
+/// Supplies confirmed data from the same chain snapshot as the starting outputs.
+pub trait Source {
+    /// Returns all input references in transaction order, or None when unavailable.
+    fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>>;
+
+    /// Resolves a reference in the context of the spending transaction.
+    fn resolve(
+        &mut self,
+        spending: HistoricalTransaction,
+        input_index: usize,
+        previous: OutPoint,
+    ) -> Result<Output, OpenReason>;
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Input {
+    pub previous: OutPoint,
+    /// A successful resolution holds the predecessor's stable index in the graph.
+    pub predecessor: Result<usize, OpenReason>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Inspection {
+    Pending,
+    Coinbase,
+    Unavailable,
+    Inconsistent,
+    Inputs(Vec<Input>),
+}
+
+impl Inspection {
+    pub fn is_complete(&self) -> bool {
+        match self {
+            Self::Coinbase => true,
+            Self::Inputs(inputs) => inputs.iter().all(|input| input.predecessor.is_ok()),
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Node {
+    pub output: Output,
+    pub layer: usize,
+    pub is_root: bool,
+    pub inspection: Inspection,
+}
+
+impl Node {
+    pub fn inputs(&self) -> Option<&[Input]> {
+        match &self.inspection {
+            Inspection::Inputs(inputs) => Some(inputs),
+            _ => None,
+        }
+    }
+}
+
+pub struct Ancestry {
+    nodes: Vec<Node>,
+    indices: HashMap<OutputId, usize>,
+    root_count: usize,
+}
+
+impl Ancestry {
+    /// Starts from the outputs of an already sufficiently complete address history.
+    pub fn new(roots: impl IntoIterator<Item = Output>) -> Self {
+        let mut graph = Self {
+            nodes: Vec::new(),
+            indices: HashMap::new(),
+            root_count: 0,
+        };
+        for output in roots {
+            graph.insert(output, true);
+        }
+        graph.root_count = graph.nodes.len();
+        graph
+    }
+
+    pub fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+
+    pub fn edges(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.nodes.iter().enumerate().flat_map(|(index, node)| {
+            predecessors(node).map(move |predecessor| (index, predecessor))
+        })
+    }
+
+    /// Offers the lowest layer with work that has not been attempted yet.
+    /// Previously unsuccessful work remains available through explicit layer selection.
+    pub fn next_layer(&self) -> Option<usize> {
+        self.nodes
+            .iter()
+            .filter(|node| node.inspection == Inspection::Pending)
+            .map(|node| node.layer)
+            .min()
+    }
+
+    pub fn open_layers(&self) -> Vec<usize> {
+        let mut layers: Vec<_> = self
+            .nodes
+            .iter()
+            .filter(|node| !node.inspection.is_complete())
+            .map(|node| node.layer)
+            .collect();
+        layers.sort_unstable();
+        layers.dedup();
+        layers
+    }
+
+    pub fn paths_complete(&self) -> bool {
+        self.nodes.iter().all(|node| node.inspection.is_complete())
+    }
+
+    pub fn trace_layer(&mut self, layer: usize, source: &mut impl Source) {
+        let work: Vec<_> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| node.layer == layer && !node.inspection.is_complete())
+            .map(|(index, _)| index)
+            .collect();
+        if work.is_empty() {
+            return;
+        }
+
+        for index in work {
+            self.trace_node(index, source);
+        }
+        self.update_layers();
+    }
+
+    fn trace_node(&mut self, index: usize, source: &mut impl Source) {
+        let output = self.nodes[index].output;
+        let spending = output.id.transaction;
+        let mut inputs =
+            match std::mem::replace(&mut self.nodes[index].inspection, Inspection::Pending) {
+                Inspection::Inputs(inputs) => inputs,
+                _ => match source.inputs(spending) {
+                    None => {
+                        self.nodes[index].inspection = Inspection::Unavailable;
+                        return;
+                    }
+                    Some(references) if references.is_empty() => {
+                        self.nodes[index].inspection = Inspection::Inconsistent;
+                        return;
+                    }
+                    Some(references) => references
+                        .into_iter()
+                        .map(|previous| Input {
+                            previous,
+                            predecessor: Err(OpenReason::Unavailable),
+                        })
+                        .collect(),
+                },
+            };
+
+        for (input_index, input) in inputs.iter_mut().enumerate() {
+            if input.predecessor.is_err() {
+                input.predecessor = source
+                    .resolve(spending, input_index, input.previous)
+                    .and_then(|candidate| self.add_predecessor(output, input.previous, candidate));
+            }
+        }
+        self.nodes[index].inspection = Inspection::Inputs(inputs);
+    }
+
+    fn add_predecessor(
+        &mut self,
+        spending: Output,
+        reference: OutPoint,
+        candidate: Output,
+    ) -> Result<usize, OpenReason> {
+        let predecessor = candidate.id.transaction;
+        let spender = spending.id.transaction;
+        let earlier = if predecessor.block_hash == spender.block_hash {
+            candidate.block_height == spending.block_height
+                && predecessor.position < spender.position
+        } else {
+            candidate.block_height < spending.block_height
+        };
+        if !earlier || reference.txid != candidate.txid || reference.index != candidate.id.index {
+            return Err(OpenReason::Inconsistent);
+        }
+        if let Some(&index) = self.indices.get(&candidate.id)
+            && self.nodes[index].output != candidate
+        {
+            return Err(OpenReason::Inconsistent);
+        }
+        Ok(self.insert(candidate, false))
+    }
+
+    fn insert(&mut self, output: Output, is_root: bool) -> usize {
+        *self.indices.entry(output.id).or_insert_with(|| {
+            let index = self.nodes.len();
+            self.nodes.push(Node {
+                output,
+                layer: if is_root { 0 } else { usize::MAX },
+                is_root,
+                inspection: if output.coinbase {
+                    Inspection::Coinbase
+                } else {
+                    Inspection::Pending
+                },
+            });
+            index
+        })
+    }
+
+    fn update_layers(&mut self) {
+        let mut distances = vec![usize::MAX; self.nodes.len()];
+        distances[..self.root_count].fill(0);
+        let mut queue: VecDeque<_> = (0..self.root_count).collect();
+        while let Some(index) = queue.pop_front() {
+            for target in predecessors(&self.nodes[index]) {
+                if distances[target] == usize::MAX {
+                    distances[target] = distances[index] + 1;
+                    queue.push_back(target);
+                }
+            }
+        }
+        for (node, distance) in self.nodes.iter_mut().zip(distances) {
+            node.layer = distance;
+        }
+    }
+}
+
+fn predecessors(node: &Node) -> impl Iterator<Item = usize> + '_ {
+    node.inputs()
+        .into_iter()
+        .flatten()
+        .filter_map(|input| input.predecessor.ok())
+}

@@ -4,15 +4,15 @@ Stand vom 13. Dezember 2026.
 
 ## Vorhanden
 
-- Die [fachliche Spezifikation](SPEC.md) und die [Abnahmekriterien](SPEC.md#17-fachliche-abnahmekriterien) enthalten die abgestimmten Präzisierungen aus der Anforderungsprüfung.
-
-- `cargo run --locked` öffnet den [Prototyp der Graphansicht](SPEC.md#6-graphische-darstellung) mit einem festen Beispielgraphen. Layer lassen sich einzeln einblenden. Die Ansicht unterstützt Zoomen, Verschieben und die Auswahl von Outputs mit Transaktions-ID, Output-Index und Layer. Der Beispielgraph umfasst einen gemeinsamen Vorfahren und einen Coinbase-Endpunkt. [Technischer Aufbau](DECISIONS.md#graphprototyp)
+- Die [fachliche Spezifikation](SPEC.md) enthält die abgestimmten Anforderungen und [Abnahmekriterien](SPEC.md#17-fachliche-abnahmekriterien).
+- `cargo run --locked` startet die [Graphansicht](DECISIONS.md#graphansicht) mit zwei Start-Outputs aus einem lokalen Beispieldatensatz. Pro Klick untersucht die [Engine](DECISIONS.md#lokale-rückverfolgung) einen Layer und ergänzt Vorgänger und Kanten. Auswahl, Verschieben und Zoomen sind verfügbar. Offene Inputs sind am Knoten erkennbar und lassen sich gezielt erneut untersuchen.
+- Adresssuche, öffentliche Datenquelle, Speicherung und Statistiken stehen aus.
 
 ## Implementierung und Prüfungen
 
-- Alle [vorgeschriebenen Cargo-Prüfungen](../AGENTS.md#arbeitsablauf) sind mit Rust 1.100.1 erfolgreich. Zwei fensterlose Tests prüfen das Einblenden der Layer, sichtbare Knoten und Kanten, unveränderte Positionen und Auswahl sowie Verschieben und Zoomen.
-- Unter Xvfb mit Mesa Lavapipe wurden Layer-Schritte, Output-Auswahl, Zoomen, Verschieben und die Darstellung bei minimaler Fenstergrösse bedient und anhand von Screenshots geprüft.
+- Die [vorgeschriebenen Cargo-Prüfungen](../AGENTS.md#arbeitsablauf) waren mit Rust 1.100.1 erfolgreich. Fensterlose [Engine-Tests](../tests/ancestry.rs) prüfen Layer-Schritte, gemeinsame Vorfahren, historische Output-Identität, Coinbase, offene Inputs und kürzere Pfade nach erneuter Auflösung. Semantische [GUI-Tests](../src/graph_view.rs) decken Layer-Schritte, Wiederholungen, Auswahl, Verschieben und Zoomen ab.
+- Abgleich in der gestarteten App unter Xvfb mit Mesa Lavapipe. Geprüft wurden Layer-Schritte, Output-Auswahl, Zoomen, Verschieben und die Darstellung bei minimaler Fenstergrösse.
+
 ## Nächste Schritte
 
-1. [Graphmodell und layerweise Rückverfolgung](SPEC.md#4-fachliches-graphmodell) als fensterlos testbare Engine entwickeln und die Graphansicht an die Engine anbinden.
-2. Die öffentliche Datenquelle auf die [Vollständigkeitsstufen der Adresshistorie](SPEC.md#121-vollständigkeit-der-adresshistorie), konsistente [Stichtage und Reorganisationen](SPEC.md#10-blockchain-stichtag-und-reproduzierbarkeit) sowie historisch doppelte Transaktions-IDs prüfen.
+1. Die öffentliche Datenquelle auf die [Vollständigkeitsstufen der Adresshistorie](SPEC.md#121-vollständigkeit-der-adresshistorie), konsistente [Stichtage und Reorganisationen](SPEC.md#10-blockchain-stichtag-und-reproduzierbarkeit) sowie historisch doppelte Transaktions-IDs prüfen.
