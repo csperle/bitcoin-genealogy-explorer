@@ -18,6 +18,28 @@ use graph_view::GraphView;
 
 pub(crate) const APP_TITLE: &str = "Bitcoin Genealogy Explorer";
 const LOAD_HISTORY: &str = "Historie laden";
+const WELCOME_TITLE: &str = "Entdecke die Herkunft von Bitcoin";
+const WELCOME_SUMMARY: &str = "Verfolge die Zahlungseingänge einer Bitcoin-Adresse im interaktiven Graphen bis zu den Coinbase-Transaktionen zurück.";
+
+pub(crate) fn app_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/app-icon.png"))
+        .expect("embedded app icon must be a valid PNG")
+}
+
+fn load_icon_texture(
+    context: &egui::Context,
+    name: &str,
+    icon: egui::IconData,
+) -> egui::TextureHandle {
+    context.load_texture(
+        name,
+        egui::ColorImage::from_rgba_unmultiplied(
+            [icon.width as usize, icon.height as usize],
+            &icon.rgba,
+        ),
+        egui::TextureOptions::LINEAR,
+    )
+}
 
 pub(crate) struct DesktopConfig {
     pub(crate) initial_address: &'static str,
@@ -28,6 +50,8 @@ pub(crate) struct DesktopConfig {
 
 pub(crate) struct ExplorerApp {
     config: DesktopConfig,
+    title_icon: egui::TextureHandle,
+    welcome_icon: egui::TextureHandle,
     address: String,
     analysis: Option<Analysis>,
     address_error: Option<MainnetAddressError>,
@@ -38,13 +62,18 @@ pub(crate) struct ExplorerApp {
 
 impl ExplorerApp {
     pub(crate) fn new(
+        context: &egui::Context,
         config: DesktopConfig,
         history_source: Box<dyn AddressHistorySource>,
         ancestry_source: Box<dyn Source>,
     ) -> Self {
+        let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/title-icon.png"))
+            .expect("embedded title icon must be a valid PNG");
         Self {
             address: config.initial_address.to_owned(),
             config,
+            title_icon: load_icon_texture(context, "title_icon", icon),
+            welcome_icon: load_icon_texture(context, "welcome_icon", app_icon()),
             analysis: None,
             address_error: None,
             graph_view: GraphView::default(),
@@ -126,6 +155,37 @@ impl ExplorerApp {
                 }
             });
     }
+
+    fn welcome(&self, ui: &mut egui::Ui) {
+        theme::panel(theme::CANVAS).show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
+            ui.vertical_centered(|ui| {
+                let mut summary = egui::text::LayoutJob::simple(
+                    WELCOME_SUMMARY.to_owned(),
+                    egui::TextStyle::Body.resolve(ui.style()),
+                    theme::MUTED,
+                    ui.available_width().min(440.0),
+                );
+                summary.halign = egui::Align::Center;
+                let summary = ui.fonts_mut(|fonts| fonts.layout_job(summary));
+
+                let icon_gap = 12.0;
+                let text_height = ui.text_style_height(&egui::TextStyle::Heading)
+                    + summary.size().y
+                    + 2.0 * ui.spacing().item_spacing.y
+                    + icon_gap;
+                let available_height = ui.available_height();
+                let icon_size = (available_height - text_height - 8.0).clamp(40.0, 144.0);
+                let top_space = (available_height - text_height - icon_size).max(0.0) / 2.0;
+
+                ui.add_space(top_space);
+                ui.image((self.welcome_icon.id(), egui::Vec2::splat(icon_size)));
+                ui.add_space(icon_gap);
+                ui.heading(WELCOME_TITLE);
+                ui.label(summary);
+            });
+        });
+    }
 }
 
 impl eframe::App for ExplorerApp {
@@ -138,15 +198,17 @@ impl eframe::App for ExplorerApp {
                     "{}  ·  Stichtag: Block {}",
                     self.config.source_label, self.config.cutoff.height
                 );
-                if ui.available_width() >= 540.0 {
-                    ui.horizontal(|ui| {
-                        ui.heading(APP_TITLE);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.weak(source);
-                        });
-                    });
-                } else {
+                let wide_header = ui.available_width() >= 560.0;
+                ui.horizontal(|ui| {
+                    ui.image((self.title_icon.id(), egui::Vec2::splat(28.0)));
                     ui.heading(APP_TITLE);
+                    if wide_header {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.weak(&source);
+                        });
+                    }
+                });
+                if !wide_header {
                     ui.weak(source);
                 }
                 ui.add_space(4.0);
@@ -168,11 +230,7 @@ impl eframe::App for ExplorerApp {
                         ui.ctx().request_repaint();
                     }
                 } else {
-                    analysis_view::empty(
-                        ui,
-                        "Noch keine Analyse",
-                        "Lade die Historie einer Mainnet-Adresse, um ihre Ausgangs-Outputs zu sehen.",
-                    );
+                    self.welcome(ui);
                 }
             });
     }

@@ -141,7 +141,7 @@ fn workspace(
     });
 }
 
-pub(super) fn empty(ui: &mut egui::Ui, title: &str, message: &str) {
+fn empty(ui: &mut egui::Ui, title: &str, message: &str) {
     theme::panel(theme::CANVAS).show(ui, |ui| {
         ui.set_min_size(ui.available_size());
         ui.vertical_centered(|ui| {

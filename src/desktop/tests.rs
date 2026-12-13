@@ -20,8 +20,9 @@ fn build_app(
 ) -> Harness<'static, ExplorerApp> {
     Harness::builder()
         .with_size(vec2(850.0, 620.0))
-        .build_eframe(|_| {
+        .build_eframe(|creation| {
             ExplorerApp::new(
+                &creation.egui_ctx,
                 DesktopConfig {
                     initial_address: example::ADDRESS,
                     cutoff: example::CUTOFF,
@@ -32,6 +33,55 @@ fn build_app(
                 Box::new(ancestry),
             )
         })
+}
+
+#[test]
+fn draws_the_app_icon_beside_the_title_at_both_window_widths() {
+    let mut app = example_harness();
+    for size in [vec2(1120.0, 720.0), vec2(500.0, 360.0)] {
+        app.set_size(size);
+        app.run();
+        let title = app.get_by_label(APP_TITLE).rect();
+        let icon =
+            painted_icon(&app, app.state().title_icon.id()).expect("app icon should be painted");
+        assert!(icon.right() <= title.left());
+        assert!(icon.y_range().contains(title.center().y));
+    }
+}
+
+#[test]
+fn welcomes_the_user_until_an_analysis_is_loaded() {
+    let mut app = build_app(ExampleSource, ExampleSource);
+    let texture = app.state().welcome_icon.id();
+    for size in [vec2(1120.0, 720.0), vec2(500.0, 360.0)] {
+        app.set_size(size);
+        app.run();
+
+        let icon = painted_icon(&app, texture).expect("welcome icon should be painted");
+        let heading = app.get_by_label(WELCOME_TITLE).rect();
+        let summary = app.get_by_label(WELCOME_SUMMARY).rect();
+        assert!(icon.width() >= 72.0, "icon at {size:?}: {icon:?}");
+        assert!((icon.center().x - size.x / 2.0).abs() <= 1.0);
+        assert!(icon.bottom() < heading.top());
+        assert!(heading.bottom() < summary.top());
+        assert!(summary.bottom() < size.y);
+    }
+
+    app.get_by_label(LOAD_HISTORY).click();
+    app.run();
+    app.get_by_role_and_label(Role::Button, "Ausgang A");
+    assert!(app.query_by_label(WELCOME_TITLE).is_none());
+    assert!(painted_icon(&app, texture).is_none());
+}
+
+fn painted_icon(app: &Harness<'_, ExplorerApp>, texture: egui::TextureId) -> Option<egui::Rect> {
+    app.output().shapes.iter().find_map(|clipped| {
+        let egui::Shape::Rect(rect) = &clipped.shape else {
+            return None;
+        };
+        let brush = rect.brush.as_ref()?;
+        (brush.fill_texture_id == texture).then_some(rect.rect)
+    })
 }
 
 struct HistoryFixture {

@@ -12,13 +12,15 @@ fn main() -> eframe::Result {
         eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_title(desktop::APP_TITLE)
+                .with_icon(desktop::app_icon())
                 .with_decorations(true)
                 .with_inner_size([1120.0, 720.0])
                 .with_min_inner_size([500.0, 360.0]),
             ..Default::default()
         },
-        Box::new(|_| {
+        Box::new(|creation| {
             let app = ExplorerApp::new(
+                &creation.egui_ctx,
                 DesktopConfig {
                     initial_address: example::ADDRESS,
                     cutoff: example::CUTOFF,
