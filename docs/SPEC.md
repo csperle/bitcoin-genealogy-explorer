@@ -15,10 +15,10 @@ Dabei sollen ausschliesslich objektiv nachvollziehbare Beziehungen aus der Bitco
 - Native Desktop-Anwendung.
 - Unterstützung des Bitcoin Mainnet.
 - Verwendung einer öffentlichen Blockchain-API für die erste Version.
-- Ausschliessliche Berücksichtigung bestätigter Transaktionen.
-- Berücksichtigung ausgegebener (Spent) und nicht ausgegebener (Unspent) Transaktions-Outputs.
+- Ausschliessliche Berücksichtigung von Transaktionen, die am [Blockchain-Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit) bestätigt sind.
+- Berücksichtigung historischer Transaktions-Outputs unabhängig von ihrem [Ausgabestatus](#71-ausgabestatus).
 - Vollständige Rückverfolgung aller beteiligten Transaktions-Inputs.
-- Beendigung jedes Suchpfades an einer Coinbase-Transaktion.
+- Coinbase-Outputs als reguläre Endpunkte der Rückverfolgung.
 - Ausschliessliche Darstellung als gerichteter Graph.
 - Layerweise Rückverfolgung auf ausdrückliche Benutzeranforderung.
 - Keine grundsätzlich festgelegte maximale Suchtiefe.
@@ -29,7 +29,7 @@ Dabei sollen ausschliesslich objektiv nachvollziehbare Beziehungen aus der Bitco
 
 ### 3.1 Ausgangspunkt der Analyse
 
-Der Benutzer gibt eine gültige Bitcoin-Adresse ein.
+Der Benutzer gibt eine gültige Bitcoin-Mainnet-Adresse ein. Auch formal gültige Mainnet-Witness-Adressen mit unbekanntem Skripttyp werden anhand ihres exakten Ausgabeskripts untersucht. Ungültige Adressen, Adressen anderer Netze und Einschränkungen der Datenquelle werden unterschieden.
 
 Die Anwendung ermittelt sämtliche historischen, bestätigten Transaktionen, welche mindestens einen Output enthalten, der dem Ausgabeskript der eingegebenen Bitcoin-Adresse entspricht.
 
@@ -41,17 +41,17 @@ Dabei gelten folgende Regeln:
 - Es spielt keine Rolle, ob die jeweiligen Outputs bereits ausgegeben wurden.
 - Mehrere Outputs derselben Transaktion werden separat berücksichtigt.
 - Transaktionen, in denen die gesuchte Adresse ausschliesslich auf der Input-Seite vorkommt, begründen keine neuen Ausgangspunkte.
-- Die vollständige verfügbare Transaktionshistorie der Adresse muss berücksichtigt werden.
+- Für die Ermittlung gilt der [Vollständigkeitsmassstab der Adresshistorie](#121-vollständigkeit-der-adresshistorie).
 
 ### 3.2 Rückverfolgung der Herkunft
 
 Für jeden untersuchten Output wird die Transaktion betrachtet, durch welche dieser Output entstanden ist.
 
-Anschliessend werden sämtliche Inputs dieser Transaktion untersucht. Jeder Input verweist auf einen konkreten Output einer vorhergehenden Transaktion.
+Bei einer Nicht-Coinbase-Transaktion werden sämtliche Inputs untersucht. Jeder Input verweist auf einen konkreten Output einer vorhergehenden Transaktion. Die erzeugende Transaktion des Vorgänger-Outputs kann im selben Block an einer früheren Position stehen.
 
 Diese vorhergehenden Outputs bilden die nächsten Knoten des Abstammungsgraphen.
 
-Der Vorgang wird wiederholt, bis sämtliche erreichbaren Suchpfade an Coinbase-Transaktionen enden.
+Der Vorgang wird wiederholt, bis sämtliche erreichbaren Nicht-Coinbase-Outputs vollständig untersucht sind und die verbleibenden Pfadenden an Coinbase-Outputs liegen.
 
 Es dürfen keine Inputs aufgrund ihres Betrags, ihres Alters, ihres Skripttyps oder einer vermuteten wirtschaftlichen Bedeutung ausgeschlossen werden.
 
@@ -95,7 +95,7 @@ Jeder Knoten repräsentiert einen konkreten historischen Transaktions-Output (TX
 
 Eine Bitcoin-Adresse allein ist kein eindeutiger Knoten, da dieselbe Adresse im Laufe ihrer Geschichte beliebig viele unterschiedliche Outputs empfangen kann.
 
-Ein historischer Output muss eindeutig identifizierbar sein. Dabei sind auch historische Sonderfälle identischer Transaktions-IDs zu berücksichtigen.
+Ein historischer Output wird durch Block-Hash, Transaktionsposition im Block und Output-Index eindeutig identifiziert. Historische Vorkommen mit identischer Transaktions-ID und identischem Output-Index bleiben unterscheidbar.
 
 Dieselbe Adresse darf mehrfach im Graphen erscheinen, sofern es sich um unterschiedliche Outputs handelt.
 
@@ -107,7 +107,9 @@ Eine gerichtete Kante repräsentiert die Abstammungsbeziehung zwischen einem unt
 
 Die Pfeilrichtung entspricht der Rückverfolgungsrichtung von der Gegenwart in die Vergangenheit.
 
-Jede Kante muss einer tatsächlich in der Blockchain dokumentierten Input-Referenz entsprechen.
+Jede Kante muss einer tatsächlich in der Blockchain dokumentierten Input-Referenz entsprechen, deren historischer Vorgänger eindeutig aufgelöst ist. Eine mehrdeutige oder anderweitig offene Referenz bleibt am betroffenen Knoten sichtbar und als nicht aufgelöst gekennzeichnet.
+
+Jeder untersuchte Output einer Transaktion ist mit allen aufgelösten Vorgänger-Outputs dieser Transaktion verbunden. Die Anzahl der tatsächlichen Transaktions-Inputs ist getrennt von der Anzahl der Abstammungskanten auszuweisen.
 
 Den Kanten werden keine hypothetischen Bitcoin-Beträge zugeordnet.
 
@@ -123,20 +125,11 @@ Die Graphstruktur muss sämtliche tatsächlich bestehenden Abstammungsbeziehunge
 
 ### 4.4 Layer
 
-Die Rückverfolgung wird in Generationen beziehungsweise Layer unterteilt:
+Layer 0 enthält sämtliche ermittelten Ausgangsknoten. Der Layer eines Outputs entspricht der kürzesten bekannten Entfernung von einem beliebigen Ausgangsknoten, gemessen in Abstammungskanten. Jede Kante steht für einen Transaktionsschritt. Ein Ausgangsknoten hat die Entfernung null, auch wenn andere Ausgangsknoten ihn über längere Pfade erreichen.
 
-- Layer 0: Sämtliche historischen Outputs der eingegebenen Adresse.
-- Layer 1: Sämtliche direkten Vorgänger-Outputs aus den erzeugenden Transaktionen des Layer 0.
-- Layer 2: Sämtliche weiteren direkten Vorgänger-Outputs aus Layer 1.
-- Layer n: Entsprechend weitere Generationen der Transaktionsabstammung.
-
-Ein Output kann über unterschiedlich lange Pfade erreicht werden.
-
-Seine Layer-Zugehörigkeit entspricht der kürzesten Entfernung zu einem beliebigen Ausgangsknoten.
+Blockhöhe, Blockzeit und Alter sind von der Layer-Zugehörigkeit unabhängig.
 
 Verbindungen zwischen nicht unmittelbar aufeinanderfolgenden Layern sowie Verbindungen innerhalb desselben Layers sind zulässig.
-
-Auch ein Ausgangsknoten kann gleichzeitig ein historischer Vorfahre eines anderen Ausgangsknotens sein.
 
 Die gesamte Abstammungsstruktur bildet einen gerichteten azyklischen Graphen (DAG) und keinen klassischen Baum.
 
@@ -144,14 +137,10 @@ Die gesamte Abstammungsstruktur bildet einen gerichteten azyklischen Graphen (DA
 
 1. Der Benutzer gibt eine Bitcoin-Adresse ein.
 2. Die Anwendung überprüft die Gültigkeit der Adresse.
-3. Sämtliche historischen bestätigten Outputs der Adresse werden ermittelt.
-4. Die Ausgangsknoten werden als Layer 0 dargestellt.
-5. Der Benutzer fordert über eine entsprechende Funktion den nächsten Layer an.
-6. Sämtliche noch nicht untersuchten Knoten des betreffenden Layers werden verarbeitet.
-7. Neu entdeckte Knoten und Verbindungen werden dem Graphen hinzugefügt.
-8. Erreichte Coinbase-Knoten werden als Endpunkte gekennzeichnet.
-9. Die statistischen Auswertungen werden aktualisiert.
-10. Die Anwendung wartet auf die nächste Benutzeranforderung.
+3. Die Anwendung ermittelt die Adresshistorie am Stichtag. Bereits ermittelte Ausgangs-Outputs dürfen als vorläufiger Layer 0 dargestellt und gespeichert werden.
+4. Sobald die Ermittlung den [Vollständigkeitsmassstab der Adresshistorie](#121-vollständigkeit-der-adresshistorie) erfüllt, kann der Benutzer die layerweise Rückverfolgung anfordern.
+5. Die Anwendung untersucht die offenen Aufgaben des angeforderten Layers, ergänzt aufgelöste Knoten und Kanten, kennzeichnet Coinbase-Endpunkte und aktualisiert die Statistiken.
+6. Standardmässig werden offene Aufgaben des aktuellen Layers zuerst bearbeitet. Der Benutzer kann ausdrücklich einen weiteren erreichbaren Layer zur Untersuchung anfordern, während Inputs früherer Layer offen bleiben.
 
 Es erfolgt keine automatische Rückverfolgung über mehrere Layer hinweg.
 
@@ -159,11 +148,13 @@ Der Benutzer kann die Analyse jederzeit unterbrechen, speichern und zu einem sp�
 
 Ein Layer gilt erst dann als vollständig verarbeitet, wenn sämtliche zu untersuchenden Knoten dieses Layers erfolgreich verarbeitet wurden.
 
+Nach der nachträglichen Auflösung offener Referenzen werden die Layer-Zugehörigkeiten und Pfadstatistiken anhand des ergänzten Graphen neu bestimmt.
+
 ## 6. Graphische Darstellung
 
 Der gerichtete Graph bildet das zentrale Element der Benutzeroberfläche.
 
-Die Ausgangsknoten sollen sich grundsätzlich oben befinden. Die historische Rückverfolgung soll sich nach unten in Richtung Vergangenheit entwickeln.
+Die Ausgangsknoten sollen sich grundsätzlich oben befinden. Die Darstellung soll sich mit zunehmender Pfadlänge nach unten entwickeln. Die Anordnung orientiert sich an den [Layern](#44-layer).
 
 ### 6.1 Visuelle Unterscheidung
 
@@ -175,6 +166,7 @@ Folgende Elemente sollen eindeutig unterscheidbar sein:
 - Noch nicht untersuchte Knoten.
 - Vollständig untersuchte Knoten.
 - Knoten mit fehlenden oder nicht auflösbaren Informationen.
+- Offene Input-Referenzen an den betroffenen Knoten.
 - Ausgewählte Knoten.
 - Hervorgehobene Abstammungspfade.
 
@@ -208,6 +200,7 @@ Für jeden Transaktions-Output sollen, soweit verfügbar, folgende Informationen
 
 - Vollständige Bitcoin-Adresse.
 - Transaktions-ID.
+- Transaktionsposition im Block.
 - Output-Index.
 - Betrag in BTC.
 - Betrag in Satoshis.
@@ -218,7 +211,7 @@ Für jeden Transaktions-Output sollen, soweit verfügbar, folgende Informationen
 - Blockdatum und Blockzeit.
 - Alter des Outputs.
 - Coinbase-Eigenschaft.
-- Spent- beziehungsweise Unspent-Status.
+- Ausgabestatus gemäss [Abschnitt 7.1](#71-ausgabestatus).
 - Anzahl der Inputs der erzeugenden Transaktion.
 - Anzahl der Outputs der erzeugenden Transaktion.
 - Zugehörigkeit zu einem Layer.
@@ -229,6 +222,18 @@ Für jeden Transaktions-Output sollen, soweit verfügbar, folgende Informationen
 Falls einem Output keine eindeutige Bitcoin-Adresse zugeordnet werden kann, soll stattdessen eine geeignete Darstellung des Ausgabeskripts erfolgen.
 
 Fehlende Informationen dürfen nicht durch Vermutungen ersetzt werden.
+
+### 7.1 Ausgabestatus
+
+Standardmässig bezieht sich der Ausgabestatus auf den Blockchain-Stichtag. Die Anwendung unterscheidet:
+
+- Ausgegeben durch eine bis zum Stichtag bestätigte Transaktion.
+- Nicht ausgegeben zum Stichtag. Ein nachweislich noch nicht ausgegebener Output bleibt auch während einer vorübergehenden Sperre in dieser Kategorie.
+- Nachweislich nicht ausgebbar.
+- Bis zum Stichtag durch ein historisch doppeltes Transaktionsvorkommen überschrieben.
+- Nicht zuverlässig bestimmbar.
+
+Eine erst nach dem Stichtag bestätigte oder noch unbestätigte Ausgabe zählt für diesen Stichtag nicht als ausgegeben. Ein zusätzlich angezeigter Status für einen anderen Zeitpunkt muss seinen Zeitbezug ausweisen.
 
 ## 8. Statistische Auswertungen
 
@@ -245,11 +250,14 @@ Die Anwendung soll neben dem Graphen eine statistische Übersicht über die bish
 - Anzahl vollständig untersuchter Knoten.
 - Anzahl noch nicht untersuchter Knoten.
 - Anzahl nicht auflösbarer Knoten.
+- Anzahl offener Input-Referenzen.
 - Anzahl erreichter Coinbase-Outputs.
 - Anzahl unterschiedlicher erreichter Coinbase-Transaktionen.
 - Anzahl unterschiedlicher erreichter Coinbase-Blöcke.
 - Aktueller Untersuchungs-Layer.
 - Tiefster bisher erreichter Layer.
+
+Unterschiedliche Transaktionen werden anhand ihres konkreten Blockvorkommens gezählt. Die Anzahl der Graphverbindungen zählt die Kanten des Output-Graphen.
 
 ### 8.2 Coinbase-Herkunft
 
@@ -266,7 +274,7 @@ Für die bisher erreichten Coinbase-Transaktionen sollen folgende Informationen 
 - Alter der einzelnen Coinbase-Ursprünge.
 - Durchschnittliches und medianes Alter der unterschiedlichen Coinbase-Transaktionen.
 
-Die zeitlichen Auswertungen basieren auf den in der Blockchain enthaltenen Blockzeitstempeln.
+Die zeitlichen Auswertungen verwenden die Zeitstempel der zugehörigen Blöcke. Jahre werden nach UTC abgegrenzt. Das Alter wird relativ zum gespeicherten Zeitpunkt des Analysestarts berechnet. Die Zuordnung zu Halving-Epochen erfolgt nach Blockhöhe. Erneutes Öffnen eines unveränderten Analysestands ändert diese Werte nicht. Ohne erreichte Coinbase entfallen Extrem- und Alterskennzahlen.
 
 Die Anzahl der Coinbase-Outputs, Coinbase-Transaktionen und Coinbase-Blöcke muss getrennt ausgewiesen werden.
 
@@ -274,7 +282,7 @@ Die Anzahl der Coinbase-Outputs, Coinbase-Transaktionen und Coinbase-Blöcke mus
 
 Für einzelne Knoten und insbesondere für Coinbase-Endpunkte sollen folgende Informationen ermittelt werden können:
 
-- Kürzester bekannter Abstammungspfad zu einem Ausgangsknoten.
+- Kürzester bekannter Abstammungspfad von einem Ausgangsknoten zum betrachteten Knoten.
 - Längster bisher bekannter Abstammungspfad.
 - Anzahl unterschiedlicher bekannter Abstammungspfade.
 - Anzahl der Ausgangsknoten, die einen bestimmten Vorfahren erreichen.
@@ -283,7 +291,9 @@ Für einzelne Knoten und insbesondere für Coinbase-Endpunkte sollen folgende In
 
 Der Benutzer soll diese Beziehungen im Graphen visuell hervorheben können.
 
-Die Anwendung muss auch mit einer sehr grossen Anzahl möglicher Abstammungspfade umgehen können, ohne sämtliche Pfade gleichzeitig darstellen oder einzeln auflisten zu müssen.
+Ein Pfad wird durch seinen Ausgangsknoten und die geordnete Folge seiner Graphkanten bestimmt. Die leere Kantenfolge zählt als Pfad der Länge null vom Ausgangsknoten zu sich selbst. Erreichen mehrere Ausgangsknoten denselben Vorfahren, werden ihre Pfade separat gezählt.
+
+Pfadanzahlen müssen für den bisher ermittelten Graphen exakt bestimmbar sein, auch wenn sich die Pfade nicht einzeln materialisieren, auflisten oder darstellen lassen. Für ihren Vollständigkeitsstatus gilt [Abschnitt 12](#12-fehlerbehandlung-und-vollständigkeit). Die Pfadanzahlen treffen keine Aussage über die wirtschaftliche Zuordnung von Bitcoin-Beträgen.
 
 ### 8.4 Interpretation der Beträge
 
@@ -310,29 +320,31 @@ Folgende Funktionen sind erforderlich:
 - Analyse löschen.
 - Analyseergebnisse exportieren.
 
-Beim Speichern müssen sämtliche bisher ermittelten Knoten, Verbindungen, Ausgangspunkte und Untersuchungszustände erhalten bleiben.
+Beim Speichern müssen sämtliche bisher ermittelten Knoten, Verbindungen, Ausgangspunkte, offenen Input-Referenzen, Untersuchungszustände und der zugehörige Stichtag erhalten bleiben.
 
 Bereits bekannte Blockchain-Daten sollen nach Möglichkeit auch bei anderen Analysen wiederverwendet werden können.
 
 ## 10. Blockchain-Stichtag und Reproduzierbarkeit
 
-Jede Analyse bezieht sich auf einen definierten Zustand der bestätigten Bitcoin-Blockchain.
+Jeder Analysestand bezieht sich auf den durch seinen Stichtagsblock bestimmten Verlauf der bestätigten Bitcoin-Mainnet-Blockchain bis einschliesslich dieses Blocks.
 
-Dazu sollen mindestens folgende Informationen festgehalten werden:
+Dazu werden mindestens folgende Informationen festgehalten:
 
 - Zeitpunkt des Analysestarts.
-- Blockhöhe zum Zeitpunkt des Analysestarts.
-- Block-Hash zum Zeitpunkt des Analysestarts.
+- Blockhöhe des Stichtagsblocks.
+- Block-Hash des Stichtagsblocks.
 
-Neue Zahlungseingänge nach diesem Stichtag dürfen eine bestehende Analyse nicht unbemerkt verändern.
+Neue Zahlungseingänge nach dem Stichtag ändern den gespeicherten Analysestand nicht. Ein Anwachsen der aktiven Kette bei weiterhin gültigem Stichtagsblock ändert den Stichtag ebenfalls nicht.
 
-Der Benutzer soll eine Analyse ausdrücklich aktualisieren können.
+### 10.1 Aktualisierung
 
-Blockchain-Reorganisationen, welche die Gültigkeit bereits untersuchter Transaktionen beeinflussen, müssen erkannt und entsprechend behandelt werden.
+Eine ausdrückliche Aktualisierung erzeugt einen neuen Analysestand mit einem neuen Stichtag und erhält den bisherigen Analysestand. Für den neuen Stand werden sämtliche relevanten historischen Ausgangs-Outputs gemäss [Abschnitt 3.1](#31-ausgangspunkt-der-analyse) berücksichtigt. Bereits bekannte Daten werden wiederverwendet, soweit sie für die Kette des neuen Stichtags gültig sind. Layer-Zugehörigkeiten und Statistiken werden auf Basis des neuen Standes neu bestimmt. Für einen vorläufig ermittelten Layer 0 gilt [Abschnitt 5](#5-ablauf-einer-analyse).
 
-Zeitabhängige Informationen wie der aktuelle Spent-Status müssen eindeutig zeitlich eingeordnet werden.
+### 10.2 Reorganisationen
 
-Falls die verwendete öffentliche Datenquelle keine vollständig konsistente historische Momentaufnahme gewährleisten kann, muss diese Einschränkung kenntlich gemacht werden.
+Reorganisationen müssen auch während laufender Abfragen erkannt und berücksichtigt werden. Fällt der Stichtagsblock aus der aktiven Kette, wird der betroffene Stand als «durch Reorganisation überholt» gekennzeichnet. Er bleibt lesbar und exportierbar. Die Untersuchung dieses Standes wird angehalten. Laufende, verspätete und erneut angeforderte Abfrageergebnisse dürfen keine Daten der neuen Kette in den überholten Stand einbringen.
+
+Solange eine laufende Abfrage keinem konsistenten Stichtagsstand zugeordnet werden kann, bleibt das betroffene Ergebnis offen. Für die Beurteilung der Adresshistorie bei Quellenbeschränkungen gilt [Abschnitt 12.1](#121-vollständigkeit-der-adresshistorie).
 
 ## 11. Sonderfälle
 
@@ -350,6 +362,8 @@ Die Anwendung muss insbesondere folgende Bitcoin-spezifische Situationen korrekt
 - Legacy-Adressen.
 - SegWit-Adressen.
 - Taproot-Adressen.
+- Formal gültige Mainnet-Witness-Adressen mit unbekanntem Skripttyp.
+- Ausgaben früherer Transaktionen desselben Blocks.
 - Multisignatur-Skripte.
 - Historische Pay-to-Public-Key-Outputs.
 - Outputs ohne eindeutig zuordenbare Adresse.
@@ -370,20 +384,31 @@ Die Anwendung muss zwischen folgenden Zuständen unterscheiden können:
 - Vorübergehend nicht abrufbar.
 - Nicht eindeutig auflösbar.
 
-Ein fehlender Datensatz, eine fehlgeschlagene Abfrage oder eine unterbrochene Internetverbindung darf niemals als reguläres Ende eines Suchpfades interpretiert werden.
+Offene Inputs bleiben sichtbar, gespeichert und erneut untersuchbar, auch wenn der Benutzer spätere Layer untersuchen lässt. Ein fehlender Datensatz, eine fehlgeschlagene Abfrage, eine unterbrochene Internetverbindung oder ein nicht aufgelöster Input zählen weder als regulärer Endpunkt noch als erfolgreiche Untersuchung.
 
 Fehlgeschlagene Untersuchungen sollen wiederholt werden können.
 
 Bereits erfolgreich ermittelte Daten dürfen bei einem Fehler oder Programmabbruch nicht verloren gehen.
 
-Eine Analyse darf ausschliesslich dann als vollständig abgeschlossen bezeichnet werden, wenn:
+Ein Nicht-Coinbase-Knoten ist vollständig untersucht, sobald alle Inputs seiner erzeugenden Transaktion eindeutig aufgelöst und als Kanten erfasst sind. Ein nachgewiesener Coinbase-Endpunkt benötigt keine weitere Untersuchung.
 
-- Sämtliche historischen Ausgangs-Outputs zum Analyse-Stichtag ermittelt wurden.
-- Sämtliche erreichbaren Nicht-Coinbase-Knoten vollständig untersucht wurden.
-- Sämtliche verbleibenden Endpunkte Coinbase-Outputs sind.
-- Keine offenen oder nicht auflösbaren Abstammungsbeziehungen bestehen.
+### 12.1 Vollständigkeit der Adresshistorie
 
-Sämtliche statistischen Auswertungen einer noch nicht abgeschlossenen Analyse sind als vorläufig zu kennzeichnen.
+Die Anwendung unterscheidet den laufenden oder unterbrochenen Abruf von folgenden Ergebnissen zur Abdeckung am Stichtag:
+
+- **Vollständig gemäss Datenquelle.** Die Quelle stellt eine vollständige Abfrage für den vorgesehenen Umfang bereit und diese wurde für den Stichtag erfolgreich und ohne festgestellte Lücken abgeschlossen.
+- **Vollständigkeit nicht überprüfbar.** Einschränkungen oder Widersprüche der vorliegenden Daten verhindern eine Aussage über die Abdeckung am Stichtag. Die bekannten Einschränkungen werden ausgewiesen.
+- **Unabhängig anhand der Blockchain verifiziert.** Die Abdeckung wurde unabhängig von der Aussage der Datenquelle anhand der Blockchain überprüft.
+
+Die erste oder dritte Einstufung erfüllt den Massstab für den Beginn der regulären Rückverfolgung. Eine unabhängig kryptografisch verifizierte Adresshistorie ist im Prototyp keine Voraussetzung für den Abschluss. «Keine historischen Treffer» setzt eine der beiden Vollständigkeitseinstufungen voraus. Eine leere Antwort allein genügt dafür nicht.
+
+### 12.2 Vollständigkeit der Abstammungspfade und Gesamtstatus
+
+Die Vollständigkeit der Pfade wird separat für die bisher ermittelten Ausgangsknoten ausgewiesen. Sie setzt voraus, dass sämtliche von ihnen erreichbaren Nicht-Coinbase-Knoten vollständig untersucht wurden, alle Endpunkte des ermittelten Graphen Coinbase-Outputs sind und keine offenen oder nicht auflösbaren Input-Referenzen bestehen.
+
+Eine Analyse ist vollständig abgeschlossen, wenn die Adresshistorie den Massstab aus [Abschnitt 12.1](#121-vollständigkeit-der-adresshistorie) erfüllt und die Abstammungspfade vollständig ermittelt wurden. Die Einstufung der Adresshistorie und ihre Quellenbeschränkungen bleiben beim Abschluss sichtbar. Bei einer vollständigen leeren Adresshistorie gibt es keine Abstammungspfade zu untersuchen.
+
+Sämtliche statistischen Auswertungen einer unvollständigen Analyse werden als vorläufig gekennzeichnet.
 
 ## 13. Performance und Benutzerfreundlichkeit
 
@@ -404,6 +429,10 @@ Daraus ergeben sich folgende Anforderungen:
 
 Die Anwendung soll auf eine vollständige Rückverfolgung ausgelegt sein, auch wenn diese aufgrund der verfügbaren Ressourcen oder der öffentlichen Datenquelle nicht bei jeder Adresse praktisch erreichbar ist.
 
+Bei Ressourcenerschöpfung ist die Einschränkung sichtbar. Bereits erfolgreich ermittelte Daten bleiben erhalten. Offene Arbeiten bleiben im Vollständigkeitsstatus erkennbar.
+
+Die Leistungsabnahme verwendet reproduzierbare Testgraphen mit vorläufig 1'000, 10'000, 100'000 und optional 1'000'000 Knoten. Navigation, Filterung und Unterbrechen laufender Untersuchungen werden unabhängig von Netzwerklaufzeiten geprüft. Die konkreten Leistungsgrenzen werden für die Referenzhardware und die gewählte Technologie festgelegt.
+
 ## 14. Exportfunktionen
 
 Der Benutzer soll folgende Inhalte exportieren können:
@@ -416,7 +445,9 @@ Der Benutzer soll folgende Inhalte exportieren können:
 - Ausgewählte Abstammungspfade.
 - Grafische Darstellung des Graphen.
 
-Exportierte Analysedaten sollen den Blockchain-Stichtag und den Vollständigkeitsstatus der Analyse enthalten.
+Der vollständige Datenexport enthält sämtliche bisher ermittelten Knoten und Kanten sowie offene und nicht auflösbare Input-Referenzen, unabhängig von den aktuellen Ansichtsfiltern. Grafik- und Pfadexporte dürfen ausgewählte Ausschnitte enthalten und weisen ihren Umfang aus.
+
+Jeder Export enthält den Blockchain-Stichtag, die getrennten Vollständigkeitsangaben und den [Gesamtstatus](#122-vollständigkeit-der-abstammungspfade-und-gesamtstatus) des exportierten Analysestands. Bei einem durch Reorganisation überholten Stand bleibt auch diese Kennzeichnung erhalten.
 
 ## 15. Datenschutz
 
@@ -424,7 +455,9 @@ Die Anwendung benötigt ausschliesslich öffentlich verfügbare Blockchain-Infor
 
 Private Schlüssel, Seed-Phrasen oder andere vertrauliche Wallet-Informationen dürfen weder erforderlich sein noch abgefragt werden.
 
-Der Benutzer soll darauf hingewiesen werden, dass bei Verwendung einer öffentlichen Blockchain-Datenquelle die abgefragten Adressen und Transaktions-IDs dem jeweiligen Anbieter bekannt werden können.
+Vor der ersten Online-Analyse und bei einem Wechsel des Datenanbieters erscheint vor der ersten Übermittlung ein Hinweis zum Anbieter und dazu, dass die abgefragten Adressen und Transaktions-IDs diesem bekannt werden können.
+
+Lokal gespeicherte Analysedaten können auch ohne Netzwerkverbindung untersucht werden. Für Schritte, die zusätzliche Daten benötigen, gelten die [Regeln zur Fehlerbehandlung](#12-fehlerbehandlung-und-vollständigkeit).
 
 ## 16. Nicht Bestandteil der Anwendung
 
@@ -451,8 +484,13 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 
 | Testfall | Erwartetes Verhalten |
 |---|---|
-| Ungültige Adresse | Verständliche Fehlermeldung |
-| Adresse ohne Transaktionshistorie | Leere Analyse |
+| Ungültige Adresse oder Adresse eines anderen Netzes | Verständliche, unterscheidbare Fehlermeldung |
+| Formal gültige Mainnet-Witness-Adresse mit unbekanntem Skripttyp | Suche anhand des exakten Ausgabeskripts. Eine Beschränkung der Quelle erscheint getrennt von der Adressvalidierung |
+| Adresse ohne Transaktionshistorie | Leere Analyse bei vollständig ermittelter oder unabhängig verifizierter Historie |
+| Leere oder lückenhafte Antwort mit nicht überprüfbarer Abdeckung | Adresshistorie bleibt nicht überprüfbar. Die reguläre Rückverfolgung bleibt gesperrt |
+| Unterbrochene Ermittlung von Layer 0 mit Teilerfolgen | Bereits ermittelte Ausgangs-Outputs bleiben darstellbar und speicherbar. Die reguläre Rückverfolgung startet erst nach vollständiger Ermittlung gemäss Abschnitt 12.1 |
+| Gemäss Quelle vollständige Historie mit abgeschlossenen Pfaden | Beide Vollständigkeitsangaben sind sichtbar. Im Prototyp ist der Abschluss mit ausgewiesenen Quelleneinschränkungen auch ohne unabhängige Verifikation möglich |
+| Unabhängig verifizierte Historie bei offenen Abstammungspfaden | Die Verifikation ist sichtbar. Die Pfade und die Analyse bleiben unvollständig |
 | Adresse mit historischen Spent-Outputs | Sämtliche Outputs werden berücksichtigt |
 | Adresse mit Unspent-Outputs | Sämtliche Outputs werden berücksichtigt |
 | Adresse mit umfangreicher Historie | Sämtliche historischen Outputs werden ermittelt |
@@ -460,19 +498,33 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Transaktion mit einem Input | Lineare Rückverfolgung |
 | Transaktion mit mehreren Inputs | Alle Inputs werden zurückverfolgt |
 | Gemeinsamer Vorfahre | Ein Knoten mit sämtlichen zugehörigen Verbindungen |
-| Mehrere Outputs derselben Transaktion | Jeder Output bildet einen eigenen Knoten |
+| Zwei untersuchte Outputs einer Transaktion mit drei Inputs | Zwei eigenständige Output-Knoten mit insgesamt sechs Kanten zu den drei Vorgänger-Outputs. Die tatsächliche Input-Anzahl der Transaktion ist drei |
 | Wiederverwendete Adresse | Unterschiedliche Outputs bleiben unterscheidbar |
-| Ausgangsknoten ist gleichzeitig Vorfahre | Keine Duplikate, sämtliche Kanten bleiben erhalten |
+| Ausgangsknoten ist gleichzeitig Vorfahre | Ein Knoten in Layer 0, sämtliche Kanten bleiben erhalten. Der eigene Null-Kanten-Pfad und die Pfade anderer Ausgangsknoten werden gezählt |
+| Ausgabe innerhalb desselben Blocks | Die Kante führt zum Output der früheren Transaktion im selben Block. Der Layer ergibt sich aus der Pfadlänge |
+| Stark verzweigter Graph mit mehr als 2⁶⁴ Pfaden | Exakte Pfadanzahl ohne Auflistung oder Materialisierung sämtlicher Pfade |
 | Coinbase erreicht | Entsprechender Suchpfad endet |
 | CoinJoin-Transaktion | Sämtliche beteiligten Inputs werden berücksichtigt |
 | Output ohne Adresse | Darstellung anhand des Ausgabeskripts |
 | Unbestätigte Transaktion | Wird nicht berücksichtigt |
-| Historisch doppelte Transaktions-ID | Korrekte historische Zuordnung oder ausdrückliche Kennzeichnung als nicht auflösbar |
-| Fehlgeschlagene Datenabfrage | Suchpfad bleibt unvollständig |
-| Blockchain-Reorganisation | Betroffene Daten werden erkannt |
-| Programmabbruch | Analyse kann fortgesetzt werden |
-| Vollständige Rückverfolgung | Sämtliche Suchpfade enden nachweislich an Coinbase-Transaktionen |
-| Export einer unvollständigen Analyse | Unvollständigkeitsstatus bleibt erhalten |
+| Historisch doppelte Transaktions-ID | Die Vorkommen sind separat identifizierbar. Die Kante führt nur bei eindeutiger Auflösung zum korrekten historischen Output. Eine mehrdeutige Referenz bleibt sichtbar und offen |
+| Ausgabestatus zum Stichtag | Bestätigte Ausgabe, noch nicht ausgegebener Output, nachweisliche Unausgebbarkeit, historische Überschreibung und unbekannter Status sind unterscheidbar. Spätere und unbestätigte Ausgaben zählen für den Stichtag nicht |
+| Vorübergehend gesperrter Output | Der nachweislich noch nicht ausgegebene Output wird als «nicht ausgegeben» ausgewiesen |
+| Fehlgeschlagene Datenabfrage mit weiteren erreichbaren Vorfahren | Offene Inputs werden zuerst zur weiteren Bearbeitung angeboten. Eine ausdrückliche Anforderung erlaubt die Untersuchung eines weiteren erreichbaren Layers. Offene Inputs bleiben sichtbar, erneut untersuchbar und halten die Analyse unvollständig |
+| Später aufgelöster Input legt einen kürzeren Pfad frei | Die betroffenen Layer und Pfadstatistiken spiegeln die neu aufgelöste Verbindung wider |
+| Aktive Kette wächst über den Stichtag hinaus | Spätere Zahlungseingänge erscheinen erst in einem ausdrücklich aktualisierten Stand. Der bisherige Stand bleibt erhalten |
+| Reorganisation verdrängt den Stichtagsblock während laufender Abfragen | Der überholte Stand bleibt lesbar und exportierbar. Die Untersuchung hält an. Auch verspätete Antworten bringen keine Daten der neuen Kette in den alten Stand ein |
+| Reorganisation oberhalb des Stichtags macht eine Seitenposition ungültig | Der Stichtag bleibt bestehen. Die Adresshistorie gilt erst nach erneut überprüfter Abdeckung als vollständig |
+| Ausdrückliche Aktualisierung mit verändertem Layer 0 | Der alte Stand bleibt erhalten. Der neue Stand berücksichtigt neue Ausgangs-Outputs, übernimmt nur für den neuen Stichtag gültige bekannte Daten und bestimmt Layer und Statistiken neu |
+| Wiederöffnen eines unveränderten Standes zu einem späteren Zeitpunkt | Alterswerte und zeitliche Verteilungen bleiben gleich. UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen |
+| Programmabbruch | Gespeicherte Teilerfolge und offene Referenzen bleiben erhalten. Die Analyse kann fortgesetzt werden |
+| Vollständige Rückverfolgung | Alle Endpunkte des ermittelten Graphen sind Coinbase-Outputs, sämtliche Nicht-Coinbase-Knoten sind untersucht und alle Input-Referenzen sind aufgelöst |
+| Vollständiger Datenexport einer unvollständigen Analyse mit aktiven Ansichtsfiltern | Alle bisher ermittelten Knoten, Kanten und offenen Referenzen werden exportiert. Stichtag und getrennte Vollständigkeitsangaben sind enthalten |
+| Grafik- oder Pfadexport eines Ausschnitts | Der Ausschnitt ist erkennbar. Stichtag und Vollständigkeitsangaben sind enthalten |
+| Reproduzierbare grosse Testgraphen | Navigation, Filterung und Unterbrechen erfüllen die für die Referenzhardware festgelegten Leistungsgrenzen |
+| Ressourcenerschöpfung | Einschränkung und offene Arbeiten sind sichtbar. Erzielte Ergebnisse gehen nicht stillschweigend verloren, und die Analyse wird nicht fälschlich als vollständig markiert |
+| Erste Online-Analyse oder Anbieterwechsel | Der Datenschutzhinweis erscheint vor der ersten Datenübermittlung an den jeweiligen Anbieter |
+| Öffnen einer gespeicherten Analyse ohne Netz | Lokal verfügbare Daten sind untersuchbar. Fehlende Netzwerkdaten bleiben als offen erkennbar |
 
 ## 18. Übergeordnete fachliche Prinzipien
 

@@ -12,7 +12,7 @@ Lies vor Produktänderungen die Spezifikation und den Umsetzungsstand. Pflege je
 ## Ziel und Stack
 
 - Setze den [Produktumfang](docs/SPEC.md#1-ziel-der-anwendung) nativ unter Linux um. Verwende aktuelles stabiles Rust mit Edition 2024 und Cargo. `eframe` integriert egui, wgpu und winit.
-- Nutze `eframe::egui` oder eine versionsgleiche direkte Abhängigkeit. Halte X11, Wayland, AccessKit und Systemzwischenablage aktiv und verwende die passende Version von `egui_kittest`. Ergänze Abhängigkeiten sparsam und committe `Cargo.lock`. [Manifest](Cargo.toml) · [Toolchain](rust-toolchain.toml)
+- Nutze `eframe::egui` oder eine versionsgleiche direkte Abhängigkeit. Halte X11, Wayland, AccessKit und Systemzwischenablage aktiv und verwende die passende Version von `egui_kittest`. Ergänze Abhängigkeiten sparsam und führe `Cargo.lock` im Repository mit. [Manifest](Cargo.toml) · [Toolchain](rust-toolchain.toml)
 
 ## Architektur
 
@@ -27,6 +27,7 @@ Lies vor Produktänderungen die Spezifikation und den Umsetzungsstand. Pflege je
 2. Kleine, testbare, in sich gekapselte Änderungen implementieren. Neue Funktionen und Fehlerkorrekturen mit Tests absichern.
 3. Nach Änderungen `cargo fmt --all`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` und `cargo build --workspace` ausführen. Optional `cargo nextest run`, `cargo audit`, `cargo deny check`.
 4. Bei UI-Änderungen die echte App starten, relevante Abläufe bedienen, Screenshots prüfen und Fehler selbstständig korrigieren. Tests wiederholen, bis Akzeptanzkriterien erfüllt sind.
+5. Änderungen zur Prüfung im Arbeitsbaum belassen. Einen Commit erst erstellen, wenn der Benutzer ausdrücklich darum bittet.
 
 ## GUI-Tests
 
