@@ -22,6 +22,12 @@ Der [Esplora-Adapter](../src/esplora.rs) liest bestätigte Transaktionsseiten, S
 
 Die Konsistenzprüfungen belegen im Prototyp die Abdeckung gemäss simulierter Quelle. Die Schnittstelle von Esplora bietet keinen Stichtagsparameter für die Historie und bezeichnet den Seitencursor nur durch eine TXID. Vor einer Anbieterwahl sind das tatsächliche Verhalten bei Reorganisationen, historische TXID-Duplikate und Abrufgrenzen zu prüfen. [Fachlicher Massstab](SPEC.md#121-vollständigkeit-der-adresshistorie)
 
+## Offline-Adresseingabe
+
+Die [Desktop-App](../src/main.rs) verwendet den bestehenden Bibliothekseinstieg mit einer injizierten Adresshistorienquelle. Die [lokale Beispielquelle](../src/example.rs) liefert für das Skript der vorausgefüllten Adresse bei festem Stichtag die Start-Outputs des Beispielgraphen. Für andere gültige Adressen ist die Abdeckung nicht überprüfbar. Die lokale Abfrage ist synchron und auf den Beispieldatensatz begrenzt.
+
+`AddressHistory::starting_graph` entscheidet über die Freigabe der Rückverfolgung. Bei unzureichender Abdeckung verwendet die Graphansicht die ermittelten Outputs für die vorläufige Anzeige und erhält keine Quelle für die Layer-Untersuchung. [Vollständigkeit der Adresshistorie](SPEC.md#121-vollständigkeit-der-adresshistorie)
+
 ## Graphansicht
 
 Die [Graphansicht](../src/graph_view.rs) zeichnet den aktuellen Graphen der Engine. Die Ansicht berechnet das Layout nach einem Untersuchungsschritt neu. Zeilen mit unveränderter Belegung behalten ihre Position. Auswahl, Zoom und Verschiebung bleiben bei neuen Schritten erhalten.

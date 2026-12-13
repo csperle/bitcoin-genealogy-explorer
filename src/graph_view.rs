@@ -12,6 +12,7 @@ const NODE_SIZE: Vec2 = vec2(178.0, 54.0);
 const FIRST_ROW: f32 = 82.0;
 const ROW_SPACING: f32 = 132.0;
 const COLUMN_SPACING: f32 = 228.0;
+const LAYER_LABEL_WIDTH: f32 = 64.0;
 
 pub(crate) struct GraphView {
     positions: Vec<Vec2>,
@@ -34,40 +35,16 @@ impl GraphView {
         &mut self,
         ui: &mut egui::Ui,
         graph: &mut Ancestry,
-        source: &mut impl Source,
+        source: Option<&mut impl Source>,
     ) {
-        let mut requested_layer = None;
-        ui.horizontal_wrapped(|ui| {
-            let next = graph.next_layer();
-            if let Some(layer) = next
-                && ui
-                    .button(NEXT_LAYER)
-                    .on_hover_text(format!("Layer {layer}"))
-                    .clicked()
-            {
-                requested_layer = Some(layer);
-            }
-            let other_layers: Vec<_> = graph
-                .open_layers()
-                .into_iter()
-                .filter(|&layer| Some(layer) != next)
-                .collect();
-            if !other_layers.is_empty() {
-                ui.menu_button("Offene Layer", |ui| {
-                    for layer in other_layers {
-                        if ui.button(format!("Layer {layer} untersuchen")).clicked() {
-                            requested_layer = Some(layer);
-                            ui.close();
-                        }
-                    }
-                });
-            }
-            if graph.paths_complete() {
-                ui.label("Abstammungspfade vollständig");
-            }
-            ui.label("Mausrad zoomt · Hintergrund ziehen verschiebt");
-        });
-        if let Some(layer) = requested_layer {
+        let requested_layer = ui
+            .horizontal_wrapped(|ui| {
+                let requested_layer = source.as_ref().and_then(|_| layer_controls(ui, graph));
+                ui.label("Mausrad zoomt · Hintergrund ziehen verschiebt");
+                requested_layer
+            })
+            .inner;
+        if let (Some(layer), Some(source)) = (requested_layer, source) {
             graph.trace_layer(layer, source);
             self.positions = layout(graph);
             ui.ctx().request_repaint();
@@ -155,7 +132,7 @@ impl GraphView {
             );
         }
 
-        let plot = Rect::from_min_max(canvas.left_top() + vec2(64.0, 0.0), canvas.max);
+        let plot = Rect::from_min_max(canvas.left_top() + vec2(LAYER_LABEL_WIDTH, 0.0), canvas.max);
         let painter = painter.with_clip_rect(plot);
         for (from, to) in graph.edges() {
             let from = self.node_rect(from, canvas);
@@ -230,6 +207,38 @@ impl GraphView {
             );
         }
     }
+}
+
+fn layer_controls(ui: &mut egui::Ui, graph: &Ancestry) -> Option<usize> {
+    let mut requested_layer = None;
+    let next = graph.next_layer();
+    if let Some(layer) = next
+        && ui
+            .button(NEXT_LAYER)
+            .on_hover_text(format!("Layer {layer}"))
+            .clicked()
+    {
+        requested_layer = Some(layer);
+    }
+    let other_layers: Vec<_> = graph
+        .open_layers()
+        .into_iter()
+        .filter(|&layer| Some(layer) != next)
+        .collect();
+    if !other_layers.is_empty() {
+        ui.menu_button("Offene Layer", |ui| {
+            for layer in other_layers {
+                if ui.button(format!("Layer {layer} untersuchen")).clicked() {
+                    requested_layer = Some(layer);
+                    ui.close();
+                }
+            }
+        });
+    }
+    if graph.paths_complete() {
+        ui.label("Abstammungspfade vollständig");
+    }
+    requested_layer
 }
 
 fn last_layer(graph: &Ancestry) -> usize {
@@ -352,7 +361,7 @@ impl Default for Camera {
 
 impl Camera {
     fn screen_position(self, position: Vec2, canvas: Rect) -> Pos2 {
-        canvas.center_top() + self.pan + position * self.zoom
+        canvas.center_top() + vec2(LAYER_LABEL_WIDTH / 2.0, 0.0) + self.pan + position * self.zoom
     }
 
     fn zoom_at(&mut self, cursor: Pos2, canvas: Rect, factor: f32) {
@@ -373,9 +382,16 @@ mod tests {
     use crate::ExplorerApp;
 
     fn harness() -> Harness<'static, ExplorerApp> {
-        Harness::builder()
+        let mut app = Harness::builder()
             .with_size(vec2(850.0, 620.0))
-            .build_eframe(|_| ExplorerApp::new())
+            .build_eframe(|_| ExplorerApp::new());
+        app.get_by_label(crate::LOAD_HISTORY).click();
+        app.run();
+        app
+    }
+
+    fn analysis(app: &ExplorerApp) -> &crate::Analysis {
+        app.analysis.as_ref().unwrap().as_ref().unwrap()
     }
 
     #[test]
@@ -386,19 +402,19 @@ mod tests {
         app.get_by_label("Ausgang B");
         assert!(app.query_by_label("Gemeinsamer Vorfahr").is_none());
         assert!(app.query_by_label("Coinbase").is_none());
-        assert_eq!(app.state().graph.edges().count(), 0);
+        assert_eq!(analysis(app.state()).graph.edges().count(), 0);
 
         app.get_by_label("Ausgang A").click();
         app.run();
         app.get_by_label("Ausgang A · Output-Index 0 · Layer 0");
-        app.get_by_label(&hex(&app.state().graph.nodes()[0].output.txid));
+        app.get_by_label(&hex(&analysis(app.state()).graph.nodes()[0].output.txid));
 
         app.get_by_label(NEXT_LAYER).click();
         app.run();
         let shared = app.get_by_label("Gemeinsamer Vorfahr").rect();
         app.get_by_label("Weiterer Vorfahr");
         assert!(app.query_by_label("Coinbase").is_none());
-        let state = app.state();
+        let state = analysis(app.state());
         assert_eq!(state.graph.next_layer(), Some(1));
         assert_eq!(
             state.graph.edges().collect::<Vec<_>>(),
@@ -412,7 +428,7 @@ mod tests {
         assert_eq!(app.get_by_label("Gemeinsamer Vorfahr").rect(), shared);
         assert_eq!(app.get_by_label("Ausgang A").rect(), root);
         app.get_by_label("Ausgang A · Output-Index 0 · Layer 0");
-        let state = app.state();
+        let state = analysis(app.state());
         assert!(state.graph.paths_complete());
         assert_eq!(state.view.selected, Some(0));
         assert_eq!(
@@ -453,7 +469,7 @@ mod tests {
         let mut app = Harness::builder()
             .with_size(vec2(850.0, 620.0))
             .build_ui_state(
-                |ui, (graph, view, source)| view.show(ui, graph, source),
+                |ui, (graph, view, source)| view.show(ui, graph, Some(source)),
                 (graph, view, AmbiguousSource { ambiguous: true }),
             );
         app.get_by_label(NEXT_LAYER).click();
@@ -508,11 +524,11 @@ mod tests {
         let zoomed = app.get_by_label("Ausgang A").rect();
         assert!(zoomed.width() > root.width());
         assert!(zoomed.center().distance(center) < 0.01);
-        let camera = app.state().view.camera;
+        let camera = analysis(app.state()).view.camera;
 
         app.get_by_label(NEXT_LAYER).click();
         app.run();
-        assert_eq!(app.state().view.camera, camera);
+        assert_eq!(analysis(app.state()).view.camera, camera);
         assert_eq!(app.get_by_label("Ausgang A").rect(), zoomed);
     }
 }

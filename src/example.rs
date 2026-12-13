@@ -1,8 +1,16 @@
+use bitcoin::{Address, Network};
 use bitcoin_genealogy_explorer::{
-    Ancestry, HistoricalTransaction, OpenReason, OutPoint, Output, OutputId, Source,
+    AddressHistory, AddressHistorySource, ChainCutoff, HistoricalTransaction, HistoryIssue,
+    HistoryStatus, OpenReason, OutPoint, Output, OutputId, Source,
 };
 
 pub(crate) struct ExampleSource;
+
+pub(crate) const ADDRESS: &str = "bc1zzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygsjg4mh7";
+pub(crate) const CUTOFF: ChainCutoff = ChainCutoff {
+    height: 3,
+    hash: [3; 32],
+};
 
 const OUTPUTS: [Output; 5] = [
     output(0xa1, 3, 0),
@@ -27,8 +35,9 @@ const fn output(byte: u8, height: u8, index: u32) -> Output {
     }
 }
 
-pub(crate) fn graph() -> Ancestry {
-    Ancestry::new([OUTPUTS[0], OUTPUTS[1]])
+#[cfg(test)]
+pub(crate) fn graph() -> bitcoin_genealogy_explorer::Ancestry {
+    bitcoin_genealogy_explorer::Ancestry::new(OUTPUTS[..2].iter().copied())
 }
 
 pub(crate) fn label(output: &Output) -> &'static str {
@@ -72,5 +81,32 @@ impl Source for ExampleSource {
             .into_iter()
             .find(|output| output.txid == previous.txid && output.id.index == previous.index)
             .ok_or(OpenReason::Unavailable)
+    }
+}
+
+impl AddressHistorySource for ExampleSource {
+    fn history(&mut self, script_pubkey: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+        let example_script = ADDRESS
+            .parse::<Address<_>>()
+            .expect("the example address must be valid")
+            .require_network(Network::Bitcoin)
+            .expect("the example address must be on Mainnet")
+            .script_pubkey();
+        let (outputs, status) = if cutoff == CUTOFF && script_pubkey == example_script.as_bytes() {
+            (
+                OUTPUTS[..2].to_vec(),
+                HistoryStatus::CompleteAccordingToSource,
+            )
+        } else {
+            (
+                Vec::new(),
+                HistoryStatus::Unverifiable(HistoryIssue::Unavailable),
+            )
+        };
+        AddressHistory {
+            cutoff,
+            outputs,
+            status,
+        }
     }
 }
