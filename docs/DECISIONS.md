@@ -26,6 +26,10 @@ Der [HTTP-Transport](../src/esplora/http_transport.rs) verwendet eine konfigurie
 
 Die Konsistenzprüfungen belegen im Prototyp die Abdeckung gemäss simulierter Quelle. Die Schnittstelle von Esplora bietet keinen Stichtagsparameter für die Historie und bezeichnet den Seitencursor nur durch eine TXID. Vor einer Anbieterwahl sind historische TXID-Duplikate und Abrufgrenzen zu prüfen. [Fachlicher Massstab](SPEC.md#121-vollständigkeit-der-adresshistorie)
 
+### Esplora-Stichtagsabruf
+
+Der [Esplora-Adapter](../src/esplora.rs) liest zuerst den Hash der Kettenspitze über `/blocks/tip/hash` und danach die Daten genau dieses Blocks über `/block/:hash`. Der zurückgegebene Hash muss mit dem angefragten übereinstimmen. Damit stammen Höhe und Hash aus demselben Blockdatensatz, auch wenn die Kette zwischen den Abrufen wächst. Beide Anfragen verwenden den bestehenden Abbruch- und Fehlerpfad des Clients. Der Aufrufer übernimmt den resultierenden [Stichtag](SPEC.md#10-blockchain-stichtag-und-reproduzierbarkeit) in den neuen Lauf und verwendet ihn bei späteren Abrufen desselben Laufs weiter. [Esplora HTTP API](https://github.com/Blockstream/esplora/blob/master/API.md#blocks)
+
 ### Esplora-Input-Auflösung
 
 Die [Input-Quelle](../src/esplora/ancestry_source.rs) wird mit einem Transport und dem festen Stichtag des Analysestands erstellt. Sie liest die TXID der ausgebenden Transaktion anhand der Blockposition und hält deren geprüfte Input-Liste für die anschliessenden Einzelabrufe bereit. Für den Vorgänger prüft sie die bestätigte Blockhöhe, die Position anhand der Block-TXID-Liste und den Output-Index. Die zeitliche Reihenfolge prüft sie mit derselben Regel wie die Engine, einschliesslich früherer Positionen im selben Block. Alle Abrufe reichen das Abbruchsignal durch den bestehenden Client an den Transport weiter. [Esplora HTTP API](https://github.com/Blockstream/esplora/blob/master/API.md)

@@ -6,6 +6,12 @@ use crate::{HistoryIssue as Issue, HistoryStatus::Unverifiable, OutPoint, Output
 use super::{Hash, ReadResult};
 
 #[derive(Deserialize)]
+pub(super) struct Block {
+    pub(super) id: String,
+    pub(super) height: u32,
+}
+
+#[derive(Deserialize)]
 pub(super) struct ScriptStats {
     pub(super) scripthash: String,
     pub(super) chain_stats: Totals,

@@ -4,13 +4,13 @@ use std::{
 };
 
 use crate::{
-    HistoryIssue as Issue,
+    ChainCutoff, HistoryIssue as Issue,
     HistoryStatus::{Interrupted, Unverifiable},
 };
 
 use super::{
     Hash, ReadResult,
-    response::{ScriptStats, Totals, Transaction, parse_hash},
+    response::{Block, ScriptStats, Totals, Transaction, parse_hash},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +77,20 @@ impl<'a, T: Transport> Client<'a, T> {
         let body = self.get(path)?;
         let text = std::str::from_utf8(&body).map_err(|_| Unverifiable(Issue::InvalidResponse))?;
         parse_hash(text.trim())
+    }
+
+    pub(super) fn latest_cutoff(&mut self) -> ReadResult<ChainCutoff> {
+        let tip_hash = self.text_hash("/blocks/tip/hash")?;
+        let block: Block = self.json(&format!("/block/{}", hex::encode(tip_hash)))?;
+        let hash = parse_hash(&block.id)?;
+        if hash != tip_hash {
+            return Err(Unverifiable(Issue::InconsistentHistory));
+        }
+        self.check_cancelled()?;
+        Ok(ChainCutoff {
+            height: block.height,
+            hash,
+        })
     }
 
     pub(super) fn transaction_at(&mut self, block: Hash, position: u32) -> ReadResult<Hash> {

@@ -1,4 +1,4 @@
-//! Esplora address history and ancestry sources with an injectable HTTP transport.
+//! Esplora cutoff, address history and ancestry lookups with an injectable HTTP transport.
 
 mod ancestry_source;
 mod client;
@@ -10,7 +10,11 @@ pub use ancestry_source::EsploraInputSource;
 pub use client::{Transport, TransportError};
 pub use http_transport::HttpTransport;
 
-use crate::HistoryStatus;
+use std::sync::atomic::AtomicBool;
+
+use crate::{ChainCutoff, HistoryStatus};
+
+use self::client::Client;
 
 type Hash = [u8; 32];
 type ReadResult<T> = Result<T, HistoryStatus>;
@@ -22,5 +26,12 @@ pub struct Esplora<T> {
 impl<T: Transport> Esplora<T> {
     pub fn new(transport: T) -> Self {
         Self { transport }
+    }
+
+    /// Reads the latest confirmed block reported by the configured Mainnet API.
+    /// Call once per new analysis and reuse the returned cutoff for retries and layer lookups.
+    /// Run outside the UI thread when using an HTTP transport.
+    pub fn latest_cutoff(&mut self, cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
+        Client::new(&mut self.transport, cancelled).latest_cutoff()
     }
 }
