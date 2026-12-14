@@ -54,6 +54,10 @@ Der [Desktop](../src/desktop.rs) übernimmt beim Start eines gültigen Laufs ein
 
 Bei jedem neuen Lauf verwirft der Layer-Worker die vorherige Input-Quelle. Für den ersten Layer-Schritt erstellt er sie mit dem Anbieter und dem Stichtag des neuen Laufs. Weitere Schritte und Fortsetzungen verwenden dieselbe Instanz. So kann die [Esplora-Input-Quelle](#esplora-input-auflösung) die geprüfte Input-Liste auch nach einem Abbruch wiederverwenden.
 
+### Datenschutzhinweis vor dem Online-Lauf
+
+Der [Desktop](../src/desktop.rs) hält den validierten Auftrag und den gewählten Anbieter fest, bis der Benutzer den [Hinweisdialog](../src/desktop/privacy_notice.rs) bestätigt oder schliesst. Erst nach der Bestätigung setzt die App den Analysestand zurück und übergibt den Auftrag zur Stichtagsermittlung. Die Bestätigung gilt innerhalb der Sitzung für den konfigurierten Endpunkt. Lokale Anbieter starten ohne Hinweis. [Datenschutz](SPEC.md#15-datenschutz)
+
 ## Graphansicht
 
 Die [Analyseansicht](../src/desktop/analysis_view.rs) zeigt den Historienstatus und gibt Layer-Anforderungen an die Desktop-App zurück. Die [Graphansicht](../src/desktop/graph_view.rs) zeichnet den Graphen über eine lesende Referenz und verwaltet Auswahl, Zoom und Verschiebung. Nach einem Layer-Schritt berechnet das [Layout](../src/desktop/graph_layout.rs) die Positionen neu. Zeilen mit unveränderter Belegung behalten ihre Position. Die [Output-Details](../src/desktop/output_details.rs) verwenden die [Output-Metadaten](../src/output.rs) aus der Datenquelle. Die Esplora-Historie übernimmt Betrag, Skript, Blockzeit sowie Input- und Output-Anzahl aus der bestätigten Transaktion. Die Anzeige des [Ausgabestatus](SPEC.md#71-ausgabestatus) verwendet die Anzahl der vom Layout bereits gezählten eingehenden Graphkanten.

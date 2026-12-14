@@ -65,7 +65,12 @@ fn build_app_with_cutoff(
     history: impl AnalysisHistorySource + Send + 'static,
     ancestry: impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> + Send + 'static,
 ) -> Harness<'static, ExplorerApp> {
-    build_app_with_provider(DataProvider::new("Offline-Beispiel", history, ancestry))
+    build_app_with_provider(DataProvider::new(
+        "Offline-Beispiel",
+        None,
+        history,
+        ancestry,
+    ))
 }
 
 fn build_app_with_provider(provider: DataProvider) -> Harness<'static, ExplorerApp> {

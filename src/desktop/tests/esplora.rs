@@ -6,6 +6,7 @@ use std::{
 use bitcoin_genealogy_explorer::esplora::{Esplora, EsploraInputSource, HttpTransport};
 use serde_json::{Value, json};
 
+use super::super::privacy_notice;
 use super::*;
 
 #[path = "../../../tests/support/esplora_http.rs"]
@@ -25,6 +26,102 @@ const SECOND_COINBASE: u8 = 2;
 const LATER_COINBASE: u8 = 3;
 const FIRST_PAYMENT: u8 = 4;
 const LATER_PAYMENT: u8 = 5;
+
+#[test]
+fn acknowledges_each_online_endpoint_before_its_first_request() {
+    let responses = fixture();
+    let tip = hex::encode(OLD_CUTOFF.hash);
+    let response = |path: &str| {
+        if path == "/blocks/tip/hash" {
+            tip.as_bytes()
+        } else {
+            &responses[path]
+        }
+    };
+    let first_paths = Mutex::new(Vec::new());
+    let second_paths = Mutex::new(Vec::new());
+    with_server(
+        |path, stream| {
+            first_paths.lock().unwrap().push(path.to_owned());
+            reply(stream, response(path));
+        },
+        |first_url| {
+            with_server(
+                |path, stream| {
+                    second_paths.lock().unwrap().push(path.to_owned());
+                    reply(stream, response(path));
+                },
+                |second_url| {
+                    let mut app = example_harness();
+                    app.set_size(vec2(500.0, 360.0));
+                    super::load_history(&mut app);
+                    assert!(app.query_by_label(privacy_notice::TITLE).is_none());
+                    app.get_by_label(ROOT_A).click();
+                    app.run();
+                    let offline = Arc::clone(app.state().analysis.as_ref().unwrap());
+                    app.state_mut().configured_provider =
+                        Arc::new(esplora_provider("Anbieter A", first_url));
+                    submit_history(&mut app);
+                    app.run();
+                    let title = app.get_by_label(privacy_notice::TITLE).rect();
+                    let provider = app.get_by_label("Anbieter A").rect();
+                    let confirm = app.get_by_label(privacy_notice::CONTINUE).rect();
+                    assert!(title.bottom() < provider.top());
+                    assert!(provider.bottom() < confirm.top());
+                    assert!(
+                        egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(500.0, 360.0))
+                            .contains_rect(confirm)
+                    );
+                    assert!(first_paths.lock().unwrap().is_empty());
+                    assert!(!app.state().history_load.is_running());
+                    app.get_by_role_and_label(Role::Button, "Abbrechen").click();
+                    app.run();
+                    assert!(app.query_by_label(privacy_notice::TITLE).is_none());
+                    assert!(first_paths.lock().unwrap().is_empty());
+                    assert!(Arc::ptr_eq(
+                        &offline,
+                        app.state().analysis.as_ref().unwrap()
+                    ));
+                    app.get_by_label("Details").click();
+                    app.run();
+                    app.get_by_label("Output-Details");
+                    app.get_by_label("Schliessen").click();
+                    app.run();
+
+                    submit_history(&mut app);
+                    app.run();
+                    app.get_by_label(privacy_notice::TITLE);
+                    assert!(first_paths.lock().unwrap().is_empty());
+                    app.state_mut().configured_provider =
+                        Arc::new(esplora_provider("Anbieter B", second_url));
+                    app.get_by_label(privacy_notice::CONTINUE).click();
+                    app.step();
+                    finish_history(&mut app);
+                    assert_eq!(first_paths.lock().unwrap()[0], "/blocks/tip/hash");
+                    assert!(second_paths.lock().unwrap().is_empty());
+                    app.get_by_label("Anbieter A  ·  Stichtag: Block 200");
+
+                    app.state_mut().configured_provider =
+                        Arc::new(esplora_provider("Anbieter A", first_url));
+                    submit_history(&mut app);
+                    assert!(app.query_by_label(privacy_notice::TITLE).is_none());
+                    finish_history(&mut app);
+
+                    app.state_mut().configured_provider =
+                        Arc::new(esplora_provider("Anbieter B", second_url));
+                    submit_history(&mut app);
+                    app.run();
+                    app.get_by_label("Anbieter B");
+                    assert!(second_paths.lock().unwrap().is_empty());
+                    app.get_by_label(privacy_notice::CONTINUE).click();
+                    app.step();
+                    finish_history(&mut app);
+                    assert_eq!(second_paths.lock().unwrap()[0], "/blocks/tip/hash");
+                },
+            );
+        },
+    );
+}
 
 #[test]
 fn uses_the_current_run_cutoff_for_esplora_layer_requests() {
@@ -338,10 +435,20 @@ fn esplora_provider(label: &str, base_url: &str) -> DataProvider {
     let base_url = base_url.to_owned();
     let timeout = 3 * server::WAIT;
     let history = Esplora::new(HttpTransport::new(&base_url, timeout).unwrap());
-    DataProvider::new(label, history, move |cutoff| {
+    DataProvider::new(label, Some(base_url.clone()), history, move |cutoff| {
         let transport = HttpTransport::new(&base_url, timeout)?;
         Ok(Box::new(EsploraInputSource::new(transport, cutoff)))
     })
+}
+
+fn load_history(app: &mut Harness<'_, ExplorerApp>) {
+    submit_history(app);
+    app.run();
+    if let Some(confirm) = app.query_by_label(privacy_notice::CONTINUE) {
+        confirm.click();
+        app.step();
+    }
+    finish_history(app);
 }
 
 fn edges(graph: &bitcoin_genealogy_explorer::Ancestry) -> Vec<(u8, u8)> {

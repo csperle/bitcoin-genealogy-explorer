@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -19,6 +20,7 @@ mod history_loader;
 mod layer_worker;
 mod output_details;
 mod output_format;
+mod privacy_notice;
 mod theme;
 
 #[cfg(test)]
@@ -61,6 +63,7 @@ type InputSourceFactory = dyn FnMut(ChainCutoff) -> std::io::Result<Box<dyn Sour
 
 pub(crate) struct DataProvider {
     label: String,
+    online_endpoint: Option<String>,
     history: Mutex<Box<dyn AnalysisHistorySource + Send>>,
     inputs: Mutex<Box<InputSourceFactory>>,
 }
@@ -68,11 +71,13 @@ pub(crate) struct DataProvider {
 impl DataProvider {
     pub(crate) fn new(
         label: impl Into<String>,
+        online_endpoint: Option<String>,
         history: impl AnalysisHistorySource + Send + 'static,
         inputs: impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> + Send + 'static,
     ) -> Self {
         Self {
             label: label.into(),
+            online_endpoint,
             history: Mutex::new(Box::new(history)),
             inputs: Mutex::new(Box::new(inputs)),
         }
@@ -103,6 +108,8 @@ impl HistoryLoad {
 pub(crate) struct ExplorerApp {
     configured_provider: Arc<DataProvider>,
     run_provider: Option<Arc<DataProvider>>,
+    acknowledged_endpoints: HashSet<String>,
+    pending_start: Option<(AnalysisStart, Arc<DataProvider>)>,
     title_icon: egui::TextureHandle,
     welcome_icon: egui::TextureHandle,
     address: String,
@@ -140,6 +147,8 @@ impl ExplorerApp {
             address: initial_address.to_owned(),
             configured_provider: Arc::new(provider),
             run_provider: None,
+            acknowledged_endpoints: HashSet::new(),
+            pending_start: None,
             title_icon: load_icon_texture(context, "title_icon", icon),
             welcome_icon: load_icon_texture(context, "welcome_icon", app_icon()),
             analysis: None,
@@ -153,45 +162,82 @@ impl ExplorerApp {
         }
     }
 
+    fn can_load_history(&self) -> bool {
+        self.history_load.can_start()
+            && !self.layer_trace.is_running()
+            && self.pending_start.is_none()
+    }
+
     fn load_history(&mut self) {
-        if !self.history_load.can_start() || self.layer_trace.is_running() {
+        if !self.can_load_history() {
             return;
         }
-        match AnalysisStart::new(&self.address) {
-            Ok(request) => {
-                self.address_error = None;
-                self.analysis = None;
-                self.graph_view.reset_analysis();
-                self.statistics_open = false;
-                self.layer_trace =
-                    if self.layer_worker.as_ref().is_some_and(|worker| {
-                        worker.commands.send(LayerCommand::ResetSource).is_ok()
-                    }) {
-                        LayerTrace::Idle
-                    } else {
-                        LayerTrace::Unavailable
-                    };
-                let loader = self.history_loader.as_ref().expect("idle history worker");
-                let cancelled = Arc::new(AtomicBool::new(false));
-                let provider = Arc::clone(&self.configured_provider);
-                self.run_provider = Some(Arc::clone(&provider));
-                let job = HistoryJob {
-                    request,
-                    provider,
-                    cancelled: Arc::clone(&cancelled),
-                };
-                self.history_load = if loader.requests.send(job).is_ok() {
-                    HistoryLoad::Running {
-                        cancelled,
-                        cutoff: None,
-                        progress: None,
-                    }
-                } else {
-                    HistoryLoad::Unavailable
-                };
+        let request = match AnalysisStart::new(&self.address) {
+            Ok(request) => request,
+            Err(error) => {
+                self.address_error = Some(error);
+                return;
             }
-            Err(error) => self.address_error = Some(error),
+        };
+        self.address_error = None;
+        let provider = Arc::clone(&self.configured_provider);
+        if provider
+            .online_endpoint
+            .as_ref()
+            .is_some_and(|endpoint| !self.acknowledged_endpoints.contains(endpoint))
+        {
+            self.pending_start = Some((request, provider));
+        } else {
+            self.start_history(request, provider);
         }
+    }
+
+    fn show_privacy_notice(&mut self, ui: &egui::Ui) {
+        let Some((_, provider)) = &self.pending_start else {
+            return;
+        };
+        if let Some(confirmed) = privacy_notice::show(ui, &provider.label)
+            && let Some((request, provider)) = self.pending_start.take()
+        {
+            if confirmed {
+                self.acknowledged_endpoints
+                    .extend(provider.online_endpoint.clone());
+                self.start_history(request, provider);
+            }
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn start_history(&mut self, request: AnalysisStart, provider: Arc<DataProvider>) {
+        self.analysis = None;
+        self.graph_view.reset_analysis();
+        self.statistics_open = false;
+        self.layer_trace = if self
+            .layer_worker
+            .as_ref()
+            .is_some_and(|worker| worker.commands.send(LayerCommand::ResetSource).is_ok())
+        {
+            LayerTrace::Idle
+        } else {
+            LayerTrace::Unavailable
+        };
+        let loader = self.history_loader.as_ref().expect("idle history worker");
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.run_provider = Some(Arc::clone(&provider));
+        let job = HistoryJob {
+            request,
+            provider,
+            cancelled: Arc::clone(&cancelled),
+        };
+        self.history_load = if loader.requests.send(job).is_ok() {
+            HistoryLoad::Running {
+                cancelled,
+                cutoff: None,
+                progress: None,
+            }
+        } else {
+            HistoryLoad::Unavailable
+        };
     }
 
     fn poll_history(&mut self, context: &egui::Context) {
@@ -233,7 +279,7 @@ impl ExplorerApp {
     }
 
     fn trace_layer(&mut self, layer: usize) {
-        if !matches!(self.layer_trace, LayerTrace::Idle) {
+        if !matches!(self.layer_trace, LayerTrace::Idle) || self.pending_start.is_some() {
             return;
         }
         let Some(analysis) = self
@@ -317,15 +363,12 @@ impl ExplorerApp {
                         if field.changed() {
                             self.address_error = None;
                         }
-                        ui.add_enabled_ui(
-                            self.history_load.can_start() && !self.layer_trace.is_running(),
-                            |ui| {
-                                ui.add_sized(
-                                    [button_width, ui.spacing().interact_size.y],
-                                    theme::primary(LOAD_HISTORY),
-                                )
-                            },
-                        )
+                        ui.add_enabled_ui(self.can_load_history(), |ui| {
+                            ui.add_sized(
+                                [button_width, ui.spacing().interact_size.y],
+                                theme::primary(LOAD_HISTORY),
+                            )
+                        })
                         .inner
                         .clicked()
                             || (field.lost_focus()
@@ -500,6 +543,7 @@ impl eframe::App for ExplorerApp {
                 } else {
                     self.welcome(ui);
                 }
+                self.show_privacy_notice(ui);
             });
     }
 }

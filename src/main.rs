@@ -22,7 +22,7 @@ fn main() -> eframe::Result {
             let app = ExplorerApp::new(
                 &creation.egui_ctx,
                 example::ADDRESS,
-                DataProvider::new("Offline-Beispiel", ExampleSource::default(), |_| {
+                DataProvider::new("Offline-Beispiel", None, ExampleSource::default(), |_| {
                     Ok(Box::new(ExampleSource::default()))
                 }),
             );
