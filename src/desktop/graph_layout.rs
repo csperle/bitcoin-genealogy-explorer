@@ -10,7 +10,7 @@ const COLUMN_SPACING: f32 = 196.0;
 #[derive(Clone, Copy, Default)]
 pub(super) struct EdgeCounts {
     pub(super) to_predecessors: usize,
-    pub(super) incident: usize,
+    pub(super) from_spenders: usize,
 }
 
 pub(super) struct TransactionGroup {
@@ -70,8 +70,7 @@ impl GraphLayout {
         let mut edge_counts = vec![EdgeCounts::default(); nodes.len()];
         for (source, destination) in graph.edges() {
             edge_counts[source].to_predecessors += 1;
-            edge_counts[source].incident += 1;
-            edge_counts[destination].incident += 1;
+            edge_counts[destination].from_spenders += 1;
         }
         Self {
             positions,

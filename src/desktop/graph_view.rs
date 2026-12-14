@@ -47,12 +47,11 @@ impl GraphView {
         }
     }
 
-    pub(super) fn reset_analysis(&mut self, graph: &Ancestry) {
+    pub(super) fn reset_analysis(&mut self) {
         *self = Self {
             group_transactions: self.group_transactions,
             ..Self::default()
         };
-        self.update_layout(graph);
     }
 
     pub(super) fn show_details(

@@ -1,5 +1,5 @@
 use bitcoin_genealogy_explorer::esplora::EsploraInputSource;
-use bitcoin_genealogy_explorer::{Analysis, LayerProgress, OpenReason, SpendStatus};
+use bitcoin_genealogy_explorer::{Analysis, LayerProgress, OpenReason};
 
 use super::*;
 
@@ -59,7 +59,6 @@ fn traces_an_earlier_transaction_in_the_cutoff_block_and_reaches_coinbase() {
     assert_eq!(predecessor.output.block_height, CUTOFF.height);
     assert_eq!(predecessor.output.id.transaction.position, 1);
     assert_eq!(predecessor.output.metadata.value_sat, Some(2_000));
-    assert_eq!(predecessor.spend_status(), SpendStatus::Spent);
 
     assert!(analysis.trace_layer(1, &mut source));
     assert_eq!(

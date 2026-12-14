@@ -1,9 +1,7 @@
 use bitcoin::ScriptBuf;
 use serde::Deserialize;
 
-use crate::{
-    HistoryIssue as Issue, HistoryStatus::Unverifiable, OutPoint, OutputMetadata, SpendStatus,
-};
+use crate::{HistoryIssue as Issue, HistoryStatus::Unverifiable, OutPoint, OutputMetadata};
 
 use super::{Hash, ReadResult};
 
@@ -53,19 +51,12 @@ impl Transaction {
     }
 
     pub(super) fn output_metadata(&self, index: u32, script: &[u8]) -> OutputMetadata {
-        let script_pubkey = ScriptBuf::from_bytes(script.to_vec());
-        let spend_status = if script_pubkey.is_op_return() || script_pubkey.len() > 10_000 {
-            SpendStatus::Unspendable
-        } else {
-            SpendStatus::Unknown
-        };
         OutputMetadata {
             value_sat: Some(self.output_value(index)),
-            script_pubkey: Some(script_pubkey),
+            script_pubkey: Some(ScriptBuf::from_bytes(script.to_vec())),
             block_time: self.status.block_time,
             input_count: Some(self.vin.len()),
             output_count: Some(self.vout.len()),
-            spend_status,
         }
     }
 

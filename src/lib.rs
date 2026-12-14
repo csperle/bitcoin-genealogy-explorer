@@ -15,6 +15,6 @@ pub use ancestry::{
     Ancestry, HistoricalTransaction, Input, Inspection, LayerProgress, Node, OpenReason, OutPoint,
     OutputId, Source,
 };
-pub use output::{Output, OutputMetadata, SpendStatus};
+pub use output::{Output, OutputMetadata};
 pub use paths::{PathStatistics, RootPaths};
 pub use statistics::{CoinbaseDistribution, CoinbaseSummary, DatedCoinbase, GraphStatistics};

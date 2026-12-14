@@ -19,18 +19,6 @@ pub struct OutputMetadata {
     pub block_time: Option<u32>,
     pub input_count: Option<usize>,
     pub output_count: Option<usize>,
-    /// Evidence supplied for the same chain cutoff as the analysis.
-    pub spend_status: SpendStatus,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SpendStatus {
-    Spent,
-    Unspent,
-    Unspendable,
-    Overwritten,
-    #[default]
-    Unknown,
 }
 
 impl OutputMetadata {
@@ -69,8 +57,5 @@ impl OutputMetadata {
         self.block_time = self.block_time.or(other.block_time);
         self.input_count = self.input_count.or(other.input_count);
         self.output_count = self.output_count.or(other.output_count);
-        if self.spend_status == SpendStatus::Unknown {
-            self.spend_status = other.spend_status;
-        }
     }
 }

@@ -1,7 +1,6 @@
 use bitcoin_genealogy_explorer::{
     AddressHistory, AddressHistorySource, Analysis, ChainCutoff, HistoricalTransaction,
     HistoryIssue, HistoryStatus, OpenReason, OutPoint, Output, OutputId, OutputMetadata, Source,
-    SpendStatus,
 };
 
 const ADDRESS: &str = "bc1zzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygsjg4mh7";
@@ -26,7 +25,6 @@ const ROOT: Output = Output {
         block_time: None,
         input_count: None,
         output_count: None,
-        spend_status: SpendStatus::Unknown,
     },
 };
 

@@ -1,6 +1,4 @@
-use bitcoin_genealogy_explorer::{
-    Analysis, Inspection, Node, OpenReason, PathStatistics, SpendStatus,
-};
+use bitcoin_genealogy_explorer::{Analysis, Inspection, Node, OpenReason, PathStatistics};
 use eframe::egui::{self, RichText};
 
 use super::{
@@ -54,7 +52,7 @@ fn show_details(
     ui.spacing_mut().interact_size.y = 24.0;
     show_summary(ui, node, paths.is_some_and(|paths| paths.roots.len() > 1));
     detail_section(ui, "Output-Eigenschaften", true, |ui| {
-        show_output(ui, analysis, node)
+        show_output(ui, analysis, node, edges)
     });
     detail_section(ui, "Transaktion und Block", false, |ui| {
         show_transaction(ui, analysis, node)
@@ -107,7 +105,7 @@ fn show_summary(ui: &mut egui::Ui, node: &Node, shared: bool) {
     ui.add_space(4.0);
 }
 
-fn show_output(ui: &mut egui::Ui, analysis: &Analysis, node: &Node) {
+fn show_output(ui: &mut egui::Ui, analysis: &Analysis, node: &Node, edges: EdgeCounts) {
     let output = &node.output;
     let metadata = &output.metadata;
     field(ui, "Coinbase", if output.coinbase { "Ja" } else { "Nein" });
@@ -117,12 +115,10 @@ fn show_output(ui: &mut egui::Ui, analysis: &Analysis, node: &Node) {
             "Ausgabestatus am Stichtag (Block {})",
             number(analysis.cutoff().height)
         ),
-        match node.spend_status() {
-            SpendStatus::Spent => "Ausgegeben",
-            SpendStatus::Unspent => "Nicht ausgegeben",
-            SpendStatus::Unspendable => "Nachweislich nicht ausgebbar",
-            SpendStatus::Overwritten => "Durch historisches Transaktionsvorkommen überschrieben",
-            SpendStatus::Unknown => "Nicht zuverlässig bestimmbar",
+        if edges.from_spenders > 0 {
+            "Ausgabe belegt"
+        } else {
+            "Ausgabestatus unbekannt"
         },
     );
     match metadata.address() {
@@ -214,7 +210,11 @@ fn show_inspection(ui: &mut egui::Ui, node: &Node, edges: EdgeCounts) {
         "Kanten zu Vorgänger-Outputs",
         number(edges.to_predecessors),
     );
-    field(ui, "Anliegende Graphkanten gesamt", number(edges.incident));
+    field(
+        ui,
+        "Anliegende Graphkanten gesamt",
+        number(edges.to_predecessors + edges.from_spenders),
+    );
     if let Some(inputs) = node.inputs() {
         let resolution = ui.weak(format!(
             "{} von {} aufgelöst",

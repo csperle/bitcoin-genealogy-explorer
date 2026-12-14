@@ -271,12 +271,15 @@ fn reports_no_historical_hits_only_for_confirmed_coverage() {
     load_history(&mut app);
     app.get_by_label("Keine historischen Treffer.");
     assert!(app.query_by_label(FIRST_LAYER).is_none());
+    assert!(app.query_by_label("Analyse-Statistik").is_none());
+    app.get_by_role_and_label(Role::Button, "Statistik").click();
+    app.run();
     app.get_by_label("Vollständig");
     assert!(app.query_by_label("Vorläufig").is_none());
 }
 
 #[test]
-fn keeps_the_graph_interactive_and_discards_a_cancelled_history_response() {
+fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     struct ControlledHistory {
         started: mpsc::Sender<(Vec<u8>, ChainCutoff)>,
         response: mpsc::Receiver<AddressHistory>,
@@ -307,6 +310,41 @@ fn keeps_the_graph_interactive_and_discards_a_cancelled_history_response() {
     let initial_start = analysis(app.state()).started_at();
     assert!((submitted_at..=before_response).contains(&initial_start));
 
+    let root = app.get_by_role_and_label(Role::Button, ROOT_A);
+    let initial_rect = root.rect();
+    root.click();
+    app.run();
+    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_role_and_label(Role::Button, "Vergrössern")
+        .click();
+    app.run();
+    assert!(
+        app.get_by_role_and_label(Role::Button, ROOT_A)
+            .rect()
+            .width()
+            > initial_rect.width()
+    );
+
+    let restarted_at = SystemTime::now();
+    submit_history(&mut app);
+    let (same_script, same_cutoff) = requests.recv_timeout(WORKER_TIMEOUT).unwrap();
+    assert_eq!(same_script, script);
+    assert_eq!(same_cutoff, cutoff);
+    app.get_by_label(HISTORY_LOADING);
+    assert!(app.query_by_label(ROOT_A).is_none());
+    assert!(app.query_by_label("Output #0  ·  Layer 0").is_none());
+    assert!(app.query_by_label(WELCOME_TITLE).is_none());
+    respond
+        .send(ExampleSource::default().history(&script, cutoff))
+        .unwrap();
+    finish_history(&mut app);
+    assert!(analysis(app.state()).started_at() >= restarted_at);
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, ROOT_A).rect(),
+        initial_rect
+    );
+    app.get_by_label("Wähle einen Output im Graphen aus.");
+
     let other_address = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa";
     let address_field = app.get_by_role_and_label(Role::TextInput, "Mainnet-Adresse");
     address_field.click();
@@ -315,26 +353,14 @@ fn keeps_the_graph_interactive_and_discards_a_cancelled_history_response() {
     app.event(egui::Event::Text(other_address.to_owned()));
     app.run();
     submit_history(&mut app);
-    let (script, cutoff) = requests.recv_timeout(WORKER_TIMEOUT).unwrap();
+    let (other_script, cutoff) = requests.recv_timeout(WORKER_TIMEOUT).unwrap();
     assert_eq!(
-        hex::encode(script),
+        hex::encode(other_script),
         "76a91462e907b15cbf27d5425399ebf6f0fb50ebb88f1888ac"
     );
     assert_eq!(cutoff, example::CUTOFF);
     app.get_by_label(HISTORY_LOADING);
-    let root = app.get_by_role_and_label(Role::Button, ROOT_A);
-    let initial_size = root.rect().size();
-    root.click();
-    app.run();
-    app.get_by_label("Output #0  ·  Layer 0");
-    app.get_by_role_and_label(Role::Button, "Vergrössern")
-        .click();
-    app.run();
-    let zoomed_size = app
-        .get_by_role_and_label(Role::Button, ROOT_A)
-        .rect()
-        .size();
-    assert!(zoomed_size.x > initial_size.x);
+    assert!(app.query_by_label(ROOT_A).is_none());
 
     app.get_by_role_and_label(Role::Button, CANCEL_HISTORY)
         .click();
@@ -342,26 +368,38 @@ fn keeps_the_graph_interactive_and_discards_a_cancelled_history_response() {
     app.get_by_label("Abbruch angefordert …");
     assert!(app.query_by_label(HISTORY_LOADING).is_none());
     assert!(app.query_by_label(CANCEL_HISTORY).is_none());
-    let empty_history = || AddressHistory {
-        cutoff,
-        outputs: Vec::new(),
-        status: HistoryStatus::CompleteAccordingToSource,
-    };
-    respond.send(empty_history()).unwrap();
+    respond
+        .send(ExampleSource::default().history(&script, cutoff))
+        .unwrap();
     finish_history(&mut app);
-    assert_eq!(analysis(app.state()).address(), example::ADDRESS);
-    assert_eq!(analysis(app.state()).started_at(), initial_start);
-    app.get_by_label("Output #0  ·  Layer 0");
-    assert_eq!(
-        app.get_by_role_and_label(Role::Button, ROOT_A)
-            .rect()
-            .size(),
-        zoomed_size
-    );
+    assert_eq!(analysis(app.state()).address(), other_address);
+    assert!(!analysis(app.state()).can_trace());
+    app.get_by_label("Abruf der Historie abgebrochen.");
+    assert!(app.query_by_label(ROOT_A).is_none());
+    assert!(app.query_by_label("Keine historischen Treffer.").is_none());
 
     submit_history(&mut app);
     requests.recv_timeout(WORKER_TIMEOUT).unwrap();
-    respond.send(empty_history()).unwrap();
+    respond
+        .send(AddressHistory {
+            cutoff,
+            outputs: Vec::new(),
+            status: HistoryStatus::Interrupted(HistoryIssue::Unavailable),
+        })
+        .unwrap();
+    finish_history(&mut app);
+    assert_eq!(analysis(app.state()).address(), other_address);
+    app.get_by_label("Abruf der Historie unterbrochen. Keine Daten aus der Quelle verfügbar.");
+
+    submit_history(&mut app);
+    requests.recv_timeout(WORKER_TIMEOUT).unwrap();
+    respond
+        .send(AddressHistory {
+            cutoff,
+            outputs: Vec::new(),
+            status: HistoryStatus::CompleteAccordingToSource,
+        })
+        .unwrap();
     finish_history(&mut app);
     assert_eq!(analysis(app.state()).address(), other_address);
     app.get_by_label("Keine historischen Treffer.");
@@ -1188,6 +1226,10 @@ fn output_details_expose_sections_counts_and_known_paths() {
     let mut app = example_harness();
     app.set_size(vec2(DEFAULT_WINDOW_SIZE[0], 1100.0));
     app.run();
+    app.get_by_role_and_label(Role::Button, ROOT_A).click();
+    app.run();
+    app.get_by_label("Ausgabestatus am Stichtag (Block 840’101)");
+    app.get_by_label("Ausgabestatus unbekannt");
     for layer in [FIRST_LAYER, SECOND_LAYER] {
         trace_layer(&mut app, layer);
     }
@@ -1203,6 +1245,7 @@ fn output_details_expose_sections_counts_and_known_paths() {
         app.get_by_label(section);
     }
     app.get_by_label("Untersucht");
+    app.get_by_label("Ausgabestatus unbekannt");
     assert_row_value(&app, "Bekannte Pfade", "1");
     assert_row_value(&app, "Kürzester Pfad", "0 Schritte");
     let copy = app.get_by_role_and_label(Role::Button, "Bitcoin-Adresse kopieren");
@@ -1221,11 +1264,13 @@ fn output_details_expose_sections_counts_and_known_paths() {
     assert_row_value(&app, "Tatsächliche Transaktions-Inputs", "1");
     assert_row_value(&app, "Kanten zu Vorgänger-Outputs", "1");
     assert_row_value(&app, "Anliegende Graphkanten gesamt", "3");
+    app.get_by_label("Ausgabe belegt");
     app.get_by_role_and_label(Role::Button, COINBASE).click();
     app.run();
     assert_row_value(&app, "3,125 BTC", "312’500’000 Satoshis");
     assert_row_value(&app, "Kanten zu Vorgänger-Outputs", "0");
     assert_row_value(&app, "Anliegende Graphkanten gesamt", "2");
+    app.get_by_label("Ausgabe belegt");
     assert_row_value(&app, "Bekannte Pfade", "4");
     assert_row_value(&app, "Kürzester Pfad", "2 Schritte");
     assert_row_value(&app, "Längster Pfad", "2 Schritte");

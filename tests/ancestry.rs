@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bitcoin_genealogy_explorer::{
     Ancestry, CoinbaseSummary, DatedCoinbase, HistoricalTransaction, Inspection, LayerProgress,
-    OpenReason, OutPoint, Output, OutputId, Source, SpendStatus,
+    OpenReason, OutPoint, Output, OutputId, Source,
 };
 
 #[derive(Default)]
@@ -417,7 +417,6 @@ fn keeps_a_root_in_layer_zero_when_it_is_also_an_ancestor() {
     assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 1)]);
     assert_eq!(graph.nodes()[1].layer, 0);
     assert!(graph.nodes()[1].is_root);
-    assert_eq!(graph.nodes()[1].spend_status(), SpendStatus::Spent);
     assert!(graph.paths_complete());
     assert_eq!(graph.shared_ancestors(), [false, true]);
     let paths = graph.path_statistics(1).unwrap();

@@ -4,7 +4,7 @@ use bitcoin::{
 };
 use bitcoin_genealogy_explorer::{
     AddressHistory, AddressHistorySource, ChainCutoff, HistoricalTransaction, HistoryIssue,
-    HistoryStatus, OpenReason, OutPoint, Output, OutputId, OutputMetadata, Source, SpendStatus,
+    HistoryStatus, OpenReason, OutPoint, Output, OutputId, OutputMetadata, Source,
 };
 
 pub(crate) const ADDRESS: &str = "bc1zzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygsjg4mh7";
@@ -109,18 +109,12 @@ impl ExampleSource {
     fn output(&self, slot: usize, index: u32) -> Option<Output> {
         let transaction = &self.transactions[slot];
         let output = transaction.output.get(index as usize)?;
-        let txid = transaction.compute_txid();
-        let outpoint = bitcoin::OutPoint::new(txid, index);
-        let spent = self.transactions[slot + 1..]
-            .iter()
-            .flat_map(|spender| &spender.input)
-            .any(|input| input.previous_output == outpoint);
         Some(Output {
             id: OutputId {
                 transaction: occurrence(slot),
                 index,
             },
-            txid: txid_bytes(txid),
+            txid: txid_bytes(transaction.compute_txid()),
             block_height: block_height(slot),
             coinbase: transaction.is_coinbase(),
             metadata: OutputMetadata {
@@ -129,11 +123,6 @@ impl ExampleSource {
                 block_time: Some(COINBASE_TIME + (block_height(slot) - COINBASE_HEIGHT) * 600),
                 input_count: Some(transaction.input.len()),
                 output_count: Some(transaction.output.len()),
-                spend_status: if spent {
-                    SpendStatus::Spent
-                } else {
-                    SpendStatus::Unspent
-                },
             },
         })
     }

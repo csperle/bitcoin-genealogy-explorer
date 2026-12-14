@@ -5,8 +5,8 @@ use std::sync::{
 };
 
 use bitcoin_genealogy_explorer::{
-    AddressHistorySource, Analysis, ChainCutoff, HistoryIssue, HistoryProgress, HistoryRequest,
-    HistoryStatus, MainnetAddressError, Source,
+    AddressHistorySource, Analysis, ChainCutoff, HistoryProgress, HistoryRequest,
+    MainnetAddressError, Source,
 };
 use eframe::egui;
 
@@ -136,6 +136,9 @@ impl ExplorerApp {
         match HistoryRequest::new(&self.address, self.config.cutoff) {
             Ok(request) => {
                 self.address_error = None;
+                self.analysis = None;
+                self.graph_view.reset_analysis();
+                self.statistics_open = false;
                 let loader = self.history_loader.as_ref().expect("idle history worker");
                 let cancelled = Arc::new(AtomicBool::new(false));
                 let job = HistoryJob {
@@ -156,11 +159,7 @@ impl ExplorerApp {
     }
 
     fn poll_history(&mut self, context: &egui::Context) {
-        let HistoryLoad::Running {
-            cancelled,
-            progress,
-        } = &mut self.history_load
-        else {
+        let HistoryLoad::Running { progress, .. } = &mut self.history_load else {
             return;
         };
         let loader = self.history_loader.as_ref().expect("active history worker");
@@ -168,15 +167,8 @@ impl ExplorerApp {
             match loader.events.try_recv() {
                 Ok(HistoryEvent::Progress(update)) => *progress = Some(update),
                 Ok(HistoryEvent::Finished(analysis)) => {
-                    let cancelled_report = analysis.history_status()
-                        == HistoryStatus::Interrupted(HistoryIssue::Cancelled);
-                    if !cancelled.load(Ordering::Relaxed)
-                        || (cancelled_report
-                            && (!analysis.graph().nodes().is_empty() || self.analysis.is_none()))
-                    {
-                        self.graph_view.reset_analysis(analysis.graph());
-                        self.analysis = Some(analysis);
-                    }
+                    self.graph_view.update_layout(analysis.graph());
+                    self.analysis = Some(analysis);
                     self.history_load = HistoryLoad::Idle;
                     context.request_repaint();
                     return;
@@ -192,7 +184,7 @@ impl ExplorerApp {
     }
 
     fn trace_layer(&mut self, layer: usize) {
-        if !matches!(self.layer_trace, LayerTrace::Idle) || self.history_load.is_running() {
+        if !matches!(self.layer_trace, LayerTrace::Idle) {
             return;
         }
         let Some(analysis) = self
@@ -404,13 +396,16 @@ impl eframe::App for ExplorerApp {
                         self.address.trim(),
                         &mut self.graph_view,
                         &self.layer_trace,
-                        self.history_load.is_running(),
                         &mut self.statistics_open,
                     );
                     if let Some(layer) = requested_layer {
                         self.trace_layer(layer);
                         ui.ctx().request_repaint();
                     }
+                } else if self.history_load.is_running() {
+                    theme::panel(theme::CANVAS).show(ui, |ui| {
+                        ui.set_min_size(ui.available_size());
+                    });
                 } else {
                     self.welcome(ui);
                 }

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::{Output, SpendStatus};
+use crate::Output;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct HistoricalTransaction {
@@ -116,17 +116,9 @@ pub struct Node {
     pub layer: usize,
     pub is_root: bool,
     pub inspection: Inspection,
-    spent_in_graph: bool,
 }
 
 impl Node {
-    pub fn spend_status(&self) -> SpendStatus {
-        match self.output.metadata.spend_status {
-            SpendStatus::Unknown if self.spent_in_graph => SpendStatus::Spent,
-            status => status,
-        }
-    }
-
     pub fn inputs(&self) -> Option<&[Input]> {
         match &self.inspection {
             Inspection::Inputs(inputs) => Some(inputs),
@@ -367,7 +359,7 @@ impl Ancestry {
         if !earlier || reference.txid != candidate.txid || reference.index != candidate.id.index {
             return Err(OpenReason::Inconsistent);
         }
-        let index = if let Some(&index) = self.indices.get(&candidate.id) {
+        if let Some(&index) = self.indices.get(&candidate.id) {
             let output = &mut self.nodes[index].output;
             if output.txid != candidate.txid
                 || output.block_height != candidate.block_height
@@ -376,12 +368,10 @@ impl Ancestry {
                 return Err(OpenReason::Inconsistent);
             }
             output.metadata.fill_missing(candidate.metadata);
-            index
+            Ok(index)
         } else {
-            self.insert(candidate, false)
-        };
-        self.nodes[index].spent_in_graph = true;
-        Ok(index)
+            Ok(self.insert(candidate, false))
+        }
     }
 
     fn insert(&mut self, output: Output, is_root: bool) -> usize {
@@ -390,7 +380,6 @@ impl Ancestry {
             self.nodes.push(Node {
                 layer: if is_root { 0 } else { usize::MAX },
                 is_root,
-                spent_in_graph: false,
                 inspection: if output.coinbase {
                     Inspection::Coinbase
                 } else {

@@ -21,7 +21,6 @@ pub(super) fn show(
     draft_address: &str,
     view: &mut GraphView,
     trace: &LayerTrace,
-    history_running: bool,
     statistics_open: &mut bool,
 ) -> Option<usize> {
     let graph = analysis.graph();
@@ -53,8 +52,7 @@ pub(super) fn show(
             ui.horizontal_wrapped(|ui| {
                 if can_trace && !graph.nodes().is_empty() {
                     let requested = match trace {
-                        LayerTrace::Idle if !history_running => layer_controls(ui, graph),
-                        LayerTrace::Idle => None,
+                        LayerTrace::Idle => layer_controls(ui, graph),
                         LayerTrace::Running {
                             layer,
                             cancelled,
