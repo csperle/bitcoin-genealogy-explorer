@@ -10,7 +10,9 @@ pub use address_history::{
     AddressHistory, AddressHistorySource, ChainCutoff, HistoryIssue, HistoryProgress,
     HistoryStatus, MainnetAddressError, load_address_history,
 };
-pub use analysis::{Analysis, HistoryRequest};
+pub use analysis::{
+    Analysis, AnalysisHistorySource, AnalysisStart, AnalysisStartProgress, HistoryRequest,
+};
 pub use ancestry::{
     Ancestry, HistoricalTransaction, Input, Inspection, LayerProgress, Node, OpenReason, OutPoint,
     OutputId, Source,

@@ -8,17 +8,19 @@ use std::{
     thread,
 };
 
-use bitcoin_genealogy_explorer::{AddressHistorySource, Analysis, HistoryProgress, HistoryRequest};
+use bitcoin_genealogy_explorer::{
+    Analysis, AnalysisHistorySource, AnalysisStart, AnalysisStartProgress, HistoryStatus,
+};
 use eframe::egui;
 
 pub(super) struct HistoryJob {
-    pub(super) request: HistoryRequest,
+    pub(super) request: AnalysisStart,
     pub(super) cancelled: Arc<AtomicBool>,
 }
 
 pub(super) enum HistoryEvent {
-    Progress(HistoryProgress),
-    Finished(Arc<Analysis>),
+    Progress(AnalysisStartProgress),
+    Finished(Result<Arc<Analysis>, HistoryStatus>),
 }
 
 pub(super) struct HistoryLoader {
@@ -28,7 +30,7 @@ pub(super) struct HistoryLoader {
 
 impl HistoryLoader {
     pub(super) fn new(
-        mut source: Box<dyn AddressHistorySource + Send>,
+        mut source: Box<dyn AnalysisHistorySource + Send>,
         context: egui::Context,
     ) -> std::io::Result<Self> {
         let (requests, pending) = mpsc::channel::<HistoryJob>();
@@ -49,7 +51,7 @@ impl HistoryLoader {
                         return;
                     };
                     if updates
-                        .send(HistoryEvent::Finished(Arc::new(analysis)))
+                        .send(HistoryEvent::Finished(analysis.map(Arc::new)))
                         .is_err()
                     {
                         return;

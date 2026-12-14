@@ -1,35 +1,89 @@
-use std::{sync::atomic::AtomicBool, time::SystemTime};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::SystemTime,
+};
 
 use bitcoin::ScriptBuf;
 
 use crate::{
     AddressHistory, AddressHistorySource, Ancestry, ChainCutoff, CoinbaseDistribution,
-    CoinbaseSummary, GraphStatistics, HistoryProgress, HistoryStatus, LayerProgress,
+    CoinbaseSummary, GraphStatistics, HistoryIssue, HistoryProgress, HistoryStatus, LayerProgress,
     MainnetAddressError, Source, address_history::mainnet_output_script,
 };
 
-/// A validated history request that retains its cutoff and age reference while queued.
-pub struct HistoryRequest {
+/// Supplies the cutoff and address history for a new analysis.
+pub trait AnalysisHistorySource: AddressHistorySource {
+    fn latest_cutoff(&mut self, cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnalysisStartProgress {
+    CutoffResolved(ChainCutoff),
+    History(HistoryProgress),
+}
+
+/// A validated new analysis with its age reference captured before any source lookup.
+pub struct AnalysisStart {
     address: String,
     script: ScriptBuf,
-    cutoff: ChainCutoff,
     started_at: SystemTime,
 }
 
-impl HistoryRequest {
-    pub fn new(address: &str, cutoff: ChainCutoff) -> Result<Self, MainnetAddressError> {
+impl AnalysisStart {
+    pub fn new(address: &str) -> Result<Self, MainnetAddressError> {
         let started_at = SystemTime::now();
         let address = address.trim();
         Ok(Self {
             address: address.to_owned(),
             script: mainnet_output_script(address)?,
-            cutoff,
             started_at,
         })
     }
 
+    /// Resolves the cutoff and loads layer zero on the calling worker.
+    /// An error here means the cutoff could not be established.
+    pub fn load_cancellable(
+        self,
+        source: &mut dyn AnalysisHistorySource,
+        cancelled: &AtomicBool,
+        mut report_progress: impl FnMut(AnalysisStartProgress),
+    ) -> Result<Analysis, HistoryStatus> {
+        let cancelled_status = HistoryStatus::Interrupted(HistoryIssue::Cancelled);
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(cancelled_status);
+        }
+        let cutoff = source.latest_cutoff(cancelled);
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(cancelled_status);
+        }
+        let cutoff = cutoff?;
+        report_progress(AnalysisStartProgress::CutoffResolved(cutoff));
+        Ok(HistoryRequest {
+            start: self,
+            cutoff,
+        }
+        .load_cancellable(source, cancelled, |progress| {
+            report_progress(AnalysisStartProgress::History(progress));
+        }))
+    }
+}
+
+/// A validated history request that retains its cutoff and age reference while queued.
+pub struct HistoryRequest {
+    start: AnalysisStart,
+    cutoff: ChainCutoff,
+}
+
+impl HistoryRequest {
+    pub fn new(address: &str, cutoff: ChainCutoff) -> Result<Self, MainnetAddressError> {
+        Ok(Self {
+            start: AnalysisStart::new(address)?,
+            cutoff,
+        })
+    }
+
     pub fn load(self, source: &mut dyn AddressHistorySource) -> Analysis {
-        let history = source.history(self.script.as_bytes(), self.cutoff);
+        let history = source.history(self.start.script.as_bytes(), self.cutoff);
         self.into_analysis(history)
     }
 
@@ -40,7 +94,7 @@ impl HistoryRequest {
         mut report_progress: impl FnMut(HistoryProgress),
     ) -> Analysis {
         let history = source.history_cancellable(
-            self.script.as_bytes(),
+            self.start.script.as_bytes(),
             self.cutoff,
             cancelled,
             &mut report_progress,
@@ -51,10 +105,10 @@ impl HistoryRequest {
     fn into_analysis(self, history: AddressHistory) -> Analysis {
         let graph = Ancestry::new(history.outputs);
         Analysis {
-            address: self.address,
+            address: self.start.address,
             cutoff: history.cutoff,
             history_status: history.status,
-            started_at: self.started_at,
+            started_at: self.start.started_at,
             statistics: graph.statistics(),
             coinbase_summary: graph.coinbase_summary(),
             graph,

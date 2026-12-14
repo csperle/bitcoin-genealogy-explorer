@@ -243,7 +243,7 @@ fn show_path_status(ui: &mut egui::Ui, graph: &Ancestry) {
     }
 }
 
-fn history_issue(issue: HistoryIssue) -> String {
+pub(super) fn history_issue(issue: HistoryIssue) -> String {
     match issue {
         HistoryIssue::Cancelled => "Abruf der Historie abgebrochen.".to_owned(),
         HistoryIssue::Unavailable => "Keine Daten aus der Quelle verfügbar.".to_owned(),

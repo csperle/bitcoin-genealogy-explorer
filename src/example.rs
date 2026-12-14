@@ -1,10 +1,13 @@
+use std::sync::atomic::AtomicBool;
+
 use bitcoin::{
     Address, Amount, Network, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, Witness,
     absolute, hashes::Hash, script::Builder, transaction,
 };
 use bitcoin_genealogy_explorer::{
-    AddressHistory, AddressHistorySource, ChainCutoff, HistoricalTransaction, HistoryIssue,
-    HistoryStatus, OpenReason, OutPoint, Output, OutputId, OutputMetadata, Source,
+    AddressHistory, AddressHistorySource, AnalysisHistorySource, ChainCutoff,
+    HistoricalTransaction, HistoryIssue, HistoryStatus, OpenReason, OutPoint, Output, OutputId,
+    OutputMetadata, Source,
 };
 
 pub(crate) const ADDRESS: &str = "bc1zzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygsjg4mh7";
@@ -189,6 +192,12 @@ impl AddressHistorySource for ExampleSource {
             outputs,
             status,
         }
+    }
+}
+
+impl AnalysisHistorySource for ExampleSource {
+    fn latest_cutoff(&mut self, _cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
+        Ok(CUTOFF)
     }
 }
 

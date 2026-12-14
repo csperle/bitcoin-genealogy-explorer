@@ -23,7 +23,6 @@ fn main() -> eframe::Result {
                 &creation.egui_ctx,
                 DesktopConfig {
                     initial_address: example::ADDRESS,
-                    cutoff: example::CUTOFF,
                     source_label: "Offline-Beispiel",
                 },
                 Box::new(ExampleSource::default()),

@@ -12,7 +12,7 @@ pub use http_transport::HttpTransport;
 
 use std::sync::atomic::AtomicBool;
 
-use crate::{ChainCutoff, HistoryStatus};
+use crate::{AnalysisHistorySource, ChainCutoff, HistoryStatus};
 
 use self::client::Client;
 
@@ -33,5 +33,11 @@ impl<T: Transport> Esplora<T> {
     /// Run outside the UI thread when using an HTTP transport.
     pub fn latest_cutoff(&mut self, cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
         Client::new(&mut self.transport, cancelled).latest_cutoff()
+    }
+}
+
+impl<T: Transport> AnalysisHistorySource for Esplora<T> {
+    fn latest_cutoff(&mut self, cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
+        Esplora::latest_cutoff(self, cancelled)
     }
 }

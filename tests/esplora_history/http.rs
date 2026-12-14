@@ -9,7 +9,9 @@ use std::{
     time::Duration,
 };
 
-use bitcoin_genealogy_explorer::{ChainCutoff, HistoryRequest, esplora::HttpTransport};
+use bitcoin_genealogy_explorer::{
+    AnalysisStart, AnalysisStartProgress, ChainCutoff, HistoryRequest, esplora::HttpTransport,
+};
 use serde_json::json;
 
 use super::{
@@ -36,48 +38,68 @@ fn reads_a_new_cutoff_for_each_start_and_keeps_the_original_for_retries() {
     history.page(None, &[at_block(payment, 102), at_block(coinbase, 101)]);
     history.block_txids(101, [1]);
     history.block_txids(102, [2]);
-    let mut tip = Some(CUTOFF);
+    let mut tip = CUTOFF;
+    let mut awaiting_block = None;
     with_server(
         |path, stream| {
             if path == TIP_PATH {
-                let current = tip.expect("unexpected tip request");
-                reply(
-                    stream,
-                    format!("{}\n", hex::encode(current.hash)).as_bytes(),
-                );
-                // Simulate the chain advancing before the client fetches the block details.
-                tip = (current == CUTOFF).then_some(NEW_CUTOFF);
-            } else if path == block_path(CUTOFF) {
-                assert_eq!(tip, Some(NEW_CUTOFF));
-                reply_block(stream, CUTOFF);
-            } else if path == block_path(NEW_CUTOFF) {
-                reply_block(stream, NEW_CUTOFF);
+                assert!(awaiting_block.replace(tip).is_none());
+                reply(stream, format!("{}\n", hex::encode(tip.hash)).as_bytes());
+            } else if let Some(cutoff) = awaiting_block.take() {
+                assert_eq!(path, block_path(cutoff));
+                reply_block(stream, cutoff);
             } else {
+                // The history includes a payment mined after the first cutoff was fixed.
+                tip = NEW_CUTOFF;
                 reply(stream, &history.get(path).unwrap());
             }
         },
         |base_url| {
             let mut source = Esplora::new(HttpTransport::new(base_url, REQUEST_TIMEOUT).unwrap());
             let cancelled = AtomicBool::new(false);
-            let first_cutoff = source.latest_cutoff(&cancelled).unwrap();
-            assert_eq!(first_cutoff, CUTOFF);
-            let first = HistoryRequest::new(ADDRESS, first_cutoff)
+            let mut progress = Vec::new();
+            let first = AnalysisStart::new(ADDRESS)
                 .unwrap()
-                .load(&mut source);
+                .load_cancellable(&mut source, &cancelled, |update| progress.push(update))
+                .unwrap();
+            assert_eq!(first.cutoff(), CUTOFF);
             assert!(first.can_trace());
             assert_eq!(first.graph().nodes().len(), 2);
+            assert!(
+                first
+                    .graph()
+                    .nodes()
+                    .iter()
+                    .all(|node| node.output.block_height == CUTOFF.height)
+            );
+            assert_eq!(
+                progress,
+                [
+                    AnalysisStartProgress::CutoffResolved(CUTOFF),
+                    AnalysisStartProgress::History(HistoryProgress {
+                        verified_pages: 1,
+                        starting_outputs: 2,
+                    }),
+                ]
+            );
 
-            let second_cutoff = source.latest_cutoff(&cancelled).unwrap();
-            assert_eq!(second_cutoff, NEW_CUTOFF);
-            let second = HistoryRequest::new(ADDRESS, second_cutoff)
+            let second = AnalysisStart::new(ADDRESS)
                 .unwrap()
-                .load(&mut source);
+                .load_cancellable(&mut source, &cancelled, |_| {})
+                .unwrap();
             assert_eq!(second.cutoff(), NEW_CUTOFF);
             assert!(second.can_trace());
             assert_eq!(second.graph().nodes().len(), 3);
+            assert!(
+                second
+                    .graph()
+                    .nodes()
+                    .iter()
+                    .any(|node| node.output.block_height == NEW_CUTOFF.height)
+            );
 
             let retry = load_address_history(ADDRESS, first.cutoff(), &mut source).unwrap();
-            assert_eq!(retry.cutoff, first_cutoff);
+            assert_eq!(retry.cutoff, first.cutoff());
             assert_eq!(retry.status, first.history_status());
             assert!(
                 retry
@@ -123,8 +145,13 @@ fn rejects_invalid_or_inconsistent_cutoff_responses() {
                 .chain([HistoryIssue::InconsistentHistory])
             {
                 assert_eq!(
-                    source.latest_cutoff(&AtomicBool::new(false)),
-                    Err(HistoryStatus::Unverifiable(issue))
+                    AnalysisStart::new(ADDRESS)
+                        .unwrap()
+                        .load_cancellable(&mut source, &AtomicBool::new(false), |_| {
+                            panic!("invalid cutoff must not report progress")
+                        })
+                        .err(),
+                    Some(HistoryStatus::Unverifiable(issue))
                 );
             }
         },
@@ -150,7 +177,14 @@ fn cancels_an_in_flight_cutoff_request() {
             let cancelled = AtomicBool::new(false);
             let (finished, result) = mpsc::channel();
             thread::scope(|scope| {
-                scope.spawn(|| finished.send(source.latest_cutoff(&cancelled)).unwrap());
+                scope.spawn(|| {
+                    let outcome = AnalysisStart::new(ADDRESS).unwrap().load_cancellable(
+                        &mut source,
+                        &cancelled,
+                        |_| panic!("cancelled cutoff must not report progress"),
+                    );
+                    finished.send(outcome.err()).unwrap();
+                });
                 let actual = (|| {
                     in_flight.recv_timeout(WAIT)?;
                     cancelled.store(true, Ordering::Relaxed);
@@ -159,7 +193,7 @@ fn cancels_an_in_flight_cutoff_request() {
                 release.send(()).unwrap();
                 assert_eq!(
                     actual.expect("cutoff lookup must return before server release"),
-                    Err(HistoryStatus::Interrupted(HistoryIssue::Cancelled))
+                    Some(HistoryStatus::Interrupted(HistoryIssue::Cancelled))
                 );
             });
         },

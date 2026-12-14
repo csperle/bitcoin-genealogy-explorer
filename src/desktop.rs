@@ -5,8 +5,8 @@ use std::sync::{
 };
 
 use bitcoin_genealogy_explorer::{
-    AddressHistorySource, Analysis, ChainCutoff, HistoryProgress, HistoryRequest,
-    MainnetAddressError, Source,
+    Analysis, AnalysisHistorySource, AnalysisStart, AnalysisStartProgress, ChainCutoff,
+    HistoryIssue, HistoryProgress, HistoryStatus, MainnetAddressError, Source,
 };
 use eframe::egui;
 
@@ -31,6 +31,7 @@ use layer_worker::{LayerRequest, LayerTrace, LayerWorker};
 pub(crate) const APP_TITLE: &str = "Bitcoin Genealogy Explorer";
 pub(crate) const DEFAULT_WINDOW_SIZE: [f32; 2] = [1242.0, 720.0];
 const LOAD_HISTORY: &str = "Historie laden";
+const CUTOFF_LOADING: &str = "Stichtag wird ermittelt …";
 const HISTORY_LOADING: &str = "Historie wird geladen …";
 const CANCEL_HISTORY: &str = "Abbrechen";
 const WELCOME_TITLE: &str = "Entdecke die Herkunft von Bitcoin";
@@ -58,7 +59,6 @@ fn load_icon_texture(
 
 pub(crate) struct DesktopConfig {
     pub(crate) initial_address: &'static str,
-    pub(crate) cutoff: ChainCutoff,
     pub(crate) source_label: &'static str,
 }
 
@@ -66,14 +66,20 @@ enum HistoryLoad {
     Idle,
     Running {
         cancelled: Arc<AtomicBool>,
+        cutoff: Option<ChainCutoff>,
         progress: Option<HistoryProgress>,
     },
+    CutoffFailed(HistoryStatus),
     Unavailable,
 }
 
 impl HistoryLoad {
     fn is_running(&self) -> bool {
         matches!(self, Self::Running { .. })
+    }
+
+    fn can_start(&self) -> bool {
+        matches!(self, Self::Idle | Self::CutoffFailed(_))
     }
 }
 
@@ -96,7 +102,7 @@ impl ExplorerApp {
     pub(crate) fn new(
         context: &egui::Context,
         config: DesktopConfig,
-        history_source: Box<dyn AddressHistorySource + Send>,
+        history_source: Box<dyn AnalysisHistorySource + Send>,
         ancestry_source: Box<dyn Source + Send>,
     ) -> Self {
         let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/title-icon.png"))
@@ -130,10 +136,10 @@ impl ExplorerApp {
     }
 
     fn load_history(&mut self) {
-        if !matches!(self.history_load, HistoryLoad::Idle) || self.layer_trace.is_running() {
+        if !self.history_load.can_start() || self.layer_trace.is_running() {
             return;
         }
-        match HistoryRequest::new(&self.address, self.config.cutoff) {
+        match AnalysisStart::new(&self.address) {
             Ok(request) => {
                 self.address_error = None;
                 self.analysis = None;
@@ -148,6 +154,7 @@ impl ExplorerApp {
                 self.history_load = if loader.requests.send(job).is_ok() {
                     HistoryLoad::Running {
                         cancelled,
+                        cutoff: None,
                         progress: None,
                     }
                 } else {
@@ -159,17 +166,30 @@ impl ExplorerApp {
     }
 
     fn poll_history(&mut self, context: &egui::Context) {
-        let HistoryLoad::Running { progress, .. } = &mut self.history_load else {
+        let HistoryLoad::Running {
+            cutoff, progress, ..
+        } = &mut self.history_load
+        else {
             return;
         };
         let loader = self.history_loader.as_ref().expect("active history worker");
         loop {
             match loader.events.try_recv() {
-                Ok(HistoryEvent::Progress(update)) => *progress = Some(update),
-                Ok(HistoryEvent::Finished(analysis)) => {
+                Ok(HistoryEvent::Progress(AnalysisStartProgress::CutoffResolved(block))) => {
+                    *cutoff = Some(block);
+                }
+                Ok(HistoryEvent::Progress(AnalysisStartProgress::History(update))) => {
+                    *progress = Some(update);
+                }
+                Ok(HistoryEvent::Finished(Ok(analysis))) => {
                     self.graph_view.update_layout(analysis.graph());
                     self.analysis = Some(analysis);
                     self.history_load = HistoryLoad::Idle;
+                    context.request_repaint();
+                    return;
+                }
+                Ok(HistoryEvent::Finished(Err(status))) => {
+                    self.history_load = HistoryLoad::CutoffFailed(status);
                     context.request_repaint();
                     return;
                 }
@@ -268,8 +288,7 @@ impl ExplorerApp {
                             self.address_error = None;
                         }
                         ui.add_enabled_ui(
-                            matches!(self.history_load, HistoryLoad::Idle)
-                                && !self.layer_trace.is_running(),
+                            self.history_load.can_start() && !self.layer_trace.is_running(),
                             |ui| {
                                 ui.add_sized(
                                     [button_width, ui.spacing().interact_size.y],
@@ -285,18 +304,24 @@ impl ExplorerApp {
                     .inner;
                 if submitted {
                     self.load_history();
+                    ui.ctx().request_repaint();
                 }
                 match &self.history_load {
                     HistoryLoad::Idle => {}
                     HistoryLoad::Running {
                         cancelled,
+                        cutoff,
                         progress,
                     } => {
                         ui.horizontal_wrapped(|ui| {
                             if cancelled.load(Ordering::Relaxed) {
                                 ui.weak("Abbruch angefordert …");
                             } else {
-                                ui.label(HISTORY_LOADING);
+                                ui.label(if cutoff.is_some() {
+                                    HISTORY_LOADING
+                                } else {
+                                    CUTOFF_LOADING
+                                });
                                 if ui.button(CANCEL_HISTORY).clicked() {
                                     cancelled.store(true, Ordering::Relaxed);
                                     ui.ctx().request_repaint();
@@ -310,6 +335,25 @@ impl ExplorerApp {
                                 ));
                             }
                         });
+                    }
+                    HistoryLoad::CutoffFailed(status) => {
+                        let message = match status {
+                            HistoryStatus::Unverifiable(HistoryIssue::Cancelled)
+                            | HistoryStatus::Interrupted(HistoryIssue::Cancelled) => {
+                                "Ermittlung des Stichtags abgebrochen.".to_owned()
+                            }
+                            HistoryStatus::Unverifiable(issue)
+                            | HistoryStatus::Interrupted(issue) => {
+                                format!(
+                                    "Stichtag konnte nicht ermittelt werden. {}",
+                                    analysis_view::history_issue(*issue)
+                                )
+                            }
+                            HistoryStatus::CompleteAccordingToSource => {
+                                "Stichtag konnte nicht ermittelt werden.".to_owned()
+                            }
+                        };
+                        ui.colored_label(theme::ERROR, message);
                     }
                     HistoryLoad::Unavailable => {
                         ui.colored_label(theme::ERROR, "Die Historienabfrage ist nicht verfügbar.");
@@ -357,6 +401,21 @@ impl ExplorerApp {
             });
         });
     }
+
+    fn source_status(&self) -> String {
+        let cutoff = match &self.history_load {
+            HistoryLoad::Running { cutoff, .. } => *cutoff,
+            _ => self.analysis.as_ref().map(|analysis| analysis.cutoff()),
+        };
+        match cutoff {
+            Some(block) => format!(
+                "{}  ·  Stichtag: Block {}",
+                self.config.source_label,
+                output_format::number(block.height)
+            ),
+            None => self.config.source_label.to_owned(),
+        }
+    }
 }
 
 impl eframe::App for ExplorerApp {
@@ -365,11 +424,9 @@ impl eframe::App for ExplorerApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::BACKGROUND).inner_margin(14))
             .show(ui, |ui| {
-                let source = format!(
-                    "{}  ·  Stichtag: Block {}",
-                    self.config.source_label,
-                    output_format::number(self.config.cutoff.height)
-                );
+                self.poll_history(ui.ctx());
+                self.poll_layer(ui.ctx());
+                let source = self.source_status();
                 let wide_header = ui.available_width() >= 560.0;
                 ui.horizontal(|ui| {
                     ui.image((self.title_icon.id(), egui::Vec2::splat(28.0)));
@@ -384,8 +441,6 @@ impl eframe::App for ExplorerApp {
                     ui.weak(source);
                 }
                 ui.add_space(4.0);
-                self.poll_history(ui.ctx());
-                self.poll_layer(ui.ctx());
                 self.address_form(ui);
                 ui.add_space(4.0);
 
@@ -402,7 +457,9 @@ impl eframe::App for ExplorerApp {
                         self.trace_layer(layer);
                         ui.ctx().request_repaint();
                     }
-                } else if self.history_load.is_running() {
+                } else if self.history_load.is_running()
+                    || matches!(self.history_load, HistoryLoad::CutoffFailed(_))
+                {
                     theme::panel(theme::CANVAS).show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
                     });

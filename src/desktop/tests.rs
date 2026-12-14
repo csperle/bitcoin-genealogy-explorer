@@ -9,8 +9,7 @@ use std::{
 };
 
 use bitcoin_genealogy_explorer::{
-    AddressHistory, HistoricalTransaction, HistoryIssue, HistoryStatus, OpenReason, OutPoint,
-    Output,
+    AddressHistory, AddressHistorySource, HistoricalTransaction, OpenReason, OutPoint, Output,
 };
 use egui::{Role, vec2};
 
@@ -32,6 +31,38 @@ fn build_app(
     history: impl AddressHistorySource + Send + 'static,
     ancestry: impl Source + Send + 'static,
 ) -> Harness<'static, ExplorerApp> {
+    struct FixedCutoff<T>(T);
+
+    impl<T: AddressHistorySource> AddressHistorySource for FixedCutoff<T> {
+        fn history(&mut self, script: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+            self.0.history(script, cutoff)
+        }
+
+        fn history_cancellable(
+            &mut self,
+            script: &[u8],
+            cutoff: ChainCutoff,
+            cancelled: &AtomicBool,
+            report_progress: &mut dyn FnMut(HistoryProgress),
+        ) -> AddressHistory {
+            self.0
+                .history_cancellable(script, cutoff, cancelled, report_progress)
+        }
+    }
+
+    impl<T: AddressHistorySource> AnalysisHistorySource for FixedCutoff<T> {
+        fn latest_cutoff(&mut self, _cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
+            Ok(example::CUTOFF)
+        }
+    }
+
+    build_app_with_cutoff(FixedCutoff(history), ancestry)
+}
+
+fn build_app_with_cutoff(
+    history: impl AnalysisHistorySource + Send + 'static,
+    ancestry: impl Source + Send + 'static,
+) -> Harness<'static, ExplorerApp> {
     Harness::builder()
         .with_size(vec2(850.0, 620.0))
         .build_eframe(|creation| {
@@ -39,7 +70,6 @@ fn build_app(
                 &creation.egui_ctx,
                 DesktopConfig {
                     initial_address: example::ADDRESS,
-                    cutoff: example::CUTOFF,
                     source_label: "Offline-Beispiel",
                 },
                 Box::new(history),
@@ -55,13 +85,17 @@ fn submit_history(app: &mut Harness<'_, ExplorerApp>) {
     app.run();
 }
 
-fn finish_history(app: &mut Harness<'_, ExplorerApp>) {
+fn wait_for_history(app: &mut Harness<'_, ExplorerApp>) {
     let deadline = Instant::now() + WORKER_TIMEOUT;
     while app.state().history_load.is_running() {
         assert!(Instant::now() < deadline, "history request did not finish");
         thread::yield_now();
         app.run();
     }
+}
+
+fn finish_history(app: &mut Harness<'_, ExplorerApp>) {
+    wait_for_history(app);
     assert!(matches!(app.state().history_load, HistoryLoad::Idle));
 }
 
@@ -203,6 +237,104 @@ fn validates_address_input_before_calling_the_source() {
 }
 
 #[test]
+fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
+    struct ControlledCutoff {
+        started: mpsc::Sender<()>,
+        response: mpsc::Receiver<Result<ChainCutoff, HistoryStatus>>,
+        history_calls: Arc<AtomicUsize>,
+    }
+
+    impl AddressHistorySource for ControlledCutoff {
+        fn history(&mut self, script: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+            self.history_calls.fetch_add(1, Ordering::Relaxed);
+            let mut history = ExampleSource::default().history(script, example::CUTOFF);
+            history.cutoff = cutoff;
+            history
+        }
+    }
+
+    impl AnalysisHistorySource for ControlledCutoff {
+        fn latest_cutoff(&mut self, _cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
+            self.started.send(()).unwrap();
+            self.response.recv_timeout(WORKER_TIMEOUT).unwrap()
+        }
+    }
+
+    let (started, requests) = mpsc::channel();
+    let (respond, response) = mpsc::channel();
+    let history_calls = Arc::new(AtomicUsize::new(0));
+    let mut app = build_app_with_cutoff(
+        ControlledCutoff {
+            started,
+            response,
+            history_calls: Arc::clone(&history_calls),
+        },
+        ExampleSource::default(),
+    );
+
+    app.state_mut().address = "invalid".to_owned();
+    submit_history(&mut app);
+    app.get_by_label("Ungültige Bitcoin-Adresse.");
+    assert!(matches!(app.state().history_load, HistoryLoad::Idle));
+    assert!(requests.try_recv().is_err());
+    app.state_mut().address = example::ADDRESS.to_owned();
+
+    let before_start = SystemTime::now();
+    submit_history(&mut app);
+    requests.recv_timeout(WORKER_TIMEOUT).unwrap();
+    app.get_by_label(CUTOFF_LOADING);
+    let cutoff_pending_at = SystemTime::now();
+    respond.send(Ok(example::CUTOFF)).unwrap();
+    finish_history(&mut app);
+    assert!((before_start..=cutoff_pending_at).contains(&analysis(app.state()).started_at()));
+    let old_status = "Offline-Beispiel  ·  Stichtag: Block 840’101";
+    app.get_by_label(old_status);
+    app.get_by_role_and_label(Role::Button, ROOT_A);
+
+    submit_history(&mut app);
+    requests.recv_timeout(WORKER_TIMEOUT).unwrap();
+    app.run();
+    app.get_by_label(CUTOFF_LOADING);
+    assert!(app.query_by_label(old_status).is_none());
+    assert!(app.query_by_label(ROOT_A).is_none());
+    app.get_by_role_and_label(Role::Button, CANCEL_HISTORY)
+        .click();
+    app.run();
+    app.get_by_label("Abbruch angefordert …");
+    respond.send(Ok(example::CUTOFF)).unwrap();
+    wait_for_history(&mut app);
+    app.get_by_label("Ermittlung des Stichtags abgebrochen.");
+    assert!(app.state().analysis.is_none());
+    assert_eq!(history_calls.load(Ordering::Relaxed), 1);
+
+    submit_history(&mut app);
+    requests.recv_timeout(WORKER_TIMEOUT).unwrap();
+    respond
+        .send(Err(HistoryStatus::Unverifiable(
+            HistoryIssue::InvalidResponse,
+        )))
+        .unwrap();
+    wait_for_history(&mut app);
+    app.get_by_label(
+        "Stichtag konnte nicht ermittelt werden. Die Antwort der Quelle ist ungültig.",
+    );
+    assert!(app.state().analysis.is_none());
+    assert_eq!(history_calls.load(Ordering::Relaxed), 1);
+
+    submit_history(&mut app);
+    requests.recv_timeout(WORKER_TIMEOUT).unwrap();
+    let newer = ChainCutoff {
+        height: 840_102,
+        hash: [4; 32],
+    };
+    respond.send(Ok(newer)).unwrap();
+    finish_history(&mut app);
+    app.get_by_label("Offline-Beispiel  ·  Stichtag: Block 840’102");
+    assert_eq!(analysis(app.state()).cutoff(), newer);
+    assert_eq!(history_calls.load(Ordering::Relaxed), 2);
+}
+
+#[test]
 fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() {
     let interrupted = HistoryStatus::Interrupted(HistoryIssue::Unavailable);
     let status = Arc::new(Mutex::new(interrupted));
@@ -330,6 +462,7 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     let (same_script, same_cutoff) = requests.recv_timeout(WORKER_TIMEOUT).unwrap();
     assert_eq!(same_script, script);
     assert_eq!(same_cutoff, cutoff);
+    app.run();
     app.get_by_label(HISTORY_LOADING);
     assert!(app.query_by_label(ROOT_A).is_none());
     assert!(app.query_by_label("Output #0  ·  Layer 0").is_none());
@@ -359,6 +492,7 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
         "76a91462e907b15cbf27d5425399ebf6f0fb50ebb88f1888ac"
     );
     assert_eq!(cutoff, example::CUTOFF);
+    app.run();
     app.get_by_label(HISTORY_LOADING);
     assert!(app.query_by_label(ROOT_A).is_none());
 
