@@ -1,7 +1,9 @@
 use bitcoin::ScriptBuf;
 use serde::Deserialize;
 
-use crate::{HistoryIssue as Issue, HistoryStatus::Unverifiable, OutputMetadata, SpendStatus};
+use crate::{
+    HistoryIssue as Issue, HistoryStatus::Unverifiable, OutPoint, OutputMetadata, SpendStatus,
+};
 
 use super::{Hash, ReadResult};
 
@@ -19,11 +21,6 @@ pub(super) struct Totals {
 }
 
 #[derive(Deserialize)]
-pub(super) struct BlockStatus {
-    pub(super) in_best_chain: bool,
-}
-
-#[derive(Deserialize)]
 pub(super) struct Transaction {
     pub(super) txid: String,
     vin: Vec<TxInput>,
@@ -32,6 +29,10 @@ pub(super) struct Transaction {
 }
 
 impl Transaction {
+    pub(super) fn is_confirmed(&self) -> bool {
+        self.status.confirmed
+    }
+
     pub(super) fn confirmed_block(&self) -> ReadResult<(u32, Hash)> {
         self.status.confirmed_block()
     }
@@ -42,6 +43,13 @@ impl Transaction {
 
     pub(super) fn output_value(&self, index: u32) -> u64 {
         self.vout[index as usize].value
+    }
+
+    pub(super) fn output_script(&self, index: u32) -> ReadResult<Vec<u8>> {
+        self.vout
+            .get(index as usize)
+            .ok_or(Unverifiable(Issue::InconsistentHistory))?
+            .script()
     }
 
     pub(super) fn output_metadata(&self, index: u32, script: &[u8]) -> OutputMetadata {
@@ -61,13 +69,34 @@ impl Transaction {
         }
     }
 
-    pub(super) fn matching_outputs(&self, script: &[u8]) -> ReadResult<Vec<u32>> {
+    pub(super) fn check_shape(&self) -> ReadResult<()> {
         if self.vin.is_empty()
             || self.vout.is_empty()
             || (self.vin.len() != 1 && self.vin.iter().any(|input| input.is_coinbase))
         {
             return Err(Unverifiable(Issue::InvalidResponse));
         }
+        Ok(())
+    }
+
+    pub(super) fn outpoints(&self) -> ReadResult<Vec<OutPoint>> {
+        self.check_shape()?;
+        self.vin
+            .iter()
+            .map(|input| {
+                let (Some(txid), Some(index)) = (&input.txid, input.vout) else {
+                    return Err(Unverifiable(Issue::InvalidResponse));
+                };
+                Ok(OutPoint {
+                    txid: parse_hash(txid)?,
+                    index,
+                })
+            })
+            .collect()
+    }
+
+    pub(super) fn matching_outputs(&self, script: &[u8]) -> ReadResult<Vec<u32>> {
+        self.check_shape()?;
         let mut matches = Vec::new();
         for (index, output) in self.vout.iter().enumerate() {
             if output.pays_to(script)? {
@@ -90,6 +119,8 @@ impl Transaction {
 #[derive(Deserialize)]
 struct TxInput {
     is_coinbase: bool,
+    txid: Option<String>,
+    vout: Option<u32>,
     prevout: Option<TxOutput>,
 }
 
@@ -100,10 +131,12 @@ struct TxOutput {
 }
 
 impl TxOutput {
+    fn script(&self) -> ReadResult<Vec<u8>> {
+        hex::decode(&self.scriptpubkey).map_err(|_| Unverifiable(Issue::InvalidResponse))
+    }
+
     fn pays_to(&self, script: &[u8]) -> ReadResult<bool> {
-        let bytes =
-            hex::decode(&self.scriptpubkey).map_err(|_| Unverifiable(Issue::InvalidResponse))?;
-        Ok(bytes == script)
+        Ok(self.script()? == script)
     }
 }
 

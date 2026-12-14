@@ -9,6 +9,16 @@ pub struct HistoricalTransaction {
     pub position: u32,
 }
 
+impl HistoricalTransaction {
+    pub(crate) fn precedes(self, height: u32, other: Self, other_height: u32) -> bool {
+        if self.block_hash == other.block_hash {
+            height == other_height && self.position < other.position
+        } else {
+            height < other_height
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct OutputId {
     pub transaction: HistoricalTransaction,
@@ -349,14 +359,11 @@ impl Ancestry {
         candidate: Output,
     ) -> Result<usize, OpenReason> {
         let spending = &self.nodes[spending_index].output;
-        let predecessor = candidate.id.transaction;
-        let spender = spending.id.transaction;
-        let earlier = if predecessor.block_hash == spender.block_hash {
-            candidate.block_height == spending.block_height
-                && predecessor.position < spender.position
-        } else {
-            candidate.block_height < spending.block_height
-        };
+        let earlier = candidate.id.transaction.precedes(
+            candidate.block_height,
+            spending.id.transaction,
+            spending.block_height,
+        );
         if !earlier || reference.txid != candidate.txid || reference.index != candidate.id.index {
             return Err(OpenReason::Inconsistent);
         }

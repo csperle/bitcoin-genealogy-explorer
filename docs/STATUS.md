@@ -1,6 +1,6 @@
 # Umsetzungsstand
 
-Stand vom 13. Dezember 2026.
+Stand vom 14. Dezember 2026.
 
 ## Vorhanden
 
@@ -11,6 +11,7 @@ Stand vom 13. Dezember 2026.
 - «Historie laden» läuft im [Hintergrund](DECISIONS.md#analyseablauf-und-desktop-start). Der bisherige Graph bleibt während des Abrufs bedienbar. Der Esplora-Adapter meldet geprüfte Seiten und gefundene Ausgangs-Outputs. Nach dem Abbruch bleiben geprüfte Teilergebnisse als vorläufiger Layer 0 sichtbar und auswählbar.
 - «Layer untersuchen» läuft im [Hintergrund](DECISIONS.md#analyseablauf-und-desktop-start) und zeigt den [Fortschritt für den aktuellen Layer-Schritt](SPEC.md#13-performance-und-benutzerfreundlichkeit). Der Abbruch erreicht auch laufende Input-Abrufe. Bereits aufgelöste Inputs bleiben beim [Fortsetzen](SPEC.md#5-ablauf-einer-analyse) erhalten.
 - Eine eingegebene Mainnet-Adresse lässt sich fensterlos validieren und ihre [Adresshistorie am festen Stichtag](DECISIONS.md#adresshistorie-und-esplora-transport) mit dem simulierten Esplora-Transport ermitteln und an die Engine übergeben.
+- Die [Esplora-Input-Quelle](DECISIONS.md#esplora-input-auflösung) kann fensterlos einen Layer am festen Stichtag untersuchen und laufende Abrufe abbrechen.
 - Für die Adresshistorie steht ein [abbrechbarer HTTP(S)-Transport](DECISIONS.md#adresshistorie-und-esplora-transport) für eine konfigurierbare Esplora-API bereit.
 - Die [Graphknoten](SPEC.md#61-visuelle-unterscheidung) verwenden verkürzte Adressen oder Skripte als Hauptbeschriftung. Die zuschaltbare Transaktionsgruppierung rahmt benachbarte Outputs eines historischen Vorkommens ein. Die [Output-Details](SPEC.md#7-informationen-zu-einzelnen-knoten) heben Kennung und Betrag in einer Übersicht hervor, richten Detailwerte aus und weisen die [drei Input- und Kantenzahlen](SPEC.md#42-kanten) getrennt aus.
 - Die [Graphsuche](DECISIONS.md#graphsuche) findet Outputs im bereits geladenen Abstammungsgraphen und bindet die Treffer an die bestehende Knotenauswahl.
@@ -20,7 +21,8 @@ Stand vom 13. Dezember 2026.
 ## Implementierung und Prüfungen
 
 - Die [vorgeschriebenen Cargo-Prüfungen](../AGENTS.md#arbeitsablauf) waren mit Rust 1.100.1 erfolgreich. Fensterlose [Engine-Tests](../tests/ancestry.rs) prüfen Layer-Schritte, gemeinsame Vorfahren, historische Output-Identität, Coinbase, offene Inputs und kürzere Pfade nach erneuter Auflösung und exakte Pfadanzahlen über 2⁶⁴. Die [Beispieltests](../src/example.rs) prüfen Referenzen, eindeutige Ausgaben, Coinbase-Reife, Ausgabeskripte, Gebühren und die Pfadstatistiken des [Referenzgraphs](SPEC.md#17-fachliche-abnahmekriterien). [Analyse-Tests](../tests/analysis.rs) prüfen die Sperre bei vorläufiger Historie und die Rückverfolgung über eine injizierte Quelle.
-- [Offline-Integrationstests](../tests/esplora_history.rs) prüfen die Adressvalidierung, Skriptableitung und getrennte Quellenfehler sowie die Übergabe von Layer 0, Seitennavigation, Unterbrechungen, Abdeckung, Reorganisationen und doppelte historische TXIDs mit dokumentationsgetreuen Esplora-Antworten.
+- [Offline-Integrationstests](../tests/esplora_history.rs) prüfen die Adressvalidierung, Skriptableitung und getrennte Quellenfehler sowie die Übergabe von Layer 0, Seitennavigation, Unterbrechungen, Abdeckung, Kettenwachstum oberhalb des Stichtags und doppelte historische TXIDs mit dokumentationsgetreuen Esplora-Antworten.
+- [Offline-Integrationstests zur Input-Quelle](../tests/esplora_history/inputs.rs) prüfen Layer-Schritte über denselben Block bis zur Coinbase, Treffer oberhalb des Stichtags, unbestätigte oder widersprüchliche Treffer sowie Mehrdeutigkeit und Fortsetzung nach Abbruch.
 - [Semantische GUI-Tests](../src/desktop/tests.rs) prüfen Eingabefehler ohne Quellenzugriff, vorläufige und leere Historien, Layer-Schritte und Wiederholungen, Auswahl, Verschieben, die Symbolschaltflächen, die Transaktionsgruppierung, die Detailbereiche und den Detaildialog bei minimaler Fenstergrösse.
 - Ein [GUI-Test mit blockierbarer Historienquelle](../src/desktop/tests.rs) prüft Stichtag und Altersbezugspunkt, Auswahl und Zoom während des Abrufs, das Verwerfen der verspäteten Antwort nach Abbruch und einen erfolgreichen erneuten Abruf.
 - Ein [Offline-Integrationstest](../tests/esplora_history.rs) prüft Seitenfortschritt, Abbruch während einer laufenden Transportanfrage und Ergebnisgleichheit nach erneutem Abruf am selben Stichtag. Ein [semantischer GUI-Test](../src/desktop/tests.rs) prüft die Fortschrittsanzeige, die Auswahl der vorläufigen Outputs, die gesperrte Rückverfolgung und die Freigabe nach erneutem Abruf.
@@ -34,8 +36,9 @@ Stand vom 13. Dezember 2026.
 - Die [Statistiktests](../src/example.rs) prüfen die Kennzahlen von Layer 0 bis zur Coinbase. [Engine-Tests](../tests/ancestry.rs) prüfen historische TXID-Duplikate, Coinbase-Geschwister, fehlende Beträge und nachträglich aufgelöste Inputs. [GUI-Tests](../src/desktop/tests.rs) prüfen die Anordnung und den aktiven Zustand der Schaltfläche in der Werkzeugleiste, sichtbare Kennzahlen, den laufenden Untersuchungs-Layer, die Vollständigkeitsanzeige und den Wechsel zurück zum Graphen. In der gestarteten App unter Xvfb mit Mesa-Software-Rendering wurden die Seitenleiste über beide Layer-Schritte sowie das Öffnen, Scrollen und Schliessen des Dialogs bei 500 × 360 Pixeln geprüft.
 - Die [Engine-Tests](../tests/ancestry.rs) prüfen die Coinbase-Verteilungen am UTC-Jahreswechsel, an der Halving-Grenze, mit historischen TXID-Duplikaten, mehreren Outputs und fehlendem Zeitstempel. Die [GUI-Tests](../src/desktop/tests.rs) prüfen den geschlossenen Startzustand und die aktualisierten Werte nach den Layer-Schritten. In der gestarteten App unter Xvfb wurden das Auf- und Zuklappen sowie die Balken für 2024 und für die Epoche ab Block 840’000 in der Seitenleiste und im Dialog bei 500 × 360 Pixeln geprüft.
 - Die [Engine-Tests](../tests/ancestry.rs) prüfen Coinbase-Extremwerte bei fehlenden, gleichen und nicht nach Blockhöhe aufsteigenden Zeitstempeln. Die [GUI-Tests](../src/desktop/tests.rs) prüfen den Zustandswechsel beim Coinbase-Fund, beide Altersangaben zum Analysestart und die Blockhöhengrenzen. In der gestarteten App unter Xvfb mit Mesa-Software-Rendering wurden die Extremwerte in der Seitenleiste und im scrollbaren Dialog bei 500 × 360 Pixeln geprüft.
+- Nach der Umstellung auf den festen Stichtag wurden in der gestarteten Offline-App unter Xvfb das Laden von Layer 0 und beide Layer-Schritte bis zur Coinbase geprüft.
 
 ## Nächste Schritte
 
 1. Bei Freigabe des Online-Zugriffs die [offenen Anbieterprüfungen](DECISIONS.md#adresshistorie-und-esplora-transport) anhand des öffentlichen Dienstes durchführen.
-2. Nach der Anbieterwahl den [HTTP-Transport](DECISIONS.md#adresshistorie-und-esplora-transport) mit dem [Datenschutzhinweis](SPEC.md#15-datenschutz) in den Desktop-Ablauf einbinden. Für die [Online-Input-Auflösung](DECISIONS.md#analyseablauf-und-desktop-start) den Adapter an die abbrechbare Quelle anbinden und Abruffortschritt sowie Stichtagsprüfung ergänzen.
+2. Nach der Anbieterwahl den [HTTP-Transport](DECISIONS.md#adresshistorie-und-esplora-transport) mit dem [Datenschutzhinweis](SPEC.md#15-datenschutz) in den Desktop-Ablauf einbinden. Die [Esplora-Input-Quelle](DECISIONS.md#esplora-input-auflösung) an den Layer-Worker anbinden und den Abruffortschritt innerhalb eines Quellenaufrufs ergänzen.

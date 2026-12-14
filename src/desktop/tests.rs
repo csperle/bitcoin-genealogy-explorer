@@ -80,9 +80,10 @@ fn finish_layer(app: &mut Harness<'_, ExplorerApp>) {
     while app.state().layer_trace.is_running() {
         assert!(Instant::now() < deadline, "layer request did not finish");
         thread::yield_now();
-        app.run();
+        app.step();
     }
     assert!(matches!(app.state().layer_trace, LayerTrace::Idle));
+    app.run();
 }
 
 fn trace_layer(app: &mut Harness<'_, ExplorerApp>, label: &str) {
@@ -691,7 +692,7 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
     };
     let progress = Arc::clone(progress);
     app.get_by_role_and_label(Role::Button, "Abbrechen").click();
-    app.run();
+    app.step();
     finish_layer(&mut app);
     drop(release);
 

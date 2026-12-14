@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, hash_map::Entry},
+    collections::{HashMap, HashSet, hash_map::Entry},
     sync::atomic::AtomicBool,
 };
 
@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     AddressHistory, AddressHistorySource, ChainCutoff, HistoricalTransaction,
     HistoryIssue as Issue, HistoryProgress,
-    HistoryStatus::{CompleteAccordingToSource, Superseded, Unverifiable},
+    HistoryStatus::{CompleteAccordingToSource, Unverifiable},
     Output, OutputId,
 };
 
@@ -21,22 +21,6 @@ use super::{
 const PAGE_SIZE: usize = 25;
 
 impl<T: Transport> Client<'_, T> {
-    fn check_cutoff(&mut self, cutoff: ChainCutoff) -> ReadResult<()> {
-        match self.hash_at(cutoff.height) {
-            Ok(hash) if hash == cutoff.hash => Ok(()),
-            Ok(_) => Err(Superseded),
-            // The active chain may have dropped below the cutoff height.
-            Err(Unverifiable(Issue::HttpStatus(404))) => {
-                if self.is_active(cutoff.hash)? {
-                    Err(Unverifiable(Issue::InconsistentHistory))
-                } else {
-                    Err(Superseded)
-                }
-            }
-            Err(status) => Err(status),
-        }
-    }
-
     fn read_history(
         &mut self,
         script: &[u8],
@@ -44,25 +28,18 @@ impl<T: Transport> Client<'_, T> {
         report_progress: &mut dyn FnMut(HistoryProgress),
     ) -> ReadResult<()> {
         let cutoff = history.cutoff;
-        self.check_cutoff(cutoff)?;
         let script_hash: Hash = Sha256::digest(script).into();
         let mut scan = Scan::default();
 
-        let initial = (|| {
-            let tip = self.tip()?;
-            Ok((tip, self.totals(script_hash)?))
-        })();
-        self.check_cutoff(cutoff)?;
-        let (tip, expected) = initial?;
-        let mut cursor = None;
+        let expected = self.totals(script_hash)?;
+        let mut transactions = self.transaction_page(script_hash, None)?;
+        // Totals bracket the newest page. Later chain growth cannot add entries
+        // behind its cursor under the fixed-chain assumption.
+        let first_page_totals = self.totals(script_hash)?;
         let mut verified_pages = 0;
         loop {
-            let page = self
-                .transaction_page(script_hash, cursor)
-                .and_then(|transactions| self.check_page(&transactions, script, cutoff, &mut scan));
-            // Do not publish a page read while the cutoff was being replaced.
-            self.check_cutoff(cutoff)?;
-            let page = page?;
+            let page = self.check_page(&transactions, script, cutoff, &mut scan)?;
+            self.check_cancelled()?;
             history.outputs.extend(page.outputs);
             verified_pages += 1;
             report_progress(HistoryProgress {
@@ -77,19 +54,10 @@ impl<T: Transport> Client<'_, T> {
                 break;
             };
             scan.cursors.insert(next_cursor);
-            cursor = Some(next_cursor);
+            transactions = self.transaction_page(script_hash, Some(next_cursor))?;
         }
 
-        let end = (|| {
-            let totals = self.totals(script_hash)?;
-            Ok((totals, self.is_active(tip)?))
-        })();
-        self.check_cutoff(cutoff)?;
-        let (final_totals, initial_tip_active) = end?;
-        if !initial_tip_active {
-            return Err(Unverifiable(Issue::ChainChangedAboveCutoff));
-        }
-        if expected != final_totals || scan.totals != final_totals {
+        if expected != first_page_totals || scan.totals != expected {
             return Err(Unverifiable(Issue::CoverageMismatch));
         }
         Ok(())
@@ -106,20 +74,18 @@ impl<T: Transport> Client<'_, T> {
             return Err(Unverifiable(Issue::InvalidResponse));
         }
         let mut page = Page::default();
-        let mut blocks = BTreeMap::new();
         for transaction in transactions {
             self.check_cancelled()?;
             let txid = parse_hash(&transaction.txid)?;
             let (height, hash) = transaction.confirmed_block()?;
-            if scan.last_height.is_some_and(|last| height > last)
+            if scan.last_block.is_some_and(|(last_height, last_hash)| {
+                height > last_height || (height == last_height && hash != last_hash)
+            }) || (height == cutoff.height && hash != cutoff.hash)
                 || !scan.occurrences.insert((hash, txid))
-                || blocks
-                    .insert(height, hash)
-                    .is_some_and(|other| other != hash)
             {
                 return Err(Unverifiable(Issue::InconsistentHistory));
             }
-            scan.last_height = Some(height);
+            scan.last_block = Some((height, hash));
             if !scan.txids.insert(txid) {
                 scan.duplicate_txids.insert(txid);
                 page.ambiguous_cursor |= scan.cursors.contains(&txid);
@@ -148,18 +114,13 @@ impl<T: Transport> Client<'_, T> {
                 }));
             }
         }
-        for (&height, &hash) in &blocks {
-            if self.hash_at(height)? != hash {
-                return Err(Unverifiable(Issue::InconsistentHistory));
-            }
-        }
         if transactions.len() == PAGE_SIZE {
             let txid = parse_hash(&transactions[PAGE_SIZE - 1].txid)?;
             page.ambiguous_cursor |= scan.duplicate_txids.contains(&txid);
             page.next_cursor = Some(txid);
             // Only the oldest block on this page can continue on the next one.
-            let last_block = blocks.first_key_value().map(|(_, hash)| hash);
-            scan.positions.retain(|hash, _| Some(hash) == last_block);
+            let last_hash = scan.last_block.map(|(_, hash)| hash);
+            scan.positions.retain(|hash, _| Some(*hash) == last_hash);
         }
         Ok(page)
     }
@@ -203,7 +164,7 @@ impl<T: Transport> AddressHistorySource for Esplora<T> {
 
 #[derive(Default)]
 struct Scan {
-    last_height: Option<u32>,
+    last_block: Option<(u32, Hash)>,
     occurrences: HashSet<(Hash, Hash)>,
     txids: HashSet<Hash>,
     duplicate_txids: HashSet<Hash>,

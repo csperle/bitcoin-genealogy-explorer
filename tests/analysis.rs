@@ -86,7 +86,6 @@ fn keeps_provisional_outputs_readable_without_calling_the_ancestry_source() {
     for status in [
         HistoryStatus::Unverifiable(HistoryIssue::CoverageMismatch),
         HistoryStatus::Interrupted(HistoryIssue::Unavailable),
-        HistoryStatus::Superseded,
     ] {
         let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut HistoryFixture(status)).unwrap();
         let mut source = AncestryFixture::default();

@@ -22,7 +22,6 @@ pub enum HistoryIssue {
     InconsistentHistory,
     CoverageMismatch,
     AmbiguousCursor,
-    ChainChangedAboveCutoff,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +29,6 @@ pub enum HistoryStatus {
     CompleteAccordingToSource,
     Unverifiable(HistoryIssue),
     Interrupted(HistoryIssue),
-    Superseded,
 }
 
 impl HistoryStatus {

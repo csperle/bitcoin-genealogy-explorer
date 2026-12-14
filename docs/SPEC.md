@@ -347,23 +347,11 @@ Dazu werden mindestens folgende Informationen festgehalten:
 - Blockhöhe des Stichtagsblocks.
 - Block-Hash des Stichtagsblocks.
 
-Der Stichtag bleibt während der Ermittlung der Adresshistorie unverändert. Berücksichtigt werden ausschliesslich Transaktionen, die auf der Kette des Stichtags bis einschliesslich des Stichtagsblocks bestätigt sind. Bei einer Unterbrechung innerhalb der Programmsitzung bleibt der zeitliche Bezugspunkt des Analysestands unverändert.
+Stichtag und Stichtagsblock gelten während des gesamten Analysestands als stabil. Die Anwendung prüft keine Blockchain-Reorganisationen. In den Analysestand gehen ausschliesslich bestätigte Transaktionen bis einschliesslich der Stichtagshöhe ein. Bei der Seitennavigation der Adresshistorie überspringt die Anwendung spätere Transaktionen für Layer 0 und setzt den Abruf bis zu den relevanten älteren Seiten fort. Bei einer Unterbrechung innerhalb der Programmsitzung bleibt der zeitliche Bezugspunkt des Analysestands unverändert.
 
 ### 10.1 Aktualisierung
 
 Eine ausdrückliche Aktualisierung erzeugt einen neuen Analysestand mit einem neuen Stichtag. Der Zeitpunkt des Aktualisierungsstarts ist sein Bezugspunkt für Altersangaben und Altersstatistiken. Frühere Analysestände behalten ihre Bezugspunkte und statistischen Werte. Für den neuen Stand werden sämtliche relevanten historischen Ausgangs-Outputs gemäss [Abschnitt 3.1](#31-ausgangspunkt-der-analyse) berücksichtigt. Bereits bekannte Daten werden wiederverwendet, soweit sie für die Kette des neuen Stichtags gültig sind. Layer-Zugehörigkeiten und Statistiken werden auf Basis des neuen Standes neu bestimmt. Für einen vorläufig ermittelten Layer 0 gilt [Abschnitt 5](#5-ablauf-einer-analyse).
-
-### 10.2 Reorganisationen
-
-Reorganisationen müssen auch während laufender Abfragen erkannt und berücksichtigt werden. Fällt der Stichtagsblock aus der aktiven Kette, wird der betroffene Stand als «durch Reorganisation überholt» gekennzeichnet. Er bleibt lesbar und exportierbar. Die Untersuchung dieses Standes wird angehalten. Laufende, verspätete und erneut angeforderte Abfrageergebnisse dürfen keine Daten der neuen Kette in den überholten Stand einbringen.
-
-Solange eine laufende Abfrage keinem konsistenten Stichtagsstand zugeordnet werden kann, bleibt das betroffene Ergebnis offen. Für die Beurteilung der Adresshistorie bei Quellenbeschränkungen gilt [Abschnitt 12.1](#121-vollständigkeit-der-adresshistorie).
-
-### 10.3 Kettenstatus ohne erneute Prüfung
-
-Die Anwendung hält für die Dauer der Programmsitzung den zuletzt erfolgreich überprüften Kettenstatus des Stichtagsblocks und den Zeitpunkt der Prüfung fest. Ist eine erneute Prüfung nicht möglich, zeigt sie den letzten bekannten Status und seinen Prüfzeitpunkt mit dem Hinweis an, dass der aktuelle Kettenstatus momentan nicht erneut geprüft werden kann. Ohne erfolgreiche Prüfung weist sie den Kettenstatus als unbekannt aus. Aus einer früheren Prüfung darf kein aktueller Status abgeleitet werden.
-
-Die [Nutzung lokaler Analysedaten](#15-datenschutz) bleibt möglich. Die Kennzeichnung «durch Reorganisation überholt» bleibt sichtbar, wenn die Reorganisation bereits festgestellt wurde.
 
 ## 11. Sonderfälle
 
@@ -387,7 +375,6 @@ Die Anwendung muss insbesondere folgende Bitcoin-spezifische Situationen korrekt
 - Historische Pay-to-Public-Key-Outputs.
 - Outputs ohne eindeutig zuordenbare Adresse.
 - Historisch doppelt vorkommende Transaktions-IDs.
-- Blockchain-Reorganisationen.
 - Unvollständige oder widersprüchliche Daten der Blockchain-Datenquelle.
 
 CoinJoin-Transaktionen und Wechselgeld-Outputs werden wie gewöhnliche Transaktionen behandelt. Es erfolgen keine heuristischen Zuordnungen.
@@ -468,7 +455,7 @@ Der Benutzer soll folgende Inhalte exportieren können:
 
 Der vollständige Datenexport enthält sämtliche bisher ermittelten Knoten und Kanten sowie offene und nicht auflösbare Input-Referenzen, unabhängig von den aktuellen Ansichtsfiltern. Grafik- und Pfadexporte dürfen ausgewählte Ausschnitte enthalten und weisen ihren Umfang aus.
 
-Jeder Export enthält den Blockchain-Stichtag, die getrennten Vollständigkeitsangaben und den [Gesamtstatus](#122-vollständigkeit-der-abstammungspfade-und-gesamtstatus) des exportierten Analysestands. Bei einem durch Reorganisation überholten Stand bleibt auch diese Kennzeichnung erhalten.
+Jeder Export enthält den Blockchain-Stichtag, die getrennten Vollständigkeitsangaben und den [Gesamtstatus](#122-vollständigkeit-der-abstammungspfade-und-gesamtstatus) des exportierten Analysestands.
 
 ## 15. Datenschutz
 
@@ -539,9 +526,8 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Offene, bearbeitbare Aufgaben in mehreren Layern | Die Anwendung bietet standardmässig den niedrigsten Layer mit bearbeitbaren Aufgaben an |
 | Nicht auflösbare Aufgabe mit weiteren erreichbaren Vorfahren | Eine ausdrückliche Anforderung erlaubt die Untersuchung eines tieferen Layers. Die übersprungene Aufgabe bleibt innerhalb der Sitzung offen und erneut untersuchbar. Die Analyse bleibt unvollständig |
 | Später aufgelöster Input legt einen kürzeren Pfad frei | Die Anwendung bestimmt die betroffenen Layer und Pfadstatistiken neu und berücksichtigt die neue Zuordnung bei der Auswahl des nächsten Layers |
-| Aktive Kette wächst während der Ermittlung der Adresshistorie | Die Abfrage bleibt auf den ursprünglichen Stichtag bezogen. Spätere Zahlungseingänge erscheinen erst in einem ausdrücklich aktualisierten Stand |
-| Reorganisation verdrängt den Stichtagsblock während laufender Abfragen | Der überholte Stand bleibt lesbar und exportierbar. Die Untersuchung hält an. Auch verspätete Antworten bringen keine Daten der neuen Kette in den alten Stand ein |
-| Reorganisation oberhalb des Stichtags macht eine Seitenposition ungültig | Der Stichtag bleibt bestehen. Die Adresshistorie gilt erst nach erneut überprüfter Abdeckung als vollständig |
+| Die Kette wächst nach Festlegung des Stichtags | Die Abfrage blättert bei Bedarf über Seiten mit neueren Treffern hinweg. Layer 0 enthält sämtliche ermittelten passenden Outputs bis einschliesslich der Stichtagshöhe. Spätere Zahlungseingänge erscheinen erst in einem ausdrücklich aktualisierten Stand |
+| Ein Quellenabruf für einen Input liefert einen Treffer oberhalb der Stichtagshöhe oder ohne Bestätigung | Der Input bleibt offen. Der Treffer erzeugt weder Knoten noch Kante |
 | Ausdrückliche Aktualisierung mit verändertem Layer 0 | Der alte Stand bleibt erhalten. Der neue Stand berücksichtigt neue Ausgangs-Outputs, übernimmt nur für den neuen Stichtag gültige bekannte Daten und bestimmt Layer und Statistiken neu |
 | Ausdrückliche Aktualisierung zu einem späteren Zeitpunkt | Der neue Stand verwendet den Zeitpunkt des Aktualisierungsstarts für das Alter. Der bisherige Stand behält seinen Bezugspunkt und seine statistischen Werte |
 | Fortsetzen einer unterbrochenen Untersuchung innerhalb derselben Programmsitzung | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
@@ -554,7 +540,6 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Ressourcenerschöpfung | Einschränkung und offene Arbeiten sind sichtbar. Bereits ermittelte Ergebnisse und der Untersuchungsfortschritt bleiben innerhalb der Programmsitzung erhalten. Offene Arbeiten schliessen den Status «vollständig» aus |
 | Erste Online-Analyse oder Anbieterwechsel | Der Datenschutzhinweis erscheint vor der ersten Datenübermittlung an den jeweiligen Anbieter |
 | Netzunterbrechung während einer Programmsitzung | Bereits ermittelte Daten sind untersuchbar. Fehlende Netzwerkdaten bleiben als offen erkennbar |
-| Kettenstatus kann offline nicht erneut geprüft werden | Der letzte bekannte Kettenstatus erscheint mit Zeitpunkt und Hinweis auf die fehlende aktuelle Prüfung. Eine zuvor festgestellte Reorganisation bleibt gekennzeichnet |
 
 ## 18. Übergeordnete fachliche Prinzipien
 

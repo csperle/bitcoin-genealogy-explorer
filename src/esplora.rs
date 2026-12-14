@@ -1,10 +1,12 @@
-//! Esplora address-history adapter with an injectable HTTP transport.
+//! Esplora address history and ancestry sources with an injectable HTTP transport.
 
+mod ancestry_source;
 mod client;
 mod history;
 mod http_transport;
 mod response;
 
+pub use ancestry_source::EsploraInputSource;
 pub use client::{Transport, TransportError};
 pub use http_transport::HttpTransport;
 

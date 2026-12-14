@@ -12,7 +12,7 @@ use std::{
 use bitcoin_genealogy_explorer::{HistoryRequest, esplora::HttpTransport};
 
 use super::{
-    ADDRESS, CUTOFF, Esplora, HistoryIssue, HistoryProgress, HistoryStatus, Transport,
+    ADDRESS, CUTOFF, Esplora, HistoryIssue, HistoryProgress, HistoryStatus, SCRIPT_HASH, Transport,
     TransportError, load_address_history, page_path, paginated_fixture,
 };
 
@@ -153,7 +153,7 @@ fn times_out_an_incomplete_body() {
     let (release, released) = mpsc::channel();
     with_server(
         move |path, stream| {
-            assert_eq!(path, "/block-height/101");
+            assert_eq!(path, format!("/scripthash/{SCRIPT_HASH}"));
             reply_header(stream, "200 OK", 64);
             stream.write_all(b"0").unwrap();
             released.recv_timeout(WAIT).unwrap();

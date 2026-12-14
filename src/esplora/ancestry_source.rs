@@ -1,0 +1,154 @@
+use std::sync::atomic::AtomicBool;
+
+use crate::{
+    ChainCutoff, HistoricalTransaction, HistoryIssue, HistoryStatus, OpenReason, OutPoint, Output,
+    OutputId, Source,
+};
+
+use super::{Hash, Transport, client::Client, response::Transaction};
+
+/// An Esplora ancestry source for one fixed Mainnet analysis cutoff.
+pub struct EsploraInputSource<T> {
+    transport: T,
+    cutoff: ChainCutoff,
+    spending: Option<SpendingTransaction>,
+}
+
+struct SpendingTransaction {
+    id: HistoricalTransaction,
+    height: u32,
+    inputs: Vec<OutPoint>,
+}
+
+impl<T: Transport> EsploraInputSource<T> {
+    pub fn new(transport: T, cutoff: ChainCutoff) -> Self {
+        Self {
+            transport,
+            cutoff,
+            spending: None,
+        }
+    }
+
+    fn spending_transaction(
+        &mut self,
+        id: HistoricalTransaction,
+        cancelled: &AtomicBool,
+    ) -> Result<&SpendingTransaction, OpenReason> {
+        let mut client = Client::new(&mut self.transport, cancelled);
+        client.check_cancelled().map_err(open_reason)?;
+        if self.spending.as_ref().is_none_or(|cached| cached.id != id) {
+            let txid = client
+                .transaction_at(id.block_hash, id.position)
+                .map_err(open_reason)?;
+            let transaction = client.transaction(txid).map_err(open_reason)?;
+            let (height, block_hash) = block_at_cutoff(&transaction, self.cutoff)?;
+            if block_hash != id.block_hash || id.position == 0 || transaction.is_coinbase() {
+                return Err(OpenReason::Inconsistent);
+            }
+            let inputs = transaction.outpoints().map_err(open_reason)?;
+            self.spending = Some(SpendingTransaction { id, height, inputs });
+        }
+        self.spending.as_ref().ok_or(OpenReason::Unavailable)
+    }
+}
+
+impl<T: Transport> Source for EsploraInputSource<T> {
+    fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
+        self.inputs_cancellable(transaction, &AtomicBool::new(false))
+    }
+
+    fn resolve(
+        &mut self,
+        spending: HistoricalTransaction,
+        input_index: usize,
+        previous: OutPoint,
+    ) -> Result<Output, OpenReason> {
+        self.resolve_cancellable(spending, input_index, previous, &AtomicBool::new(false))
+    }
+
+    fn inputs_cancellable(
+        &mut self,
+        transaction: HistoricalTransaction,
+        cancelled: &AtomicBool,
+    ) -> Option<Vec<OutPoint>> {
+        self.spending_transaction(transaction, cancelled)
+            .ok()
+            .map(|spending| spending.inputs.clone())
+    }
+
+    fn resolve_cancellable(
+        &mut self,
+        spending: HistoricalTransaction,
+        input_index: usize,
+        previous: OutPoint,
+        cancelled: &AtomicBool,
+    ) -> Result<Output, OpenReason> {
+        let spender = self.spending_transaction(spending, cancelled)?;
+        if spender.inputs.get(input_index) != Some(&previous) {
+            return Err(OpenReason::Inconsistent);
+        }
+        let spending_height = spender.height;
+        let mut client = Client::new(&mut self.transport, cancelled);
+        let candidate = client.transaction(previous.txid).map_err(open_reason)?;
+        let (height, block_hash) = block_at_cutoff(&candidate, self.cutoff)?;
+        candidate.check_shape().map_err(open_reason)?;
+        let positions = client
+            .transaction_positions(block_hash)
+            .map_err(open_reason)?;
+        let &position = positions
+            .get(&previous.txid)
+            .ok_or(OpenReason::Inconsistent)?;
+        let coinbase = candidate.is_coinbase();
+        if coinbase != (position == 0) {
+            return Err(OpenReason::Inconsistent);
+        }
+        // Mainnet BIP30 repeats and the two occurrences they overwrote. A TXID lookup
+        // returning either occurrence does not establish which output this input spent.
+        if coinbase && matches!(height, 91_722 | 91_812 | 91_842 | 91_880) {
+            return Err(OpenReason::Ambiguous);
+        }
+        let transaction = HistoricalTransaction {
+            block_hash,
+            position,
+        };
+        if !transaction.precedes(height, spending, spending_height) {
+            return Err(OpenReason::Inconsistent);
+        }
+        let script = candidate
+            .output_script(previous.index)
+            .map_err(open_reason)?;
+        Ok(Output {
+            id: OutputId {
+                transaction,
+                index: previous.index,
+            },
+            txid: previous.txid,
+            block_height: height,
+            coinbase,
+            metadata: candidate.output_metadata(previous.index, &script),
+        })
+    }
+}
+
+fn block_at_cutoff(
+    transaction: &Transaction,
+    cutoff: ChainCutoff,
+) -> Result<(u32, Hash), OpenReason> {
+    if !transaction.is_confirmed() {
+        return Err(OpenReason::Unavailable);
+    }
+    let (height, hash) = transaction.confirmed_block().map_err(open_reason)?;
+    if height > cutoff.height || (height == cutoff.height && hash != cutoff.hash) {
+        return Err(OpenReason::Inconsistent);
+    }
+    Ok((height, hash))
+}
+
+fn open_reason(status: HistoryStatus) -> OpenReason {
+    match status {
+        HistoryStatus::Interrupted(HistoryIssue::Cancelled) => OpenReason::Pending,
+        HistoryStatus::Interrupted(_)
+        | HistoryStatus::Unverifiable(HistoryIssue::HttpStatus(_)) => OpenReason::Unavailable,
+        _ => OpenReason::Inconsistent,
+    }
+}

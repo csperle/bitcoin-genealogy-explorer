@@ -10,7 +10,7 @@ use crate::{
 
 use super::{
     Hash, ReadResult,
-    response::{BlockStatus, ScriptStats, Totals, Transaction, parse_hash},
+    response::{ScriptStats, Totals, Transaction, parse_hash},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,17 +79,16 @@ impl<'a, T: Transport> Client<'a, T> {
         parse_hash(text.trim())
     }
 
-    pub(super) fn hash_at(&mut self, height: u32) -> ReadResult<Hash> {
-        self.text_hash(&format!("/block-height/{height}"))
+    pub(super) fn transaction_at(&mut self, block: Hash, position: u32) -> ReadResult<Hash> {
+        self.text_hash(&format!("/block/{}/txid/{position}", hex::encode(block)))
     }
 
-    pub(super) fn tip(&mut self) -> ReadResult<Hash> {
-        self.text_hash("/blocks/tip/hash")
-    }
-
-    pub(super) fn is_active(&mut self, hash: Hash) -> ReadResult<bool> {
-        let status: BlockStatus = self.json(&format!("/block/{}/status", hex::encode(hash)))?;
-        Ok(status.in_best_chain)
+    pub(super) fn transaction(&mut self, txid: Hash) -> ReadResult<Transaction> {
+        let transaction: Transaction = self.json(&format!("/tx/{}", hex::encode(txid)))?;
+        if parse_hash(&transaction.txid)? != txid {
+            return Err(Unverifiable(Issue::InconsistentHistory));
+        }
+        Ok(transaction)
     }
 
     pub(super) fn totals(&mut self, script_hash: Hash) -> ReadResult<Totals> {

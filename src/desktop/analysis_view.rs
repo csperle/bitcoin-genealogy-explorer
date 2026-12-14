@@ -45,9 +45,6 @@ pub(super) fn show(
         HistoryStatus::Interrupted(issue) => {
             format!("Abruf der Historie unterbrochen. {}", history_issue(issue))
         }
-        HistoryStatus::Superseded => {
-            "Der Stichtagsblock wurde durch eine Reorganisation verdrängt.".to_owned()
-        }
     };
     let requested_layer = theme::panel(theme::SURFACE)
         .inner_margin(egui::Margin::symmetric(12, 8))
@@ -262,9 +259,6 @@ fn history_issue(issue: HistoryIssue) -> String {
         }
         HistoryIssue::AmbiguousCursor => {
             "Die nächste Seite ist nicht eindeutig bestimmbar.".to_owned()
-        }
-        HistoryIssue::ChainChangedAboveCutoff => {
-            "Die Kette oberhalb des Stichtags hat sich geändert.".to_owned()
         }
     }
 }

@@ -1,0 +1,203 @@
+use bitcoin_genealogy_explorer::esplora::EsploraInputSource;
+use bitcoin_genealogy_explorer::{Analysis, LayerProgress, OpenReason, SpendStatus};
+
+use super::*;
+
+fn ancestry_fixture(height: u32, block: u8, inputs: &[(u8, u32)]) -> (FixtureTransport, Value) {
+    let [coinbase, spending] = transactions();
+    let mut root = at_block(spending.clone(), block);
+    root["status"]["block_height"] = json!(height);
+    root["txid"] = json!(hash(3));
+    root["vout"] = json!([coinbase["vout"][0]]);
+    root["vin"] = json!(
+        inputs
+            .iter()
+            .map(|&(id, index)| {
+                let mut input = spending["vin"][0].clone();
+                input["txid"] = json!(hash(id));
+                input["vout"] = json!(index);
+                input["prevout"] = unrelated_prevout(2000);
+                input
+            })
+            .collect::<Vec<_>>()
+    );
+    let mut transport = FixtureTransport::new(1, 1, 0);
+    transport.page(None, &[root.clone()]);
+    transport.block_txids(block, [1, 2, 3]);
+    transport.reply(
+        &format!("/block/{}/txid/2", hash(block)),
+        Ok(hash(3).into_bytes()),
+    );
+    transport.json(&transaction_path(3), &root);
+    let mut previous = spending;
+    previous["vout"] = json!([unrelated_prevout(2000)]);
+    (transport, at_block(previous, block))
+}
+
+fn transaction_path(txid: u8) -> String {
+    format!("/tx/{}", hash(txid))
+}
+
+#[test]
+fn traces_an_earlier_transaction_in_the_cutoff_block_and_reaches_coinbase() {
+    let (mut transport, previous) = ancestry_fixture(101, 101, &[(2, 0)]);
+    let [coinbase, _] = transactions();
+    transport.json(&transaction_path(2), &previous);
+    transport.reply(
+        &format!("/block/{}/txid/1", hash(101)),
+        Ok(hash(2).into_bytes()),
+    );
+    transport.json(&transaction_path(1), &at_block(coinbase, 1));
+    transport.block_txids(1, [1]);
+
+    let mut analysis =
+        Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(transport.clone())).unwrap();
+    let mut source = EsploraInputSource::new(transport, CUTOFF);
+    assert!(analysis.trace_layer(0, &mut source));
+    assert_eq!(analysis.graph().edges().collect::<Vec<_>>(), [(0, 1)]);
+    let predecessor = &analysis.graph().nodes()[1];
+    assert_eq!(predecessor.output.block_height, CUTOFF.height);
+    assert_eq!(predecessor.output.id.transaction.position, 1);
+    assert_eq!(predecessor.output.metadata.value_sat, Some(2_000));
+    assert_eq!(predecessor.spend_status(), SpendStatus::Spent);
+
+    assert!(analysis.trace_layer(1, &mut source));
+    assert_eq!(
+        analysis.graph().edges().collect::<Vec<_>>(),
+        [(0, 1), (1, 2)]
+    );
+    assert_eq!(analysis.graph().nodes()[2].inspection, Inspection::Coinbase);
+    assert!(analysis.graph().paths_complete());
+}
+
+#[test]
+fn keeps_ineligible_or_inconsistent_predecessors_open() {
+    for (case, reason) in [
+        ("above cutoff", OpenReason::Inconsistent),
+        ("unconfirmed", OpenReason::Unavailable),
+        ("wrong output index", OpenReason::Inconsistent),
+        ("wrong transaction ID", OpenReason::Inconsistent),
+        ("wrong block position", OpenReason::Inconsistent),
+    ] {
+        let index = u32::from(case == "wrong output index");
+        let (mut transport, mut previous) = ancestry_fixture(100, 100, &[(2, index)]);
+        match case {
+            "above cutoff" => previous = at_block(previous, 102),
+            "unconfirmed" => previous["status"] = json!({"confirmed": false}),
+            "wrong output index" => {}
+            "wrong transaction ID" => previous["txid"] = json!(hash(99)),
+            "wrong block position" => {
+                transport.block_txids(99, [1, 90]);
+                previous = at_block(previous, 99);
+            }
+            _ => unreachable!(),
+        }
+        transport.json(&transaction_path(2), &previous);
+        let mut analysis =
+            Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(transport.clone())).unwrap();
+        let mut source = EsploraInputSource::new(transport, CUTOFF);
+
+        assert!(analysis.trace_layer(0, &mut source));
+        let graph = analysis.graph();
+        assert_eq!(graph.nodes().len(), 1, "{case}");
+        assert_eq!(graph.edges().count(), 0, "{case}");
+        assert_eq!(
+            graph.nodes()[0].inputs().unwrap()[0].predecessor,
+            Err(reason),
+            "{case}"
+        );
+        assert!(!graph.paths_complete(), "{case}");
+    }
+}
+
+#[test]
+fn a_txid_lookup_for_a_historical_duplicate_cannot_establish_the_spent_occurrence() {
+    let cutoff = ChainCutoff {
+        height: 92_000,
+        hash: CUTOFF.hash,
+    };
+    let (mut transport, _) = ancestry_fixture(91_980, 101, &[(1, 0)]);
+    let [mut duplicate, _] = transactions();
+    duplicate["status"]["block_height"] = json!(91_842);
+    duplicate["status"]["block_hash"] = json!(hash(42));
+    transport.json(&transaction_path(1), &duplicate);
+    transport.block_txids(42, [1]);
+
+    let mut analysis =
+        Analysis::load(ADDRESS, cutoff, &mut Esplora::new(transport.clone())).unwrap();
+    let mut source = EsploraInputSource::new(transport, cutoff);
+    assert!(analysis.trace_layer(0, &mut source));
+    let graph = analysis.graph();
+    assert_eq!(graph.nodes().len(), 1);
+    assert_eq!(
+        graph.nodes()[0].inputs().unwrap()[0].predecessor,
+        Err(OpenReason::Ambiguous)
+    );
+}
+
+#[test]
+fn cancellation_keeps_the_resolved_edge_and_retry_requests_only_the_open_input() {
+    struct CancelsSecondInput {
+        fixture: FixtureTransport,
+        cancel_next: bool,
+        completed_first_input: bool,
+    }
+
+    impl Transport for CancelsSecondInput {
+        fn get(&mut self, path: &str) -> Result<Vec<u8>, TransportError> {
+            self.fixture.get(path)
+        }
+
+        fn get_cancellable(
+            &mut self,
+            path: &str,
+            cancelled: &AtomicBool,
+        ) -> Result<Vec<u8>, TransportError> {
+            if path == transaction_path(2) {
+                assert!(!self.completed_first_input);
+                self.completed_first_input = true;
+            }
+            if path == transaction_path(4) && self.cancel_next {
+                self.cancel_next = false;
+                cancelled.store(true, Ordering::Relaxed);
+                return Err(TransportError::Cancelled);
+            }
+            self.get(path)
+        }
+    }
+
+    let (mut fixture, previous) = ancestry_fixture(101, 101, &[(2, 0), (4, 0)]);
+    fixture.json(&transaction_path(2), &previous);
+    let mut second = at_block(previous, 99);
+    second["txid"] = json!(hash(4));
+    fixture.json(&transaction_path(4), &second);
+    fixture.block_txids(99, [1, 4]);
+    let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(fixture.clone())).unwrap();
+    let mut source = EsploraInputSource::new(
+        CancelsSecondInput {
+            fixture,
+            cancel_next: true,
+            completed_first_input: false,
+        },
+        CUTOFF,
+    );
+    let cancelled = AtomicBool::new(false);
+    let mut progress = LayerProgress::default();
+
+    assert!(
+        analysis.trace_layer_cancellable(0, &mut source, &cancelled, |update| progress = update)
+    );
+    assert!(cancelled.load(Ordering::Relaxed));
+    assert_eq!(progress.unresolved, 1);
+    assert_eq!(analysis.graph().edges().collect::<Vec<_>>(), [(0, 1)]);
+    assert_eq!(
+        analysis.graph().nodes()[0].inputs().unwrap()[1].predecessor,
+        Err(OpenReason::Pending)
+    );
+
+    assert!(analysis.trace_layer(0, &mut source));
+    assert_eq!(
+        analysis.graph().edges().collect::<Vec<_>>(),
+        [(0, 1), (0, 2)]
+    );
+}
