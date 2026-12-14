@@ -69,7 +69,7 @@ fn build_app_with_cutoff(
     ancestry: impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> + Send + 'static,
 ) -> Harness<'static, ExplorerApp> {
     build_app_with_provider(DataProvider::new(
-        "Offline-Beispiel",
+        crate::OFFLINE_PROVIDER,
         None,
         history,
         ancestry,
@@ -77,9 +77,23 @@ fn build_app_with_cutoff(
 }
 
 fn build_app_with_provider(provider: DataProvider) -> Harness<'static, ExplorerApp> {
+    build_app_with_providers(provider, [])
+}
+
+fn build_app_with_providers(
+    provider: DataProvider,
+    additional_providers: impl IntoIterator<Item = DataProvider>,
+) -> Harness<'static, ExplorerApp> {
     Harness::builder()
         .with_size(vec2(850.0, 620.0))
-        .build_eframe(|creation| ExplorerApp::new(&creation.egui_ctx, example::ADDRESS, provider))
+        .build_eframe(|creation| {
+            ExplorerApp::new(
+                &creation.egui_ctx,
+                example::ADDRESS,
+                provider,
+                additional_providers,
+            )
+        })
 }
 
 fn example_inputs(_cutoff: ChainCutoff) -> std::io::Result<Box<dyn Source>> {
@@ -307,7 +321,7 @@ fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
     respond.send(Ok(example::CUTOFF)).unwrap();
     finish_history(&mut app);
     assert!((before_start..=cutoff_pending_at).contains(&analysis(app.state()).started_at()));
-    let old_status = "Offline-Beispiel  ·  Stichtag: Block 840’101";
+    let old_status = "Offline-Beispieldaten  ·  Stichtag: Block 840’101";
     app.get_by_label(old_status);
     app.get_by_role_and_label(Role::Button, ROOT_A);
 
@@ -349,7 +363,7 @@ fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
     };
     respond.send(Ok(newer)).unwrap();
     finish_history(&mut app);
-    app.get_by_label("Offline-Beispiel  ·  Stichtag: Block 840’102");
+    app.get_by_label("Offline-Beispieldaten  ·  Stichtag: Block 840’102");
     assert_eq!(analysis(app.state()).cutoff(), newer);
     assert_eq!(history_calls.load(Ordering::Relaxed), 2);
 }
@@ -631,6 +645,39 @@ fn example_harness() -> Harness<'static, ExplorerApp> {
     let mut app = build_app(ExampleSource::default(), example_inputs);
     load_history(&mut app);
     app
+}
+
+#[test]
+fn shows_offline_provider_and_settings_at_supported_window_sizes() {
+    let mut app = example_harness();
+    for size in [DEFAULT_WINDOW_SIZE.into(), vec2(500.0, 360.0)] {
+        app.set_size(size);
+        app.run();
+        let title = app.get_by_label(APP_TITLE).rect();
+        let settings = app.get_by_role_and_label(Role::Button, settings::TITLE);
+        assert!(title.right() < settings.rect().left());
+        assert!(title.y_range().intersects(settings.rect().y_range()));
+        settings.click();
+        app.run();
+
+        let provider = app
+            .get_by_role_and_label(Role::RadioButton, crate::OFFLINE_PROVIDER)
+            .rect();
+        let done = app.get_by_role_and_label(Role::Button, settings::APPLY);
+        assert!(provider.bottom() < done.rect().top());
+        let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        assert!(viewport.contains_rect(provider.union(done.rect())));
+        app.get_by_role_and_label(Role::RadioButton, settings::CUSTOM_PROVIDER);
+        assert!(app.query_by_label(settings::API_URL).is_none());
+        if size.x == 500.0 {
+            app.key_press(egui::Key::Escape);
+        } else {
+            done.click();
+        }
+        app.run();
+        assert!(app.query_by_label(settings::APPLY).is_none());
+        app.get_by_label("Offline-Beispieldaten  ·  Stichtag: Block 840’101");
+    }
 }
 
 fn assert_row_value(app: &Harness<'_, ExplorerApp>, label: &str, value: &str) {

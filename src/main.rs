@@ -6,6 +6,14 @@ mod example;
 use desktop::{DataProvider, ExplorerApp};
 use example::ExampleSource;
 
+const OFFLINE_PROVIDER: &str = "Offline-Beispieldaten";
+
+fn example_provider() -> DataProvider {
+    DataProvider::new(OFFLINE_PROVIDER, None, ExampleSource::default(), |_| {
+        Ok(Box::new(ExampleSource::default()))
+    })
+}
+
 fn main() -> eframe::Result {
     eframe::run_native(
         desktop::APP_TITLE,
@@ -19,13 +27,8 @@ fn main() -> eframe::Result {
             ..Default::default()
         },
         Box::new(|creation| {
-            let app = ExplorerApp::new(
-                &creation.egui_ctx,
-                example::ADDRESS,
-                DataProvider::new("Offline-Beispiel", None, ExampleSource::default(), |_| {
-                    Ok(Box::new(ExampleSource::default()))
-                }),
-            );
+            let app =
+                ExplorerApp::new(&creation.egui_ctx, example::ADDRESS, example_provider(), []);
             Ok(Box::new(app))
         }),
     )

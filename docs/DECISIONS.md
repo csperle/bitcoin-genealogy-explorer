@@ -38,7 +38,7 @@ Ein einzelner TXID-Abruf belegt bei den beiden bekannten Mainnet-BIP30-Duplikate
 
 ## Analyseablauf und Desktop-Start
 
-Der [Desktop-Einstieg](../src/main.rs) übergibt der [Desktop-App](../src/desktop.rs) den voreingestellten Anbieter und die Startadresse. Der [lokale Adapter](../src/example.rs) liefert den festen Beispielstichtag, die Historie und die Input-Auflösung aus demselben Datensatz. Für andere gültige Adressen ist die Abdeckung im Offline-Beispiel nicht überprüfbar.
+Der [Desktop-Einstieg](../src/main.rs) übergibt der [Desktop-App](../src/desktop.rs) den voreingestellten Anbieter, allfällige weitere Anbieter und die Startadresse. Der [lokale Adapter](../src/example.rs) liefert den festen Beispielstichtag, die Historie und die Input-Auflösung aus demselben Datensatz. Für andere gültige Adressen ist die Abdeckung im Offline-Beispiel nicht überprüfbar.
 
 Der [fensterlose Analyseablauf](../src/analysis.rs) hält die Adresse, den Stichtag, den zeitlichen Bezugspunkt für das Output-Alter, den Historienstatus und den Graphen. Er stellt auch vorläufige Outputs lesend bereit und prüft bei jedem Layer-Befehl die Freigabe. Graph und Quellen werden über Bibliothekstypen und die vorhandenen Quellenschnittstellen verwendet. [Vollständigkeit der Adresshistorie](SPEC.md#121-vollständigkeit-der-adresshistorie)
 
@@ -50,13 +50,15 @@ Die [Esplora-Input-Quelle](../src/esplora/ancestry_source.rs) meldet die Abrufph
 
 ### Anbieterbindung pro Lauf
 
-Der [Desktop](../src/desktop.rs) übernimmt beim Start eines gültigen Laufs eine Referenz auf den eingestellten Anbieter. Diese Referenz enthält den Anzeigenamen sowie die Historienquelle und die Erzeugungsfunktion für die Input-Quelle. Beide Worker erhalten die Referenz des Laufs mit ihrem Auftrag. Eine geänderte Anbieterauswahl wird beim nächsten Lauf übernommen. [Datenanbieter](SPEC.md#14-datenanbieter)
+Die [Einstellungen](../src/desktop/settings.rs) sind im Anwendungskopf erreichbar. «Übernehmen» speichert die Auswahl für neue Läufe innerhalb der Sitzung. Beim eigenen Esplora-Anbieter validiert der HTTP-Transport die API-Basis-URL bei der Einrichtung. Er akzeptiert HTTP(S)-URLs ohne Zugangsdaten, Query oder Fragment. Die normalisierte URL bindet Historien- und Input-Quelle an denselben Endpunkt und dient als Schlüssel für die Datenschutzbestätigung. Der Anwendungskopf zeigt für einen begonnenen Lauf weiterhin dessen Anbieter und, sobald er feststeht, den Stichtag. [Datenanbieter](SPEC.md#14-datenanbieter)
+
+Der [Desktop](../src/desktop.rs) übernimmt beim Start eines gültigen Laufs eine Referenz auf den eingestellten Anbieter. Diese Referenz enthält den Anzeigenamen sowie die Historienquelle und die Erzeugungsfunktion für die Input-Quelle. Beide Worker erhalten die Referenz des Laufs mit ihrem Auftrag.
 
 Bei jedem neuen Lauf verwirft der Layer-Worker die vorherige Input-Quelle. Für den ersten Layer-Schritt erstellt er sie mit dem Anbieter und dem Stichtag des neuen Laufs. Weitere Schritte und Fortsetzungen verwenden dieselbe Instanz. So kann die [Esplora-Input-Quelle](#esplora-input-auflösung) die geprüfte Input-Liste auch nach einem Abbruch wiederverwenden.
 
 ### Datenschutzhinweis vor dem Online-Lauf
 
-Der [Desktop](../src/desktop.rs) hält den validierten Auftrag und den gewählten Anbieter fest, bis der Benutzer den [Hinweisdialog](../src/desktop/privacy_notice.rs) bestätigt oder schliesst. Erst nach der Bestätigung setzt die App den Analysestand zurück und übergibt den Auftrag zur Stichtagsermittlung. Die Bestätigung gilt innerhalb der Sitzung für den konfigurierten Endpunkt. Lokale Anbieter starten ohne Hinweis. [Datenschutz](SPEC.md#15-datenschutz)
+Der [Desktop](../src/desktop.rs) hält den validierten Auftrag und den gewählten Anbieter fest, bis der Benutzer den [Hinweisdialog](../src/desktop/privacy_notice.rs) mit Anbieternamen und API-Basis-URL bestätigt oder schliesst. Erst nach der Bestätigung setzt die App den Analysestand zurück und übergibt den Auftrag zur Stichtagsermittlung. Die Bestätigung gilt innerhalb der Sitzung für den konfigurierten Endpunkt. Lokale Anbieter starten ohne Hinweis. [Datenschutz](SPEC.md#15-datenschutz)
 
 ## Graphansicht
 

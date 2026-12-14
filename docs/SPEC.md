@@ -433,6 +433,8 @@ Die Leistungsabnahme verwendet reproduzierbare Testgraphen unterschiedlicher Dic
 
 Der Benutzer kann den Datenanbieter in den Einstellungen ändern. Beim Start eines neuen Online-Analyselaufs übernimmt die Anwendung die aktuelle Einstellung. Alle Abfragen des Laufs gehen an diesen Anbieter, auch wenn der Benutzer die Einstellung während des Laufs ändert oder eine unterbrochene Untersuchung fortsetzt.
 
+Die Einstellungen bieten die eingebauten Offline-Beispieldaten und einen eigenen Esplora-Anbieter an. Für den eigenen Anbieter gibt der Benutzer die HTTP(S)-Basis-URL der API ein. Die App prüft das Format beim Übernehmen und verwendet die Auswahl für neue Läufe derselben Sitzung. Ein ungültiger Eintrag lässt die bisherige Einstellung bestehen.
+
 ## 15. Datenschutz
 
 Die Anwendung benötigt ausschliesslich öffentlich verfügbare Blockchain-Informationen.
@@ -516,6 +518,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Reproduzierbare Testgraphen mit verschiedenen Grössen und Dichten | Navigation, Filterung und Unterbrechen erfüllen auf der dokumentierten Referenzhardware die festgelegten Leistungsgrenzen. Die Messung erfolgt unabhängig von Netzwerkwartezeiten |
 | Ressourcenerschöpfung | Einschränkung und offene Arbeiten sind sichtbar. Bereits ermittelte Ergebnisse und der Untersuchungsfortschritt bleiben im aktuellen Lauf erhalten. Offene Arbeiten schliessen den Status «vollständig» aus |
 | Wechsel des Datenanbieters in den Einstellungen während eines Laufs | Der aktuelle Lauf verwendet seinen bisherigen Anbieter auch beim Fortsetzen. Der nächste neu gestartete Online-Lauf verwendet den neu eingestellten Anbieter innerhalb derselben Programmsitzung |
+| Eigene Esplora-URL in den Einstellungen | Eine ungültige URL wird im Dialog beanstandet. Eine gültige URL wird übernommen und beim ersten Lauf im Datenschutzhinweis angezeigt |
 | Erste Online-Analyse mit einem Anbieter | Der Datenschutzhinweis nennt den Anbieter und erscheint vor der ersten Datenübermittlung |
 | Netzunterbrechung während einer Programmsitzung | Bereits ermittelte Daten sind untersuchbar. Fehlende Netzwerkdaten bleiben als offen erkennbar |
 

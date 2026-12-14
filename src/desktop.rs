@@ -4,10 +4,12 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::TryRecvError,
 };
+use std::time::Duration;
 
 use bitcoin_genealogy_explorer::{
     Analysis, AnalysisHistorySource, AnalysisStart, AnalysisStartProgress, ChainCutoff,
     HistoryIssue, HistoryProgress, HistoryStatus, MainnetAddressError, Source,
+    esplora::{Esplora, EsploraInputSource, HttpTransport},
 };
 use eframe::egui;
 
@@ -22,6 +24,7 @@ mod layer_worker;
 mod output_details;
 mod output_format;
 mod privacy_notice;
+mod settings;
 mod theme;
 
 #[cfg(test)]
@@ -83,6 +86,21 @@ impl DataProvider {
             inputs: Mutex::new(Box::new(inputs)),
         }
     }
+
+    fn esplora(label: &str, endpoint: &str) -> std::io::Result<Self> {
+        const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+        let transport = HttpTransport::new(endpoint.trim(), REQUEST_TIMEOUT)?;
+        let endpoint = transport.base_url().trim_end_matches('/').to_owned();
+        Ok(Self::new(
+            label,
+            Some(endpoint.clone()),
+            Esplora::new(transport),
+            move |cutoff| {
+                let transport = HttpTransport::new(&endpoint, REQUEST_TIMEOUT)?;
+                Ok(Box::new(EsploraInputSource::new(transport, cutoff)))
+            },
+        ))
+    }
 }
 
 enum HistoryLoad {
@@ -107,7 +125,10 @@ impl HistoryLoad {
 }
 
 pub(crate) struct ExplorerApp {
+    providers: Vec<Arc<DataProvider>>,
     configured_provider: Arc<DataProvider>,
+    custom_provider: Option<Arc<DataProvider>>,
+    settings: Option<settings::Dialog>,
     run_provider: Option<Arc<DataProvider>>,
     acknowledged_endpoints: HashSet<String>,
     pending_start: Option<(AnalysisStart, Arc<DataProvider>)>,
@@ -129,6 +150,7 @@ impl ExplorerApp {
         context: &egui::Context,
         initial_address: &str,
         provider: DataProvider,
+        additional_providers: impl IntoIterator<Item = DataProvider>,
     ) -> Self {
         let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/title-icon.png"))
             .expect("embedded title icon must be a valid PNG");
@@ -144,9 +166,15 @@ impl ExplorerApp {
         } else {
             LayerTrace::Unavailable
         };
+        let provider = Arc::new(provider);
         Self {
             address: initial_address.to_owned(),
-            configured_provider: Arc::new(provider),
+            providers: std::iter::once(Arc::clone(&provider))
+                .chain(additional_providers.into_iter().map(Arc::new))
+                .collect(),
+            configured_provider: provider,
+            custom_provider: None,
+            settings: None,
             run_provider: None,
             acknowledged_endpoints: HashSet::new(),
             pending_start: None,
@@ -167,6 +195,7 @@ impl ExplorerApp {
         self.history_load.can_start()
             && !self.layer_trace.is_running()
             && self.pending_start.is_none()
+            && self.settings.is_none()
     }
 
     fn load_history(&mut self) {
@@ -197,7 +226,11 @@ impl ExplorerApp {
         let Some((_, provider)) = &self.pending_start else {
             return;
         };
-        if let Some(confirmed) = privacy_notice::show(ui, &provider.label)
+        let endpoint = provider
+            .online_endpoint
+            .as_deref()
+            .expect("online provider");
+        if let Some(confirmed) = privacy_notice::show(ui, &provider.label, endpoint)
             && let Some((request, provider)) = self.pending_start.take()
         {
             if confirmed {
@@ -207,6 +240,38 @@ impl ExplorerApp {
             }
             ui.ctx().request_repaint();
         }
+    }
+
+    fn open_settings(&mut self) {
+        let preset = self
+            .providers
+            .iter()
+            .position(|provider| Arc::ptr_eq(provider, &self.configured_provider));
+        let endpoint = self
+            .custom_provider
+            .as_ref()
+            .and_then(|provider| provider.online_endpoint.as_deref());
+        self.settings = Some(settings::Dialog::new(preset, endpoint));
+    }
+
+    fn show_settings(&mut self, ui: &egui::Ui) {
+        let Some(dialog) = &mut self.settings else {
+            return;
+        };
+        match dialog.show(ui, &self.providers) {
+            settings::Action::KeepOpen => return,
+            settings::Action::Cancel => {}
+            settings::Action::ApplyPreset(index) => {
+                self.configured_provider = Arc::clone(&self.providers[index]);
+            }
+            settings::Action::ApplyCustom(provider) => {
+                let provider = Arc::new(provider);
+                self.configured_provider = Arc::clone(&provider);
+                self.custom_provider = Some(provider);
+            }
+        }
+        self.settings = None;
+        ui.ctx().request_repaint();
     }
 
     fn start_history(&mut self, request: AnalysisStart, provider: Arc<DataProvider>) {
@@ -505,15 +570,24 @@ impl eframe::App for ExplorerApp {
                 self.poll_history(ui.ctx());
                 self.poll_layer(ui.ctx());
                 let source = self.source_status();
-                let wide_header = ui.available_width() >= 560.0;
+                let wide_header = ui.available_width() >= 720.0;
                 ui.horizontal(|ui| {
                     ui.image((self.title_icon.id(), egui::Vec2::splat(28.0)));
                     ui.heading(APP_TITLE);
-                    if wide_header {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add_enabled(
+                                self.pending_start.is_none(),
+                                theme::toolbar_toggle(settings::TITLE, self.settings.is_some()),
+                            )
+                            .clicked()
+                        {
+                            self.open_settings();
+                        }
+                        if wide_header {
                             ui.weak(&source);
-                        });
-                    }
+                        }
+                    });
                 });
                 if !wide_header {
                     ui.weak(source);
@@ -544,6 +618,7 @@ impl eframe::App for ExplorerApp {
                 } else {
                     self.welcome(ui);
                 }
+                self.show_settings(ui);
                 self.show_privacy_notice(ui);
             });
     }

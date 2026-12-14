@@ -22,8 +22,12 @@ pub struct HttpTransport {
 impl HttpTransport {
     /// Uses the given API base URL and a deadline covering each entire HTTP request.
     pub fn new(base_url: &str, request_timeout: Duration) -> io::Result<Self> {
+        let explicit_scheme = base_url.split_once("://").is_some_and(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+        });
         let base_url = Url::parse(base_url).map_err(invalid_base_url)?;
-        if !matches!(base_url.scheme(), "http" | "https")
+        if !explicit_scheme
+            || !matches!(base_url.scheme(), "http" | "https")
             || base_url.host().is_none()
             || !base_url.username().is_empty()
             || base_url.password().is_some()
@@ -47,6 +51,11 @@ impl HttpTransport {
             client,
             runtime,
         })
+    }
+
+    /// Returns the parsed API base URL used to build requests.
+    pub fn base_url(&self) -> &str {
+        self.base_url.as_str()
     }
 
     async fn read_response(&self, url: Url) -> Result<Vec<u8>, TransportError> {

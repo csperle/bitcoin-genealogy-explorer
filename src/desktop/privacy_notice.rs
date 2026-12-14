@@ -5,7 +5,7 @@ use super::theme;
 pub(super) const TITLE: &str = "Datenschutz bei der Online-Analyse";
 pub(super) const CONTINUE: &str = "Online-Analyse starten";
 
-pub(super) fn show(ui: &egui::Ui, provider: &str) -> Option<bool> {
+pub(super) fn show(ui: &egui::Ui, provider: &str, endpoint: &str) -> Option<bool> {
     let modal = egui::Modal::new(ui.scope_id().with("privacy_notice"))
         .frame(theme::panel(theme::SURFACE).inner_margin(20))
         .backdrop_color(egui::Color32::from_black_alpha(150))
@@ -22,6 +22,11 @@ pub(super) fn show(ui: &egui::Ui, provider: &str) -> Option<bool> {
                 ui.set_min_width(ui.available_width());
                 ui.weak("Datenanbieter");
                 ui.label(RichText::new(provider).strong());
+                egui::ScrollArea::vertical()
+                    .max_height(48.0)
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(endpoint).monospace().color(theme::MUTED));
+                    });
             });
             contents.add_space(10.0);
             contents

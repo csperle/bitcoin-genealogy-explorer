@@ -52,15 +52,22 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
                     reply(stream, response(path));
                 },
                 |second_url| {
-                    let mut app = example_harness();
+                    let mut app = build_app_with_providers(
+                        crate::example_provider(),
+                        [
+                            esplora_provider("Anbieter A", first_url),
+                            esplora_provider("Anbieter B", second_url),
+                        ],
+                    );
                     app.set_size(vec2(500.0, 360.0));
+                    app.run();
                     super::load_history(&mut app);
                     assert!(app.query_by_label(privacy_notice::TITLE).is_none());
                     app.get_by_label(ROOT_A).click();
                     app.run();
                     let offline = Arc::clone(app.state().analysis.as_ref().unwrap());
-                    app.state_mut().configured_provider =
-                        Arc::new(esplora_provider("Anbieter A", first_url));
+                    select_provider(&mut app, "Anbieter A");
+                    assert!(first_paths.lock().unwrap().is_empty());
                     submit_history(&mut app);
                     app.run();
                     let title = app.get_by_label(privacy_notice::TITLE).rect();
@@ -74,6 +81,11 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
                     );
                     assert!(first_paths.lock().unwrap().is_empty());
                     assert!(!app.state().history_load.is_running());
+                    assert!(
+                        app.get_by_role_and_label(Role::Button, settings::TITLE)
+                            .accesskit_node()
+                            .is_disabled()
+                    );
                     app.get_by_role_and_label(Role::Button, "Abbrechen").click();
                     app.run();
                     assert!(app.query_by_label(privacy_notice::TITLE).is_none());
@@ -92,8 +104,6 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
                     app.run();
                     app.get_by_label(privacy_notice::TITLE);
                     assert!(first_paths.lock().unwrap().is_empty());
-                    app.state_mut().configured_provider =
-                        Arc::new(esplora_provider("Anbieter B", second_url));
                     app.get_by_label(privacy_notice::CONTINUE).click();
                     app.step();
                     finish_history(&mut app);
@@ -101,14 +111,11 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
                     assert!(second_paths.lock().unwrap().is_empty());
                     app.get_by_label("Anbieter A  ·  Stichtag: Block 200");
 
-                    app.state_mut().configured_provider =
-                        Arc::new(esplora_provider("Anbieter A", first_url));
                     submit_history(&mut app);
                     assert!(app.query_by_label(privacy_notice::TITLE).is_none());
                     finish_history(&mut app);
 
-                    app.state_mut().configured_provider =
-                        Arc::new(esplora_provider("Anbieter B", second_url));
+                    select_provider(&mut app, "Anbieter B");
                     submit_history(&mut app);
                     app.run();
                     app.get_by_label("Anbieter B");
@@ -324,7 +331,7 @@ fn resumes_an_esplora_layer_at_its_original_cutoff_after_http_cancellation() {
 }
 
 #[test]
-fn provider_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
+fn custom_url_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
     let responses = fixture();
     let tip = hex::encode(OLD_CUTOFF.hash);
     let response = |path: &str| {
@@ -364,9 +371,26 @@ fn provider_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
                     reply(stream, response(path));
                 },
                 |second_url| {
-                    let mut app =
-                        build_app_with_provider(esplora_provider("Anbieter A", first_url));
-                    load_history(&mut app);
+                    let mut app = build_app_with_provider(crate::example_provider());
+                    app.set_size(vec2(500.0, 360.0));
+                    app.run();
+                    edit_custom_url(&mut app, "ftp://example.test/api");
+                    app.get_by_label(settings::APPLY).click();
+                    app.run();
+                    let error = app
+                        .get_by_label_contains("Gib eine vollständige HTTP- oder HTTPS-URL")
+                        .rect();
+                    let apply = app.get_by_label(settings::APPLY).rect();
+                    let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(500.0, 360.0));
+                    assert!(viewport.contains_rect(error.union(apply)));
+                    assert!(error.bottom() < apply.top());
+                    app.key_press(egui::Key::Escape);
+                    app.run();
+                    app.get_by_label(crate::OFFLINE_PROVIDER);
+                    assert!(app.query_by_label(settings::API_URL).is_none());
+
+                    apply_custom_url(&mut app, first_url);
+                    confirm_custom_url(&mut app, first_url, &first_paths);
                     let history_paths = first_paths.lock().unwrap().clone();
                     assert_eq!(history_paths[0], "/blocks/tip/hash");
                     assert!(
@@ -378,10 +402,8 @@ fn provider_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
 
                     submit_layer(&mut app, FIRST_LAYER);
                     blocked.recv_timeout(server::WAIT).unwrap();
-                    app.state_mut().configured_provider =
-                        Arc::new(esplora_provider("Anbieter B", second_url));
-                    app.run();
-                    app.get_by_label("Anbieter A  ·  Stichtag: Block 200");
+                    apply_custom_url(&mut app, second_url);
+                    app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
                     app.get_by_role_and_label(Role::Button, "Abbrechen").click();
                     app.step();
                     finish_layer(&mut app);
@@ -400,14 +422,13 @@ fn provider_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
                     );
                     assert!(second_paths.lock().unwrap().is_empty());
 
-                    load_history(&mut app);
-                    app.get_by_label("Anbieter B  ·  Stichtag: Block 200");
+                    confirm_custom_url(&mut app, second_url, &second_paths);
+                    app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
                     assert_eq!(analysis(app.state()).cutoff(), OLD_CUTOFF);
                     assert_eq!(*second_paths.lock().unwrap(), history_paths);
-                    app.state_mut().configured_provider =
-                        Arc::new(esplora_provider("Anbieter A", first_url));
+                    apply_custom_url(&mut app, first_url);
                     trace_layer(&mut app, FIRST_LAYER);
-                    app.get_by_label("Anbieter B  ·  Stichtag: Block 200");
+                    app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
                     assert!(analysis(app.state()).graph().paths_complete());
                     assert_eq!(*first_paths.lock().unwrap(), completed_paths);
                     assert_eq!(
@@ -427,8 +448,63 @@ fn provider_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
     );
 }
 
+fn edit_custom_url(app: &mut Harness<'_, ExplorerApp>, endpoint: &str) {
+    app.get_by_role_and_label(Role::Button, settings::TITLE)
+        .click();
+    app.run();
+    app.get_by_role_and_label(Role::RadioButton, settings::CUSTOM_PROVIDER)
+        .click();
+    app.run();
+    app.get_by_role_and_label(Role::TextInput, settings::API_URL)
+        .click();
+    app.run();
+    app.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    app.event(egui::Event::Text(endpoint.to_owned()));
+    app.run();
+}
+
+fn apply_custom_url(app: &mut Harness<'_, ExplorerApp>, endpoint: &str) {
+    edit_custom_url(app, endpoint);
+    app.get_by_label(settings::APPLY).click();
+    app.run();
+    assert!(app.query_by_label(settings::API_URL).is_none());
+}
+
+fn confirm_custom_url(
+    app: &mut Harness<'_, ExplorerApp>,
+    endpoint: &str,
+    paths: &Mutex<Vec<String>>,
+) {
+    submit_history(app);
+    app.run();
+    app.get_by_label(privacy_notice::TITLE);
+    app.get_by_label(endpoint.trim_end_matches('/'));
+    assert!(paths.lock().unwrap().is_empty());
+    app.get_by_label(privacy_notice::CONTINUE).click();
+    app.step();
+    finish_history(app);
+}
+
 fn esplora_app(base_url: &str) -> Harness<'static, ExplorerApp> {
     build_app_with_provider(esplora_provider("Esplora", base_url))
+}
+
+fn select_provider(app: &mut Harness<'_, ExplorerApp>, provider: &str) {
+    app.get_by_role_and_label(Role::Button, settings::TITLE)
+        .click();
+    app.run();
+    app.get_by_role_and_label(Role::RadioButton, provider)
+        .click();
+    app.run();
+    assert_eq!(
+        app.get_by_role_and_label(Role::RadioButton, provider)
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+    app.get_by_role_and_label(Role::Button, settings::APPLY)
+        .click();
+    app.run();
 }
 
 fn esplora_provider(label: &str, base_url: &str) -> DataProvider {
