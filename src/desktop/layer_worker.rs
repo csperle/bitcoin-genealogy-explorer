@@ -9,10 +9,10 @@ use std::{
     time::Duration,
 };
 
-use bitcoin_genealogy_explorer::{
-    Analysis, ChainCutoff, FetchPhase, LayerProgress, LayerUpdate, Source,
-};
+use bitcoin_genealogy_explorer::{Analysis, FetchPhase, LayerProgress, LayerUpdate};
 use eframe::egui;
+
+use super::DataProvider;
 
 const PROGRESS_REPAINT_DELAY: Duration = Duration::from_millis(50);
 
@@ -40,6 +40,7 @@ impl LayerTrace {
 
 pub(super) struct LayerRequest {
     pub(super) analysis: Arc<Analysis>,
+    pub(super) provider: Arc<DataProvider>,
     pub(super) layer: usize,
     pub(super) cancelled: Arc<AtomicBool>,
     pub(super) activity: Arc<Mutex<LayerActivity>>,
@@ -61,10 +62,7 @@ pub(super) struct LayerWorker {
 }
 
 impl LayerWorker {
-    pub(super) fn new(
-        mut source_for_run: impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> + Send + 'static,
-        context: egui::Context,
-    ) -> std::io::Result<Self> {
+    pub(super) fn new(context: egui::Context) -> std::io::Result<Self> {
         let (commands, pending) = mpsc::channel();
         let (completed, results) = mpsc::channel();
         thread::Builder::new()
@@ -74,6 +72,7 @@ impl LayerWorker {
                 for command in pending {
                     let LayerCommand::Trace(LayerRequest {
                         mut analysis,
+                        provider,
                         layer,
                         cancelled,
                         activity,
@@ -84,7 +83,8 @@ impl LayerWorker {
                     };
                     let result = catch_unwind(AssertUnwindSafe(|| {
                         if source.is_none() {
-                            source = source_for_run(analysis.cutoff()).ok();
+                            let mut inputs = provider.inputs.lock().expect("provider inputs lock");
+                            source = inputs(analysis.cutoff()).ok();
                         }
                         let Some(source) = source.as_deref_mut() else {
                             return LayerEvent::SourceUnavailable;

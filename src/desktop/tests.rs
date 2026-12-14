@@ -65,19 +65,13 @@ fn build_app_with_cutoff(
     history: impl AnalysisHistorySource + Send + 'static,
     ancestry: impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> + Send + 'static,
 ) -> Harness<'static, ExplorerApp> {
+    build_app_with_provider(DataProvider::new("Offline-Beispiel", history, ancestry))
+}
+
+fn build_app_with_provider(provider: DataProvider) -> Harness<'static, ExplorerApp> {
     Harness::builder()
         .with_size(vec2(850.0, 620.0))
-        .build_eframe(|creation| {
-            ExplorerApp::new(
-                &creation.egui_ctx,
-                DesktopConfig {
-                    initial_address: example::ADDRESS,
-                    source_label: "Offline-Beispiel",
-                },
-                Box::new(history),
-                ancestry,
-            )
-        })
+        .build_eframe(|creation| ExplorerApp::new(&creation.egui_ctx, example::ADDRESS, provider))
 }
 
 fn example_inputs(_cutoff: ChainCutoff) -> std::io::Result<Box<dyn Source>> {

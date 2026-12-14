@@ -226,11 +226,119 @@ fn resumes_an_esplora_layer_at_its_original_cutoff_after_http_cancellation() {
     );
 }
 
+#[test]
+fn provider_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
+    let responses = fixture();
+    let tip = hex::encode(OLD_CUTOFF.hash);
+    let response = |path: &str| {
+        if path == "/blocks/tip/hash" {
+            tip.as_bytes()
+        } else {
+            &responses[path]
+        }
+    };
+    let first_paths = Mutex::new(Vec::new());
+    let second_paths = Mutex::new(Vec::new());
+    let (started, blocked) = mpsc::channel();
+    let mut started = Some(started);
+    with_server(
+        |path, stream| {
+            first_paths.lock().unwrap().push(path.to_owned());
+            let body = response(path);
+            if path == tx_path(SECOND_COINBASE)
+                && let Some(started) = started.take()
+            {
+                reply_header(stream, "200 OK", body.len());
+                started.send(()).unwrap();
+                let mut byte = [0];
+                match stream.read(&mut byte) {
+                    Ok(0) => {}
+                    Err(error) if error.kind() == ErrorKind::ConnectionReset => {}
+                    result => panic!("cancelled request should close its connection: {result:?}"),
+                }
+            } else {
+                reply(stream, body);
+            }
+        },
+        |first_url| {
+            with_server(
+                |path, stream| {
+                    second_paths.lock().unwrap().push(path.to_owned());
+                    reply(stream, response(path));
+                },
+                |second_url| {
+                    let mut app =
+                        build_app_with_provider(esplora_provider("Anbieter A", first_url));
+                    load_history(&mut app);
+                    let history_paths = first_paths.lock().unwrap().clone();
+                    assert_eq!(history_paths[0], "/blocks/tip/hash");
+                    assert!(
+                        history_paths
+                            .iter()
+                            .any(|path| path.ends_with("/txs/chain"))
+                    );
+                    assert_eq!(analysis(app.state()).cutoff(), OLD_CUTOFF);
+
+                    submit_layer(&mut app, FIRST_LAYER);
+                    blocked.recv_timeout(server::WAIT).unwrap();
+                    app.state_mut().configured_provider =
+                        Arc::new(esplora_provider("Anbieter B", second_url));
+                    app.run();
+                    app.get_by_label("Anbieter A  ·  Stichtag: Block 200");
+                    app.get_by_role_and_label(Role::Button, "Abbrechen").click();
+                    app.step();
+                    finish_layer(&mut app);
+                    assert_eq!(
+                        edges(analysis(app.state()).graph()),
+                        [(FIRST_PAYMENT, FIRST_COINBASE)]
+                    );
+
+                    let retry_start = first_paths.lock().unwrap().len();
+                    trace_layer(&mut app, FIRST_LAYER);
+                    assert!(analysis(app.state()).graph().paths_complete());
+                    let completed_paths = first_paths.lock().unwrap().clone();
+                    assert_eq!(
+                        completed_paths[retry_start..],
+                        [tx_path(SECOND_COINBASE), block_path(9, "/txids")]
+                    );
+                    assert!(second_paths.lock().unwrap().is_empty());
+
+                    load_history(&mut app);
+                    app.get_by_label("Anbieter B  ·  Stichtag: Block 200");
+                    assert_eq!(analysis(app.state()).cutoff(), OLD_CUTOFF);
+                    assert_eq!(*second_paths.lock().unwrap(), history_paths);
+                    app.state_mut().configured_provider =
+                        Arc::new(esplora_provider("Anbieter A", first_url));
+                    trace_layer(&mut app, FIRST_LAYER);
+                    app.get_by_label("Anbieter B  ·  Stichtag: Block 200");
+                    assert!(analysis(app.state()).graph().paths_complete());
+                    assert_eq!(*first_paths.lock().unwrap(), completed_paths);
+                    assert_eq!(
+                        second_paths.lock().unwrap()[history_paths.len()..],
+                        [
+                            block_path(20, "/txid/1"),
+                            tx_path(FIRST_PAYMENT),
+                            tx_path(FIRST_COINBASE),
+                            block_path(10, "/txids"),
+                            tx_path(SECOND_COINBASE),
+                            block_path(9, "/txids"),
+                        ]
+                    );
+                },
+            );
+        },
+    );
+}
+
 fn esplora_app(base_url: &str) -> Harness<'static, ExplorerApp> {
+    build_app_with_provider(esplora_provider("Esplora", base_url))
+}
+
+fn esplora_provider(label: &str, base_url: &str) -> DataProvider {
     let base_url = base_url.to_owned();
     let timeout = 3 * server::WAIT;
     let history = Esplora::new(HttpTransport::new(&base_url, timeout).unwrap());
-    build_app_with_cutoff(history, move |cutoff| {
+    DataProvider::new(label, history, move |cutoff| {
         let transport = HttpTransport::new(&base_url, timeout)?;
         Ok(Box::new(EsploraInputSource::new(transport, cutoff)))
     })

@@ -3,7 +3,7 @@ use eframe::egui;
 mod desktop;
 mod example;
 
-use desktop::{DesktopConfig, ExplorerApp};
+use desktop::{DataProvider, ExplorerApp};
 use example::ExampleSource;
 
 fn main() -> eframe::Result {
@@ -21,12 +21,10 @@ fn main() -> eframe::Result {
         Box::new(|creation| {
             let app = ExplorerApp::new(
                 &creation.egui_ctx,
-                DesktopConfig {
-                    initial_address: example::ADDRESS,
-                    source_label: "Offline-Beispiel",
-                },
-                Box::new(ExampleSource::default()),
-                |_| Ok(Box::new(ExampleSource::default())),
+                example::ADDRESS,
+                DataProvider::new("Offline-Beispiel", ExampleSource::default(), |_| {
+                    Ok(Box::new(ExampleSource::default()))
+                }),
             );
             Ok(Box::new(app))
         }),

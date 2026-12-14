@@ -38,7 +38,7 @@ Ein einzelner TXID-Abruf belegt bei den beiden bekannten Mainnet-BIP30-Duplikate
 
 ## Analyseablauf und Desktop-Start
 
-Der [Desktop-Einstieg](../src/main.rs) wählt die beiden Quellen und übergibt der [Desktop-App](../src/desktop.rs) die Startadresse. Der [lokale Adapter](../src/example.rs) liefert den festen Beispielstichtag, die Historie und die Input-Auflösung aus demselben Datensatz. Für andere gültige Adressen ist die Abdeckung im Offline-Beispiel nicht überprüfbar.
+Der [Desktop-Einstieg](../src/main.rs) übergibt der [Desktop-App](../src/desktop.rs) den voreingestellten Anbieter und die Startadresse. Der [lokale Adapter](../src/example.rs) liefert den festen Beispielstichtag, die Historie und die Input-Auflösung aus demselben Datensatz. Für andere gültige Adressen ist die Abdeckung im Offline-Beispiel nicht überprüfbar.
 
 Der [fensterlose Analyseablauf](../src/analysis.rs) hält die Adresse, den Stichtag, den zeitlichen Bezugspunkt für das Output-Alter, den Historienstatus und den Graphen. Er stellt auch vorläufige Outputs lesend bereit und prüft bei jedem Layer-Befehl die Freigabe. Graph und Quellen werden über Bibliothekstypen und die vorhandenen Quellenschnittstellen verwendet. [Vollständigkeit der Adresshistorie](SPEC.md#121-vollständigkeit-der-adresshistorie)
 
@@ -48,7 +48,11 @@ Ein [eigener Worker](../src/desktop/layer_worker.rs) führt jeweils einen angefo
 
 Die [Esplora-Input-Quelle](../src/esplora/ancestry_source.rs) meldet die Abrufphase vor dem jeweiligen Zugriff. Sie unterscheidet die Input-Liste, die Vorgängertransaktion und deren Blockposition. Ein Output-Fortschrittsereignis löscht die Phase. Quellen können die bestehenden synchronen oder abbrechbaren Methoden verwenden. [Fortschrittsanzeige](SPEC.md#13-performance-und-benutzerfreundlichkeit)
 
-Beim Start eines neuen Laufs verwirft der Layer-Worker die vorherige Input-Quelle. Für den ersten Layer-Schritt erstellt er über eine injizierte Funktion eine Quelle mit dem Stichtag aus dem Analysestand. Weitere Schritte und Fortsetzungen desselben Laufs verwenden dieselbe Instanz. So kann die [Esplora-Input-Quelle](#esplora-input-auflösung) die geprüfte Input-Liste auch nach einem Abbruch wiederverwenden.
+### Anbieterbindung pro Lauf
+
+Der [Desktop](../src/desktop.rs) übernimmt beim Start eines gültigen Laufs eine Referenz auf den eingestellten Anbieter. Diese Referenz enthält den Anzeigenamen sowie die Historienquelle und die Erzeugungsfunktion für die Input-Quelle. Beide Worker erhalten die Referenz des Laufs mit ihrem Auftrag. Eine geänderte Anbieterauswahl wird beim nächsten Lauf übernommen. [Datenanbieter](SPEC.md#14-datenanbieter)
+
+Bei jedem neuen Lauf verwirft der Layer-Worker die vorherige Input-Quelle. Für den ersten Layer-Schritt erstellt er sie mit dem Anbieter und dem Stichtag des neuen Laufs. Weitere Schritte und Fortsetzungen verwenden dieselbe Instanz. So kann die [Esplora-Input-Quelle](#esplora-input-auflösung) die geprüfte Input-Liste auch nach einem Abbruch wiederverwenden.
 
 ## Graphansicht
 

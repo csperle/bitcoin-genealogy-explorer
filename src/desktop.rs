@@ -57,9 +57,26 @@ fn load_icon_texture(
     )
 }
 
-pub(crate) struct DesktopConfig {
-    pub(crate) initial_address: &'static str,
-    pub(crate) source_label: &'static str,
+type InputSourceFactory = dyn FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> + Send;
+
+pub(crate) struct DataProvider {
+    label: String,
+    history: Mutex<Box<dyn AnalysisHistorySource + Send>>,
+    inputs: Mutex<Box<InputSourceFactory>>,
+}
+
+impl DataProvider {
+    pub(crate) fn new(
+        label: impl Into<String>,
+        history: impl AnalysisHistorySource + Send + 'static,
+        inputs: impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> + Send + 'static,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            history: Mutex::new(Box::new(history)),
+            inputs: Mutex::new(Box::new(inputs)),
+        }
+    }
 }
 
 enum HistoryLoad {
@@ -84,7 +101,8 @@ impl HistoryLoad {
 }
 
 pub(crate) struct ExplorerApp {
-    config: DesktopConfig,
+    configured_provider: Arc<DataProvider>,
+    run_provider: Option<Arc<DataProvider>>,
     title_icon: egui::TextureHandle,
     welcome_icon: egui::TextureHandle,
     address: String,
@@ -101,29 +119,27 @@ pub(crate) struct ExplorerApp {
 impl ExplorerApp {
     pub(crate) fn new(
         context: &egui::Context,
-        config: DesktopConfig,
-        history_source: Box<dyn AnalysisHistorySource + Send>,
-        ancestry_source_for_run: impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>>
-        + Send
-        + 'static,
+        initial_address: &str,
+        provider: DataProvider,
     ) -> Self {
         let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/title-icon.png"))
             .expect("embedded title icon must be a valid PNG");
-        let history_loader = HistoryLoader::new(history_source, context.clone()).ok();
+        let history_loader = HistoryLoader::new(context.clone()).ok();
         let history_load = if history_loader.is_some() {
             HistoryLoad::Idle
         } else {
             HistoryLoad::Unavailable
         };
-        let layer_worker = LayerWorker::new(ancestry_source_for_run, context.clone()).ok();
+        let layer_worker = LayerWorker::new(context.clone()).ok();
         let layer_trace = if layer_worker.is_some() {
             LayerTrace::Idle
         } else {
             LayerTrace::Unavailable
         };
         Self {
-            address: config.initial_address.to_owned(),
-            config,
+            address: initial_address.to_owned(),
+            configured_provider: Arc::new(provider),
+            run_provider: None,
             title_icon: load_icon_texture(context, "title_icon", icon),
             welcome_icon: load_icon_texture(context, "welcome_icon", app_icon()),
             analysis: None,
@@ -157,8 +173,11 @@ impl ExplorerApp {
                     };
                 let loader = self.history_loader.as_ref().expect("idle history worker");
                 let cancelled = Arc::new(AtomicBool::new(false));
+                let provider = Arc::clone(&self.configured_provider);
+                self.run_provider = Some(Arc::clone(&provider));
                 let job = HistoryJob {
                     request,
+                    provider,
                     cancelled: Arc::clone(&cancelled),
                 };
                 self.history_load = if loader.requests.send(job).is_ok() {
@@ -229,6 +248,7 @@ impl ExplorerApp {
         let worker = self.layer_worker.as_ref().expect("idle layer worker");
         let request = LayerRequest {
             analysis: Arc::clone(analysis),
+            provider: Arc::clone(self.run_provider.as_ref().expect("analysis provider")),
             layer,
             cancelled: Arc::clone(&cancelled),
             activity: Arc::clone(&activity),
@@ -413,6 +433,10 @@ impl ExplorerApp {
     }
 
     fn source_status(&self) -> String {
+        let provider = self
+            .run_provider
+            .as_ref()
+            .unwrap_or(&self.configured_provider);
         let cutoff = match &self.history_load {
             HistoryLoad::Running { cutoff, .. } => *cutoff,
             _ => self.analysis.as_ref().map(|analysis| analysis.cutoff()),
@@ -420,10 +444,10 @@ impl ExplorerApp {
         match cutoff {
             Some(block) => format!(
                 "{}  ·  Stichtag: Block {}",
-                self.config.source_label,
+                provider.label,
                 output_format::number(block.height)
             ),
-            None => self.config.source_label.to_owned(),
+            None => provider.label.clone(),
         }
     }
 }

@@ -8,13 +8,14 @@ use std::{
     thread,
 };
 
-use bitcoin_genealogy_explorer::{
-    Analysis, AnalysisHistorySource, AnalysisStart, AnalysisStartProgress, HistoryStatus,
-};
+use bitcoin_genealogy_explorer::{Analysis, AnalysisStart, AnalysisStartProgress, HistoryStatus};
 use eframe::egui;
+
+use super::DataProvider;
 
 pub(super) struct HistoryJob {
     pub(super) request: AnalysisStart,
+    pub(super) provider: Arc<DataProvider>,
     pub(super) cancelled: Arc<AtomicBool>,
 }
 
@@ -29,18 +30,21 @@ pub(super) struct HistoryLoader {
 }
 
 impl HistoryLoader {
-    pub(super) fn new(
-        mut source: Box<dyn AnalysisHistorySource + Send>,
-        context: egui::Context,
-    ) -> std::io::Result<Self> {
+    pub(super) fn new(context: egui::Context) -> std::io::Result<Self> {
         let (requests, pending) = mpsc::channel::<HistoryJob>();
         let (updates, events) = mpsc::channel();
         thread::Builder::new()
             .name("address-history".to_owned())
             .spawn(move || {
-                for HistoryJob { request, cancelled } in pending {
+                for HistoryJob {
+                    request,
+                    provider,
+                    cancelled,
+                } in pending
+                {
                     let Ok(analysis) = catch_unwind(AssertUnwindSafe(|| {
-                        request.load_cancellable(&mut *source, &cancelled, |progress| {
+                        let mut history = provider.history.lock().expect("provider history lock");
+                        request.load_cancellable(&mut **history, &cancelled, |progress| {
                             if updates.send(HistoryEvent::Progress(progress)).is_ok() {
                                 context.request_repaint();
                             }
