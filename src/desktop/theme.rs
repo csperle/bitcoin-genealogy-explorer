@@ -15,6 +15,10 @@ pub(super) const SUCCESS_SURFACE: Color32 = Color32::from_rgb(25, 50, 46);
 pub(super) const GRAPH_GUIDE: Color32 = Color32::from_rgb(35, 46, 63);
 pub(super) const GRAPH_EDGE: Color32 = Color32::from_rgb(117, 134, 158);
 pub(super) const HIGHLIGHTED_EDGE: Color32 = Color32::from_rgb(208, 196, 255);
+pub(super) const SHARED_ANCESTOR: Color32 = Color32::from_rgb(130, 213, 244);
+pub(super) const SHARED_ANCESTOR_SURFACE: Color32 = Color32::from_rgb(42, 82, 111);
+pub(super) const SHARED_ROOT_SURFACE: Color32 = Color32::from_rgb(86, 67, 125);
+pub(super) const SHARED_COINBASE_SURFACE: Color32 = Color32::from_rgb(43, 89, 73);
 pub(super) const ERROR: Color32 = Color32::from_rgb(255, 154, 145);
 
 const INPUT: Color32 = Color32::from_rgb(19, 27, 40);

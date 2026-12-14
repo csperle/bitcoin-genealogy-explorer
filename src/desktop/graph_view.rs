@@ -16,6 +16,8 @@ const GROUP_PADDING: f32 = 6.0;
 const LAYER_LABEL_WIDTH: f32 = 60.0;
 const VIEWPORT_BUTTON_SIZE: f32 = 30.0;
 const VIEWPORT_BUTTON_GAP: f32 = 4.0;
+const SHARED_ANCESTOR_TOGGLE: &str = "Gemeinsame Vorfahren hervorheben";
+const SHARED_ANCESTOR_LABEL: &str = "Gemeinsamer Vorfahr";
 
 #[derive(Default)]
 pub(super) struct GraphView {
@@ -26,6 +28,7 @@ pub(super) struct GraphView {
     drag_anchor: Option<Pos2>,
     details_open: bool,
     group_transactions: bool,
+    highlight_shared_ancestors: bool,
     search: GraphSearch,
     layer_filter: GraphLayerFilter,
 }
@@ -84,10 +87,15 @@ impl GraphView {
         compact: bool,
         statistics_open: &mut bool,
     ) -> Option<usize> {
-        let toolbar_left = ui.available_rect_before_wrap().left();
-        let short_group_label = compact || ui.available_width() < 600.0;
+        let toolbar_rect = ui.available_rect_before_wrap();
+        let short_title = compact || toolbar_rect.width() < 570.0;
+        let short_group_label = compact || toolbar_rect.width() < 700.0;
         ui.horizontal(|ui| {
-            ui.strong(if compact { "Graph" } else { "Abstammungsgraph" });
+            ui.strong(if short_title {
+                "Graph"
+            } else {
+                "Abstammungsgraph"
+            });
             let has_graph = !graph.nodes().is_empty();
             if has_graph && !compact {
                 ui.weak(output_format::quantity(
@@ -128,11 +136,14 @@ impl GraphView {
                 .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     analysis_statistics::toggle(ui, statistics_open);
                     if has_graph {
-                        let target = self.search.show(ui, graph, self.selected, toolbar_left);
+                        let target =
+                            self.search
+                                .show(ui, graph, self.selected, toolbar_rect.left());
                         if let Some(index) = target {
                             self.layer_filter.reveal(graph.nodes()[index].layer);
                         }
                         self.layer_filter.show(ui, self.layout.row_count);
+                        self.show_shared_ancestor_toggle(ui);
                         target
                     } else {
                         None
@@ -145,6 +156,37 @@ impl GraphView {
             target
         })
         .inner
+    }
+
+    fn show_shared_ancestor_toggle(&mut self, ui: &mut egui::Ui) {
+        let size = ui.spacing().interact_size.y;
+        let button = ui.add(
+            theme::toolbar_toggle("", self.highlight_shared_ancestors).min_size(vec2(size, size)),
+        );
+        if button.clicked() {
+            self.highlight_shared_ancestors = !self.highlight_shared_ancestors;
+        }
+        button.widget_info(|| {
+            WidgetInfo::selected(
+                Role::Button,
+                true,
+                self.highlight_shared_ancestors,
+                SHARED_ANCESTOR_TOGGLE,
+            )
+        });
+
+        let center = button.rect.center();
+        let color = if self.highlight_shared_ancestors {
+            theme::SHARED_ANCESTOR
+        } else {
+            ui.style().interact(&button).fg_stroke.color
+        };
+        ui.painter().add(egui::Shape::line(
+            vec![center + vec2(-6.0, -5.0), center, center + vec2(6.0, -5.0)],
+            Stroke::new(1.5, color),
+        ));
+        paint_ancestor_marker(ui.painter(), center + vec2(0.0, 3.0), 3.5, color);
+        button.on_hover_text(SHARED_ANCESTOR_TOGGLE);
     }
 
     pub(super) fn show(
@@ -416,24 +458,31 @@ impl GraphView {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             let selected = self.selected == Some(index);
+            let highlighted =
+                self.highlight_shared_ancestors && self.layout.shared_ancestors[index];
             let identity = output_format::short_identity(&node.output);
             let index_label = output_index(node);
             let block = output_format::number(node.output.block_height);
             let position = output_format::number(node.output.id.transaction.position);
             hit.widget_info(|| {
-                WidgetInfo::selected(
-                    Role::Button,
-                    true,
-                    selected,
-                    format!("{identity} · {index_label} · Block {block} · Position {position}"),
-                )
+                let mut label =
+                    format!("{identity} · {index_label} · Block {block} · Position {position}");
+                if highlighted {
+                    label.push_str(" · ");
+                    label.push_str(SHARED_ANCESTOR_LABEL);
+                }
+                WidgetInfo::selected(Role::Button, true, selected, label)
             });
-            let (fill, accent) = if node.output.coinbase {
-                (theme::SUCCESS_SURFACE, theme::SUCCESS)
+            let (fill, highlight_fill, accent) = if node.output.coinbase {
+                (
+                    theme::SUCCESS_SURFACE,
+                    theme::SHARED_COINBASE_SURFACE,
+                    theme::SUCCESS,
+                )
             } else if node.is_root {
-                (theme::ROOT_SURFACE, theme::ROOT)
+                (theme::ROOT_SURFACE, theme::SHARED_ROOT_SURFACE, theme::ROOT)
             } else {
-                (theme::SURFACE, theme::MUTED)
+                (theme::SURFACE, theme::SHARED_ANCESTOR_SURFACE, theme::MUTED)
             };
             let border = if selected || hit.has_focus() {
                 Stroke::new(2.0, theme::ACCENT)
@@ -445,7 +494,7 @@ impl GraphView {
             graph_painter.rect(
                 rect,
                 7.0 * self.camera.zoom,
-                fill,
+                if highlighted { highlight_fill } else { fill },
                 border,
                 StrokeKind::Inside,
             );
@@ -457,21 +506,21 @@ impl GraphView {
                 3.0 * scale,
                 if open { theme::ACCENT } else { accent },
             );
-            let role = match (node.is_root, self.layout.shared_ancestors[index]) {
-                (true, true) => "Start · Gemeinsamer Vorfahr",
-                (true, false) => "Ausgangs-Output",
-                (false, true) => "Gemeinsamer Vorfahr",
-                (false, false) => "",
-            };
+            let root_role = node.is_root.then_some("Ausgangs-Output");
             let caption = format!("{index_label} · {}", node_status(node));
             let detail = scale >= 0.9;
             if !detail {
                 hit.on_hover_text(
-                    [identity.as_str(), &caption, role]
-                        .into_iter()
-                        .filter(|line| !line.is_empty())
-                        .collect::<Vec<_>>()
-                        .join("\n"),
+                    [
+                        Some(identity.as_str()),
+                        Some(caption.as_str()),
+                        root_role,
+                        highlighted.then_some(SHARED_ANCESTOR_LABEL),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join("\n"),
                 );
             }
             if scale >= 0.65 {
@@ -495,18 +544,21 @@ impl GraphView {
                 );
                 if detail {
                     let [amount, block] = node_metadata(node);
+                    let amount_offset = if node.is_root { 13.0 } else { 3.0 };
                     for (offset, text, color) in [
-                        (0.0, role, theme::MUTED),
-                        (13.0, &amount, theme::TEXT),
-                        (26.0, &block, theme::TEXT),
+                        (0.0, root_role, theme::MUTED),
+                        (amount_offset, Some(amount.as_str()), theme::TEXT),
+                        (amount_offset + 13.0, Some(block.as_str()), theme::TEXT),
                     ] {
-                        text_painter.text(
-                            text_start + vec2(0.0, offset * scale),
-                            Align2::LEFT_CENTER,
-                            text,
-                            FontId::proportional(11.0 * scale),
-                            color,
-                        );
+                        if let Some(text) = text {
+                            text_painter.text(
+                                text_start + vec2(0.0, offset * scale),
+                                Align2::LEFT_CENTER,
+                                text,
+                                FontId::proportional(11.0 * scale),
+                                color,
+                            );
+                        }
                     }
                 }
             }
@@ -554,6 +606,19 @@ impl GraphView {
             }
         }
     }
+}
+
+fn paint_ancestor_marker(painter: &Painter, center: Pos2, radius: f32, color: egui::Color32) {
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            center + vec2(0.0, -radius),
+            center + vec2(radius, 0.0),
+            center + vec2(0.0, radius),
+            center + vec2(-radius, 0.0),
+        ],
+        color,
+        Stroke::NONE,
+    ));
 }
 
 fn canvas_plot(canvas: Rect) -> Rect {

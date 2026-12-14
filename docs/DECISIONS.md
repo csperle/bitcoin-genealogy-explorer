@@ -64,13 +64,17 @@ Die [Analyseansicht](../src/desktop/analysis_view.rs) zeigt den Historienstatus 
 
 Die [Pfadstatistik](../src/paths.rs) zählt die bekannten Pfade zum ausgewählten Output in Transaktionsreihenfolge. Sie hält je erreichendem Ausgangs-Output Anzahl, kürzeste und längste Distanz fest. Auswahl und Graphänderungen aktualisieren die Werte. [Pfadanalysen](SPEC.md#83-pfadanalysen)
 
-Für die Rollenbeschriftung bestimmt die Engine bei Graphänderungen in einem Durchlauf je Knoten einen erreichenden Ausgang und vermerkt das Zusammentreffen unterschiedlicher Ausgänge. Das Layout ermittelt ausserdem die insgesamt anliegenden und die ausgehenden Graphkanten. Die Gruppierungsrahmen folgen aufeinanderfolgenden Output-Knoten eines historischen Transaktionsvorkommens in derselben Zeile. Die Option ist anfangs ausgeschaltet. Beim Umschalten behalten Knoten ihre Position und ihre Auswahlschaltfläche. [Visuelle Unterscheidung](SPEC.md#61-visuelle-unterscheidung)
+Das Layout ermittelt die insgesamt anliegenden und die ausgehenden Graphkanten. Die Gruppierungsrahmen folgen aufeinanderfolgenden Output-Knoten eines historischen Transaktionsvorkommens in derselben Zeile. Die Option ist anfangs ausgeschaltet. Beim Umschalten behalten Knoten ihre Position und ihre Auswahlschaltfläche. [Visuelle Unterscheidung](SPEC.md#61-visuelle-unterscheidung)
 
 Die Fensterbreite bestimmt, ob der Detailbereich neben dem Graphen oder als Dialog erscheint. Neben dem Graphen wächst der Detailbereich mit dem verfügbaren Platz auf bis zu 400 logische Pixel. Beim Einpassen berücksichtigt die Kamera die gesamten Graphabmessungen und hält den Bereich der schwebenden Schaltflächen frei. Eine ungültige Adresse bleibt im Eingabefeld und die bisher geladene Analyse bleibt mit ihrer Adresse sichtbar. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten) · [Bedienbarkeit](SPEC.md#13-performance-und-benutzerfreundlichkeit)
 
 ### Layer-Filter
 
 Der [Filter](../src/desktop/graph_layer_filter.rs) verwaltet die ausgeblendeten Layer-Nummern als Ansichtsstatus des aktuellen Laufs. Die [Graphansicht](../src/desktop/graph_view.rs) verwendet diese Sichtbarkeit beim Zeichnen der Layer-Hilfslinien, Transaktionsrahmen, Kanten und Knoten. Die Knoten behalten ihre Positionen im vollständigen Layout. Das Popover sitzt neben der Graphsuche und rendert bei langen Layer-Listen nur die Zeilen im Scrollbereich. Ein neuer Lauf beginnt mit sichtbaren Layern. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten)
+
+### Hervorhebung gemeinsamer Vorfahren
+
+Bei Graphänderungen ermittelt die [Engine](../src/paths.rs) je Knoten einen erreichenden Ausgang und vermerkt das Zusammentreffen unterschiedlicher Ausgänge. Die [Graphansicht](../src/desktop/graph_view.rs) verwendet für markierte Knoten hellere Varianten der Hintergrundfarben von Zwischen-, Ausgangs- und Coinbase-Outputs. So ist die Hervorhebung auch unterhalb der Beschriftungsstufe sichtbar. Markierte Knoten tragen die Kennzeichnung im zugänglichen Namen. Der Schalter sitzt neben dem Layer-Filter und meldet seinen Umschaltzustand. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten)
 
 ### Graphsuche
 

@@ -171,7 +171,7 @@ Folgende Elemente sollen eindeutig unterscheidbar sein:
 
 Ein Knoten kann gleichzeitig mehrere dieser Eigenschaften besitzen.
 
-Die verkürzte Bitcoin-Adresse dient als Hauptbeschriftung. Für Outputs ohne Adresse übernimmt das Ausgabeskript diese Funktion. Eigenschaften wie «Gemeinsamer Vorfahr» erscheinen ergänzend. Bei ausreichender Zoomstufe sind Output-Index, BTC-Betrag und Blockhöhe sichtbar, soweit diese Informationen verfügbar sind. Coinbase-Knoten zeigen zusätzlich das Blockdatum. Der angezeigte BTC-Betrag gehört zum jeweiligen Coinbase-Output.
+Die verkürzte Bitcoin-Adresse dient als Hauptbeschriftung. Für Outputs ohne Adresse übernimmt das Ausgabeskript diese Funktion. Bei ausreichender Zoomstufe sind Output-Index, BTC-Betrag und Blockhöhe sichtbar, soweit diese Informationen verfügbar sind. Coinbase-Knoten zeigen zusätzlich das Blockdatum. Der angezeigte BTC-Betrag gehört zum jeweiligen Coinbase-Output.
 
 Eine zuschaltbare Ansicht kennzeichnet benachbarte Outputs desselben historischen Transaktionsvorkommens innerhalb eines Layers durch einen gemeinsamen Rahmen mit verkürzter TXID. Jeder Output bleibt einzeln auswählbar.
 
@@ -200,6 +200,8 @@ Wenn der Explorer bei einer mehrfach vorkommenden TXID das ausgewählte Vorkomme
 Filter dürfen ausschliesslich die Darstellung beeinflussen und nicht die zugrunde liegenden Abstammungsbeziehungen verändern.
 
 Über «Layer filtern» in der Graph-Werkzeugleiste lassen sich einzelne Layer ausblenden und mit «Alle Layer anzeigen» wieder einblenden. Sichtbare Knoten behalten ihre Position. Eine Kante ist nur sichtbar, wenn beide Endpunkte sichtbar sind. Neue Layer eines laufenden Graphen sind zunächst sichtbar. Die Graphsuche umfasst alle geladenen Outputs und blendet bei der Auswahl eines ausgeblendeten Treffers dessen Layer ein.
+
+Der Schalter «Gemeinsame Vorfahren hervorheben» in der Graph-Werkzeugleiste hellt den Hintergrund sichtbarer Outputs auf, die von mindestens zwei verschiedenen Ausgangs-Outputs erreichbar sind. Knotenrolle, Untersuchungsstatus und Auswahl bleiben erkennbar. Solange der Schalter aktiv ist, berücksichtigt die Ansicht auch neu ermittelte gemeinsame Vorfahren. Ein neuer Lauf beginnt mit ausgeschalteter Hervorhebung.
 
 Beim Hinzufügen neuer Layer soll die bisherige Anordnung des Graphen möglichst stabil bleiben.
 
@@ -487,6 +489,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Wiederverwendete Adresse | Unterschiedliche Outputs bleiben unterscheidbar |
 | Graphsuche nach einer wiederverwendeten Adresse oder mehrfach vorkommenden TXID | Alle passenden Outputs erscheinen einzeln. Nach einem Layer-Schritt umfasst die Suche auch neu gefundene Outputs. Die Auswahl zentriert den Treffer bei gleicher Zoomstufe |
 | Layer 1 im Offline-Referenzgraph ausblenden | Die zwei Ausgangs-Outputs und der Coinbase-Output bleiben an ihrer Position sichtbar. Die sechs Kanten sind ausgeblendet. Die Statistik zählt weiterhin fünf Outputs und sechs Kanten. Die Auswahl eines Suchtreffers aus Layer 1 blendet ihn wieder ein und zentriert den Treffer bei gleicher Zoomstufe |
+| Gemeinsame Vorfahren im Offline-Referenzgraph hervorheben | In Layer 0 ist kein Output markiert. Nach dem ersten Untersuchungsschritt sind beide Vorgänger-Outputs markiert, nach dem zweiten zusätzlich die Coinbase. Bei ausgeblendetem Layer 1 bleibt nur die Markierung an der Coinbase sichtbar. Das Umschalten der Hervorhebung erhält Auswahl, Zoom, Positionen, Kanten und Kennzahlen |
 | Ausgangsknoten ist gleichzeitig Vorfahre | Ein Knoten in Layer 0, sämtliche Kanten bleiben erhalten. Der eigene Null-Kanten-Pfad und die Pfade anderer Ausgangsknoten werden gezählt |
 | Ausgabe innerhalb desselben Blocks | Die Kante führt zum Output der früheren Transaktion im selben Block. Der Layer ergibt sich aus der Pfadlänge |
 | Stark verzweigter Graph mit mehr als 2⁶⁴ Pfaden | Exakte Pfadanzahl ohne Auflistung oder Materialisierung sämtlicher Pfade |

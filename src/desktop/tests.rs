@@ -1176,6 +1176,141 @@ fn painted_graph_edges(app: &Harness<'_, ExplorerApp>) -> usize {
 }
 
 #[test]
+fn highlights_only_visible_shared_ancestors_through_layer_steps() {
+    const TOGGLE: &str = "Gemeinsame Vorfahren hervorheben";
+    const HIGHLIGHTED_SUFFIX: &str = " · Gemeinsamer Vorfahr";
+    let mut app = example_harness();
+    for size in [
+        DEFAULT_WINDOW_SIZE.into(),
+        vec2(1070.0, 620.0),
+        vec2(850.0, 620.0),
+        vec2(500.0, 360.0),
+    ] {
+        app.set_size(size);
+        app.run();
+        let highlight = app.get_by_role_and_label(Role::Button, TOGGLE).rect();
+        let filter = app
+            .get_by_role_and_label(Role::Button, "Layer filtern")
+            .rect();
+        let grouping = if size.x == DEFAULT_WINDOW_SIZE[0] {
+            "Nach Transaktion gruppieren"
+        } else {
+            "Gruppieren"
+        };
+        let root = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
+        assert!(app.get_by_label(grouping).rect().right() < highlight.left());
+        assert!(highlight.left() >= 0.0 && highlight.right() < filter.left());
+        assert_eq!(highlight.center().y, filter.center().y);
+        assert!(highlight.bottom() < root.top());
+    }
+    app.set_size(DEFAULT_WINDOW_SIZE.into());
+    app.run();
+
+    let highlighted_fills = |app: &Harness<'_, ExplorerApp>| {
+        app.output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(rect)
+                    if [
+                        theme::SHARED_ANCESTOR_SURFACE,
+                        theme::SHARED_ROOT_SURFACE,
+                        theme::SHARED_COINBASE_SURFACE,
+                    ]
+                    .contains(&rect.fill) =>
+                {
+                    Some(rect.fill)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(highlighted_fills(&app).is_empty());
+    let toggle = app.get_by_role_and_label(Role::Button, TOGGLE);
+    assert_eq!(
+        toggle.accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::False)
+    );
+    toggle.click();
+    app.run();
+    assert!(highlighted_fills(&app).is_empty());
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, TOGGLE)
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+
+    trace_layer(&mut app, FIRST_LAYER);
+    let predecessor_labels =
+        [PREDECESSOR_A, PREDECESSOR_B].map(|label| format!("{label}{HIGHLIGHTED_SUFFIX}"));
+    for label in &predecessor_labels {
+        app.get_by_role_and_label(Role::Button, label.as_str());
+    }
+    assert_eq!(highlighted_fills(&app), [theme::SHARED_ANCESTOR_SURFACE; 2]);
+    assert!(!paints(&app, "Gemeinsamer Vorfahr"));
+
+    trace_layer(&mut app, SECOND_LAYER);
+    let coinbase_label = format!("{COINBASE}{HIGHLIGHTED_SUFFIX}");
+    app.get_by_role_and_label(Role::Button, coinbase_label.as_str())
+        .click();
+    app.run();
+    let coinbase_rect = app
+        .get_by_role_and_label(Role::Button, coinbase_label.as_str())
+        .rect();
+    let zoom = app.get_by_label("100 %").rect();
+    let statistics = *analysis(app.state()).statistics();
+    let expected_fills = [
+        theme::SHARED_ANCESTOR_SURFACE,
+        theme::SHARED_ANCESTOR_SURFACE,
+        theme::SHARED_COINBASE_SURFACE,
+    ];
+    assert_eq!(highlighted_fills(&app), expected_fills);
+    assert_eq!(painted_graph_edges(&app), 6);
+
+    app.get_by_role_and_label(Role::Button, "Layer filtern")
+        .click();
+    app.run();
+    app.get_by_role_and_label(Role::CheckBox, "Layer 1").click();
+    app.run();
+    assert_eq!(highlighted_fills(&app), [theme::SHARED_COINBASE_SURFACE]);
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, coinbase_label.as_str())
+            .rect(),
+        coinbase_rect
+    );
+    app.get_by_role_and_label(Role::Button, "Alle Layer anzeigen")
+        .click();
+    app.run();
+    app.key_press(egui::Key::Escape);
+    app.run();
+    assert_eq!(highlighted_fills(&app), expected_fills);
+
+    app.get_by_role_and_label(Role::Button, TOGGLE).click();
+    app.run();
+    let coinbase = app.get_by_role_and_label(Role::Button, COINBASE);
+    assert_eq!(coinbase.rect(), coinbase_rect);
+    assert_eq!(
+        coinbase.accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+    assert_eq!(app.get_by_label("100 %").rect(), zoom);
+    assert!(highlighted_fills(&app).is_empty());
+    assert_eq!(painted_graph_edges(&app), 6);
+    assert_eq!(analysis(app.state()).statistics(), &statistics);
+
+    app.get_by_role_and_label(Role::Button, TOGGLE).click();
+    app.run();
+    load_history(&mut app);
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, TOGGLE)
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::False)
+    );
+}
+
+#[test]
 fn graph_search_reveals_a_hidden_layer_at_the_current_zoom() {
     let mut app = example_harness();
     trace_layer(&mut app, FIRST_LAYER);
@@ -1613,7 +1748,7 @@ fn node_labels_show_metadata_at_readable_zoom() {
     assert!(paints(&app, "Block 840’101"));
     assert!(paints(&app, "3,125 BTC"));
     assert!(paints(&app, "Block 840’000 · 20.04.2024"));
-    assert!(paints(&app, "Gemeinsamer Vorfahr"));
+    assert!(!paints(&app, "Gemeinsamer Vorfahr"));
     assert!(paints(&app, "Output #0 · Coinbase"));
 
     app.get_by_role_and_label(Role::Button, "Verkleinern")
