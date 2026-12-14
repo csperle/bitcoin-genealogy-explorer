@@ -106,7 +106,7 @@ Eine gerichtete Kante repräsentiert die Abstammungsbeziehung zwischen einem unt
 
 Die Pfeilrichtung entspricht der Rückverfolgungsrichtung von der Gegenwart in die Vergangenheit.
 
-Jede Kante muss einer tatsächlich in der Blockchain dokumentierten Input-Referenz entsprechen, deren historischer Vorgänger eindeutig aufgelöst ist. Eine mehrdeutige oder anderweitig offene Referenz bleibt am betroffenen Knoten sichtbar und als nicht aufgelöst gekennzeichnet.
+Jede Kante muss einer tatsächlich in der Blockchain dokumentierten Input-Referenz entsprechen, deren historischer Vorgänger eindeutig aufgelöst ist. Bei mehrfach vorkommenden TXIDs muss die Datenquelle das ausgegebene Vorkommen im Kontext der ausgebenden Transaktion eindeutig belegen können. Reicht der Beleg dafür nicht aus, bleibt die Referenz als «mehrdeutig» sichtbar und offen. Für die erste Version ist keine eigene Rekonstruktion historischer Überschreibungen vorgesehen. Andere offene Referenzen bleiben am betroffenen Knoten ebenfalls sichtbar.
 
 Jeder untersuchte Output einer Transaktion ist mit allen aufgelösten Vorgänger-Outputs dieser Transaktion verbunden. Die tatsächlichen Transaktions-Inputs umfassen auch offene Inputs und den Coinbase-Input. Die Kanten zu Vorgänger-Outputs zählen die aufgelösten Input-Referenzen des ausgewählten Outputs. Die Gesamtzahl anliegender Graphkanten umfasst die ein- und ausgehenden Kanten des ausgewählten Outputs.
 
@@ -234,15 +234,12 @@ Die Übersicht oben zeigt die Output-Kennung, den Layer, gegebenenfalls die Roll
 
 ### 7.1 Ausgabestatus
 
-Standardmässig bezieht sich der Ausgabestatus auf den Blockchain-Stichtag. Die Anwendung unterscheidet:
+Die Anzeige bezieht sich auf den Blockchain-Stichtag und hat in der ersten Version zwei Zustände.
 
-- Ausgegeben durch eine bis zum Stichtag bestätigte Transaktion.
-- Nicht ausgegeben zum Stichtag. Ein nachweislich noch nicht ausgegebener Output bleibt auch während einer vorübergehenden Sperre in dieser Kategorie.
-- Nachweislich nicht ausgebbar.
-- Bis zum Stichtag durch ein historisch doppeltes Transaktionsvorkommen überschrieben.
-- Nicht zuverlässig bestimmbar.
+- **Ausgabe belegt**, sobald eine aufgelöste Graphkante nachweist, dass eine bis zum Stichtag bestätigte Transaktion den Output als Input verwendet hat.
+- **Ausgabestatus unbekannt**, solange ein solcher Nachweis im ermittelten Graphen fehlt.
 
-Eine erst nach dem Stichtag bestätigte oder noch unbestätigte Ausgabe zählt für diesen Stichtag nicht als ausgegeben. Ein zusätzlich angezeigter Status für einen anderen Zeitpunkt muss seinen Zeitbezug ausweisen.
+Für diese Anzeige führt die Anwendung keine zusätzlichen historischen Abfragen durch. Historische Outputs werden unabhängig davon berücksichtigt, ob eine Ausgabe belegt ist.
 
 ## 8. Statistische Auswertungen
 
@@ -331,11 +328,9 @@ Folgende Funktionen sind erforderlich:
 
 - Neue Analyse erstellen.
 - Analyse benennen.
-- Analyse aktualisieren.
+- Analyse [aktualisieren](#101-aktualisierung).
 - Analyse löschen.
 - Analyseergebnisse exportieren.
-
-Bereits bekannte Blockchain-Daten sollen nach Möglichkeit auch bei anderen Analysen derselben Programmsitzung wiederverwendet werden können.
 
 ## 10. Blockchain-Stichtag und Reproduzierbarkeit
 
@@ -351,7 +346,7 @@ Stichtag und Stichtagsblock gelten während des gesamten Analysestands als stabi
 
 ### 10.1 Aktualisierung
 
-Eine ausdrückliche Aktualisierung erzeugt einen neuen Analysestand mit einem neuen Stichtag. Der Zeitpunkt des Aktualisierungsstarts ist sein Bezugspunkt für Altersangaben und Altersstatistiken. Frühere Analysestände behalten ihre Bezugspunkte und statistischen Werte. Für den neuen Stand werden sämtliche relevanten historischen Ausgangs-Outputs gemäss [Abschnitt 3.1](#31-ausgangspunkt-der-analyse) berücksichtigt. Bereits bekannte Daten werden wiederverwendet, soweit sie für die Kette des neuen Stichtags gültig sind. Layer-Zugehörigkeiten und Statistiken werden auf Basis des neuen Standes neu bestimmt. Für einen vorläufig ermittelten Layer 0 gilt [Abschnitt 5](#5-ablauf-einer-analyse).
+Eine ausdrückliche Aktualisierung startet eine neue, unabhängige Analyse derselben Adresse mit einem neuen Stichtag. Der Zeitpunkt des Aktualisierungsstarts ist ihr Bezugspunkt für Altersangaben und Altersstatistiken. Der bisherige Stand bleibt mit Graph, Bezugspunkt und Statistiken lesbar. Die neue Analyse ermittelt ihre [Ausgangs-Outputs](#31-ausgangspunkt-der-analyse), Pfade, Layer und Statistiken nach dem [regulären Analyseablauf](#5-ablauf-einer-analyse) von Grund auf. Graph und Untersuchungsfortschritt des bisherigen Stands werden nicht übertragen.
 
 ## 11. Sonderfälle
 
@@ -377,7 +372,7 @@ Die Anwendung muss insbesondere folgende Bitcoin-spezifische Situationen korrekt
 - Historisch doppelt vorkommende Transaktions-IDs.
 - Unvollständige oder widersprüchliche Daten der Blockchain-Datenquelle.
 
-CoinJoin-Transaktionen und Wechselgeld-Outputs werden wie gewöhnliche Transaktionen behandelt. Es erfolgen keine heuristischen Zuordnungen.
+Für sämtliche Ausgabeskripte gilt die gleiche [Input-Rückverfolgung](#32-rückverfolgung-der-herkunft). Ausgabeskript und Skripttyp beschreiben den Output in der [Detailansicht](#7-informationen-zu-einzelnen-knoten). Auch bei CoinJoin-Transaktionen und Wechselgeld-Outputs werden sämtliche Inputs der erzeugenden Transaktion zurückverfolgt.
 
 ## 12. Fehlerbehandlung und Vollständigkeit
 
@@ -427,7 +422,7 @@ Daraus ergeben sich folgende Anforderungen:
 - Die Benutzeroberfläche bleibt während laufender Untersuchungen bedienbar.
 - Der Benutzer erhält eine nachvollziehbare Fortschrittsanzeige. Bei einem Layer-Schritt zeigt sie die Anzahl bearbeiteter Outputs bezogen auf die zu Beginn offenen Outputs dieses Layers. Sie weist aus, wie viele der bearbeiteten Outputs weiterhin offen sind. Ein während der Bearbeitung unterbrochener Output zählt zu den bearbeiteten und weiterhin offenen Outputs.
 - Laufende Untersuchungen können unterbrochen werden.
-- Bereits ermittelte Blockchain-Daten werden wiederverwendet.
+- Beim Fortsetzen oder Wiederholen eines Schritts in derselben Analyse werden bereits aufgelöste Inputs beibehalten.
 - Redundante Datenabfragen werden möglichst vermieden.
 - Einschränkungen der öffentlichen Datenquelle werden berücksichtigt.
 - Umfangreiche Graphen bleiben navigierbar.
@@ -516,19 +511,18 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Ausgabe innerhalb desselben Blocks | Die Kante führt zum Output der früheren Transaktion im selben Block. Der Layer ergibt sich aus der Pfadlänge |
 | Stark verzweigter Graph mit mehr als 2⁶⁴ Pfaden | Exakte Pfadanzahl ohne Auflistung oder Materialisierung sämtlicher Pfade |
 | Coinbase erreicht | Entsprechender Suchpfad endet |
-| CoinJoin-Transaktion | Sämtliche beteiligten Inputs werden berücksichtigt |
-| Output ohne Adresse | Darstellung anhand des Ausgabeskripts |
+| CoinJoin-Transaktion oder Wechselgeld-Output | Alle Inputs der erzeugenden Transaktion werden nach derselben Regel zurückverfolgt |
+| Output mit Multisignatur, historischer Pay-to-Public-Key-Ausgabe oder unbekanntem Skripttyp | Die Rückverfolgung verwendet alle Inputs. Fehlt eine eindeutige Adresse, zeigt die Anwendung das Ausgabeskript |
 | Unbestätigte Transaktion | Wird nicht berücksichtigt |
-| Historisch doppelte Transaktions-ID | Die Vorkommen sind separat identifizierbar. Die Kante führt nur bei eindeutiger Auflösung zum korrekten historischen Output. Eine mehrdeutige Referenz bleibt sichtbar und offen |
+| Historisch doppelte Transaktions-ID | Historische Outputs bleiben anhand von Block-Hash, Transaktionsposition und Output-Index unterscheidbar. Kann die Quelle das ausgegebene Vorkommen nicht eindeutig belegen, bleibt der Input sichtbar als «mehrdeutig» offen |
 | Explorer kann die ausgewählte doppelte TXID nicht eindeutig öffnen | Die Anwendung öffnet den Block des ausgewählten Vorkommens. Falls auch dieser nicht eindeutig geöffnet werden kann, zeigt sie die Einschränkung an. Eine Verknüpfung zum anderen Vorkommen erscheint in keinem der beiden Fälle |
-| Ausgabestatus zum Stichtag | Bestätigte Ausgabe, noch nicht ausgegebener Output, nachweisliche Unausgebbarkeit, historische Überschreibung und unbekannter Status sind unterscheidbar. Spätere und unbestätigte Ausgaben zählen für den Stichtag nicht |
-| Vorübergehend gesperrter Output | Der nachweislich noch nicht ausgegebene Output wird als «nicht ausgegeben» ausgewiesen |
+| Ausgabestatus zum Stichtag | Ein Output mit nachweisender Graphkante zeigt «Ausgabe belegt». Ohne diese Kante zeigt er «Ausgabestatus unbekannt», auch bei unbestätigten oder späteren Ausgaben, vorübergehenden Sperren und historischen Überschreibungen. Die Anzeige löst keine zusätzlichen historischen Abfragen aus |
 | Offene, bearbeitbare Aufgaben in mehreren Layern | Die Anwendung bietet standardmässig den niedrigsten Layer mit bearbeitbaren Aufgaben an |
 | Nicht auflösbare Aufgabe mit weiteren erreichbaren Vorfahren | Eine ausdrückliche Anforderung erlaubt die Untersuchung eines tieferen Layers. Die übersprungene Aufgabe bleibt innerhalb der Sitzung offen und erneut untersuchbar. Die Analyse bleibt unvollständig |
 | Später aufgelöster Input legt einen kürzeren Pfad frei | Die Anwendung bestimmt die betroffenen Layer und Pfadstatistiken neu und berücksichtigt die neue Zuordnung bei der Auswahl des nächsten Layers |
 | Die Kette wächst nach Festlegung des Stichtags | Die Abfrage blättert bei Bedarf über Seiten mit neueren Treffern hinweg. Layer 0 enthält sämtliche ermittelten passenden Outputs bis einschliesslich der Stichtagshöhe. Spätere Zahlungseingänge erscheinen erst in einem ausdrücklich aktualisierten Stand |
 | Ein Quellenabruf für einen Input liefert einen Treffer oberhalb der Stichtagshöhe oder ohne Bestätigung | Der Input bleibt offen. Der Treffer erzeugt weder Knoten noch Kante |
-| Ausdrückliche Aktualisierung mit verändertem Layer 0 | Der alte Stand bleibt erhalten. Der neue Stand berücksichtigt neue Ausgangs-Outputs, übernimmt nur für den neuen Stichtag gültige bekannte Daten und bestimmt Layer und Statistiken neu |
+| Ausdrückliche Aktualisierung mit verändertem Layer 0 und teilweise untersuchtem Vorgängerstand | Der alte Graph bleibt lesbar. Die neue Analyse ermittelt Layer 0 einschliesslich neuer Ausgangs-Outputs am neuen Stichtag. Ihre Pfade, Layer und Statistiken ergeben sich ausschliesslich aus der neuen Analyse |
 | Ausdrückliche Aktualisierung zu einem späteren Zeitpunkt | Der neue Stand verwendet den Zeitpunkt des Aktualisierungsstarts für das Alter. Der bisherige Stand behält seinen Bezugspunkt und seine statistischen Werte |
 | Fortsetzen einer unterbrochenen Untersuchung innerhalb derselben Programmsitzung | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
 | Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen. Die Coinbase des Offline-Referenzgraphs erscheint nach dem zweiten Layer-Schritt einmal unter 2024 und einmal in der Epoche ab Block 840’000 |

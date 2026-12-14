@@ -42,3 +42,4 @@ Stand vom 14. Dezember 2026.
 
 1. Bei Freigabe des Online-Zugriffs die [offenen Anbieterprüfungen](DECISIONS.md#adresshistorie-und-esplora-transport) anhand des öffentlichen Dienstes durchführen.
 2. Nach der Anbieterwahl den [HTTP-Transport](DECISIONS.md#adresshistorie-und-esplora-transport) mit dem [Datenschutzhinweis](SPEC.md#15-datenschutz) in den Desktop-Ablauf einbinden. Die [Esplora-Input-Quelle](DECISIONS.md#esplora-input-auflösung) an den Layer-Worker anbinden und den Abruffortschritt innerhalb eines Quellenaufrufs ergänzen.
+3. Die Output-Details auf den vereinfachten [Ausgabestatus](SPEC.md#71-ausgabestatus) umstellen und die [Aktualisierung als neue Analyse](SPEC.md#101-aktualisierung) umsetzen.
