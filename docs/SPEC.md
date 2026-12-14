@@ -167,7 +167,6 @@ Folgende Elemente sollen eindeutig unterscheidbar sein:
 - Knoten mit fehlenden oder nicht auflösbaren Informationen.
 - Offene Input-Referenzen an den betroffenen Knoten.
 - Ausgewählte Knoten.
-- Hervorgehobene Abstammungspfade.
 
 Ein Knoten kann gleichzeitig mehrere dieser Eigenschaften besitzen.
 
@@ -184,7 +183,6 @@ Die Graphansicht soll folgende Funktionen bereitstellen:
 - Auswahl einzelner Knoten.
 - Anzeige detaillierter Knoteninformationen.
 - Suche nach vollständigen Adressen und Transaktions-IDs innerhalb des geladenen Graphen. Jeder passende Output erscheint einzeln. Die Auswahl eines Treffers zentriert den Knoten bei gleicher Zoomstufe.
-- Hervorhebung ausgewählter Abstammungspfade.
 - Hervorhebung gemeinsamer Vorfahren.
 - Hervorhebung sämtlicher Coinbase-Knoten.
 - Filterung der sichtbaren Layer.
@@ -301,12 +299,9 @@ Für einzelne Knoten und insbesondere für Coinbase-Endpunkte sollen folgende In
 
 - Kürzester bekannter Abstammungspfad von einem Ausgangsknoten zum betrachteten Knoten.
 - Längster bisher bekannter Abstammungspfad.
-- Anzahl unterschiedlicher bekannter Abstammungspfade.
+- Anzahl unterschiedlicher bekannter Abstammungspfade insgesamt und je Ausgangs-Output.
 - Anzahl der Ausgangsknoten, die einen bestimmten Vorfahren erreichen.
 - Gemeinsame Vorfahren unterschiedlicher Ausgangsknoten.
-- Verbindungen zwischen einem ausgewählten Ausgangsknoten und einer ausgewählten Coinbase.
-
-Der Benutzer soll diese Beziehungen im Graphen visuell hervorheben können.
 
 Ein Pfad wird durch seinen Ausgangsknoten und die geordnete Folge seiner Graphkanten bestimmt. Die leere Kantenfolge zählt als Pfad der Länge null vom Ausgangsknoten zu sich selbst. Erreichen mehrere Ausgangsknoten denselben Vorfahren, werden ihre Pfade separat gezählt.
 
