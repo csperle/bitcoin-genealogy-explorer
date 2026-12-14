@@ -38,6 +38,105 @@ fn transaction_path(txid: u8) -> String {
     format!("/tx/{}", hash(txid))
 }
 
+struct BlockListProbe<'a> {
+    fixture: FixtureTransport,
+    requests: &'a mut usize,
+    first_error: Option<TransportError>,
+}
+
+impl Transport for BlockListProbe<'_> {
+    fn get(&mut self, path: &str) -> Result<Vec<u8>, TransportError> {
+        self.get_cancellable(path, &AtomicBool::new(false))
+    }
+
+    fn get_cancellable(
+        &mut self,
+        path: &str,
+        cancelled: &AtomicBool,
+    ) -> Result<Vec<u8>, TransportError> {
+        if path.ends_with("/txids") {
+            *self.requests += 1;
+            match self.first_error.take() {
+                // Return the response even though the request was cancelled in flight.
+                Some(TransportError::Cancelled) => cancelled.store(true, Ordering::Relaxed),
+                Some(error) => return Err(error),
+                None => {}
+            }
+        }
+        self.fixture.get(path)
+    }
+}
+
+#[test]
+fn reuses_a_predecessor_block_list_within_each_run() {
+    let (mut fixture, previous) = ancestry_fixture(101, 101, &[(2, 0), (4, 0)]);
+    let first = at_block(previous, 99);
+    fixture.json(&transaction_path(2), &first);
+    let mut second = first;
+    second["txid"] = json!(hash(4));
+    second["vin"][0]["txid"] = json!(hash(5));
+    fixture.json(&transaction_path(4), &second);
+    fixture.block_txids(99, [1, 2, 4]);
+    let mut requests = 0;
+
+    for expected_requests in 1..=2 {
+        let mut analysis =
+            Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(fixture.clone())).unwrap();
+        let mut source = EsploraInputSource::new(
+            BlockListProbe {
+                fixture: fixture.clone(),
+                requests: &mut requests,
+                first_error: None,
+            },
+            CUTOFF,
+        );
+        assert!(analysis.trace_layer(0, &mut source));
+        let graph = analysis.graph();
+        assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 1), (0, 2)]);
+        assert_eq!(graph.nodes()[1].output.id.transaction.position, 1);
+        assert_eq!(graph.nodes()[2].output.id.transaction.position, 2);
+        assert_eq!(requests, expected_requests);
+    }
+}
+
+#[test]
+fn retries_failed_or_cancelled_predecessor_block_lists() {
+    for (error, reason) in [
+        (TransportError::HttpStatus(429), OpenReason::Unavailable),
+        (TransportError::Cancelled, OpenReason::Pending),
+    ] {
+        let (mut fixture, previous) = ancestry_fixture(101, 101, &[(2, 0)]);
+        fixture.json(&transaction_path(2), &previous);
+        let mut analysis =
+            Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(fixture.clone())).unwrap();
+        let mut requests = 0;
+        let mut source = EsploraInputSource::new(
+            BlockListProbe {
+                fixture,
+                requests: &mut requests,
+                first_error: Some(error),
+            },
+            CUTOFF,
+        );
+        let cancelled = AtomicBool::new(false);
+
+        assert!(analysis.trace_layer_cancellable(0, &mut source, &cancelled, |_| {}));
+        assert_eq!(
+            cancelled.load(Ordering::Relaxed),
+            error == TransportError::Cancelled
+        );
+        assert_eq!(analysis.graph().edges().count(), 0);
+        assert_eq!(
+            analysis.graph().nodes()[0].inputs().unwrap()[0].predecessor,
+            Err(reason)
+        );
+
+        assert!(analysis.trace_layer(0, &mut source));
+        assert_eq!(analysis.graph().edges().collect::<Vec<_>>(), [(0, 1)]);
+        assert_eq!(requests, 2);
+    }
+}
+
 #[test]
 fn traces_an_earlier_transaction_in_the_cutoff_block_and_reaches_coinbase() {
     let (mut transport, previous) = ancestry_fixture(101, 101, &[(2, 0)]);

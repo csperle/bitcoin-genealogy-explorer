@@ -34,6 +34,8 @@ Der [Esplora-Adapter](../src/esplora.rs) liest zuerst den Hash der Kettenspitze 
 
 Die [Input-Quelle](../src/esplora/ancestry_source.rs) wird mit einem Transport und dem festen Stichtag des Analysestands erstellt. Sie liest die TXID der ausgebenden Transaktion anhand der Blockposition und hält deren geprüfte Input-Liste für die anschliessenden Einzelabrufe bereit. Für den Vorgänger prüft sie die bestätigte Blockhöhe, die Position anhand der Block-TXID-Liste und den Output-Index. Die zeitliche Reihenfolge prüft sie mit derselben Regel wie die Engine, einschliesslich früherer Positionen im selben Block. Alle Abrufe reichen das Abbruchsignal durch den bestehenden Client an den Transport weiter. [Esplora HTTP API](https://github.com/Blockstream/esplora/blob/master/API.md)
 
+Die Input-Quelle hält höchstens eine Positionsliste bereit und übernimmt sie nach erfolgreicher Auflösung zusammen mit dem Block-Hash. Aufeinanderfolgende Auflösungen im selben Block sparen so den erneuten Abruf der vollständigen Liste. Scheitert eine Auflösung nach Zugriff auf die Liste, kann der nächste Versuch sie frisch laden. Ein neuer Lauf beginnt mit einer neuen Input-Quelle und leerem Cache. [Leistungsanforderungen](SPEC.md#13-performance-und-benutzerfreundlichkeit)
+
 Ein einzelner TXID-Abruf belegt bei den beiden bekannten Mainnet-BIP30-Duplikaten das ausgegebene historische Vorkommen nicht. Liefert Esplora die Coinbase aus einem der vier beteiligten Blöcke, bleibt die Referenz als mehrdeutig offen. [Bitcoin Core](https://github.com/bitcoin/bitcoin/blob/master/src/validation.cpp)
 
 ## Analyseablauf und Desktop-Start

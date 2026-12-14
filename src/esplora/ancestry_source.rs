@@ -1,4 +1,4 @@
-use std::sync::atomic::AtomicBool;
+use std::{collections::HashMap, sync::atomic::AtomicBool};
 
 use crate::{
     ChainCutoff, FetchPhase, HistoricalTransaction, HistoryIssue, HistoryStatus, OpenReason,
@@ -12,6 +12,7 @@ pub struct EsploraInputSource<T> {
     transport: T,
     cutoff: ChainCutoff,
     spending: Option<SpendingTransaction>,
+    block_positions: Option<(Hash, HashMap<Hash, u32>)>,
 }
 
 struct SpendingTransaction {
@@ -26,6 +27,7 @@ impl<T: Transport> EsploraInputSource<T> {
             transport,
             cutoff,
             spending: None,
+            block_positions: None,
         }
     }
 
@@ -115,10 +117,15 @@ impl<T: Transport> Source for EsploraInputSource<T> {
         let candidate = client.transaction(previous.txid).map_err(open_reason)?;
         let (height, block_hash) = block_at_cutoff(&candidate, self.cutoff)?;
         candidate.check_shape().map_err(open_reason)?;
-        report_fetch(FetchPhase::PredecessorBlockPosition);
-        let positions = client
-            .transaction_positions(block_hash)
-            .map_err(open_reason)?;
+        let positions = match self.block_positions.take() {
+            Some((cached_block, positions)) if cached_block == block_hash => positions,
+            _ => {
+                report_fetch(FetchPhase::PredecessorBlockPosition);
+                client
+                    .transaction_positions(block_hash)
+                    .map_err(open_reason)?
+            }
+        };
         let &position = positions
             .get(&previous.txid)
             .ok_or(OpenReason::Inconsistent)?;
@@ -141,6 +148,9 @@ impl<T: Transport> Source for EsploraInputSource<T> {
         let script = candidate
             .output_script(previous.index)
             .map_err(open_reason)?;
+        client.check_cancelled().map_err(open_reason)?;
+        // Keep the list after a successful resolution so a retry can fetch questionable data again.
+        self.block_positions = Some((block_hash, positions));
         Ok(Output {
             id: OutputId {
                 transaction,
