@@ -68,6 +68,10 @@ Für die Rollenbeschriftung bestimmt die Engine bei Graphänderungen in einem Du
 
 Die Fensterbreite bestimmt, ob der Detailbereich neben dem Graphen oder als Dialog erscheint. Neben dem Graphen wächst der Detailbereich mit dem verfügbaren Platz auf bis zu 400 logische Pixel. Beim Einpassen berücksichtigt die Kamera die gesamten Graphabmessungen und hält den Bereich der schwebenden Schaltflächen frei. Eine ungültige Adresse bleibt im Eingabefeld und die bisher geladene Analyse bleibt mit ihrer Adresse sichtbar. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten) · [Bedienbarkeit](SPEC.md#13-performance-und-benutzerfreundlichkeit)
 
+### Layer-Filter
+
+Der [Filter](../src/desktop/graph_layer_filter.rs) verwaltet die ausgeblendeten Layer-Nummern als Ansichtsstatus des aktuellen Laufs. Die [Graphansicht](../src/desktop/graph_view.rs) verwendet diese Sichtbarkeit beim Zeichnen der Layer-Hilfslinien, Transaktionsrahmen, Kanten und Knoten. Die Knoten behalten ihre Positionen im vollständigen Layout. Das Popover sitzt neben der Graphsuche und rendert bei langen Layer-Listen nur die Zeilen im Scrollbereich. Ein neuer Lauf beginnt mit sichtbaren Layern. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten)
+
 ### Graphsuche
 
 Die [Engine](../src/ancestry.rs) vergleicht Adresssuchen mit dem exakten Mainnet-Ausgabeskript und TXID-Suchen mit der vollständigen ID in Anzeigereihenfolge. Sie gibt die stabilen Knotenindizes aller Treffer zurück. Die [Suchoberfläche](../src/desktop/graph_search.rs) öffnet über die Lupe neben «Statistik» rechts in der Graph-Werkzeugleiste. Das Popover richtet sich an der Lupe aus, passt seine Breite dem verfügbaren Platz an und fokussiert beim Öffnen das Suchfeld. Die Trefferliste aktualisiert sich bei Änderungen der Eingabe oder des Graphen. Sie zeigt Output-Index, Blockhöhe und Transaktionsposition sowie den Block-Hash im Kurzhinweis. Längere Listen rendern nur die sichtbaren Zeilen. Enter wählt einen einzelnen Treffer aus, Escape schliesst die Suche. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten)

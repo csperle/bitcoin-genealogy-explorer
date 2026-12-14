@@ -199,6 +199,8 @@ Wenn der Explorer bei einer mehrfach vorkommenden TXID das ausgewählte Vorkomme
 
 Filter dürfen ausschliesslich die Darstellung beeinflussen und nicht die zugrunde liegenden Abstammungsbeziehungen verändern.
 
+Über «Layer filtern» in der Graph-Werkzeugleiste lassen sich einzelne Layer ausblenden und mit «Alle Layer anzeigen» wieder einblenden. Sichtbare Knoten behalten ihre Position. Eine Kante ist nur sichtbar, wenn beide Endpunkte sichtbar sind. Neue Layer eines laufenden Graphen sind zunächst sichtbar. Die Graphsuche umfasst alle geladenen Outputs und blendet bei der Auswahl eines ausgeblendeten Treffers dessen Layer ein.
+
 Beim Hinzufügen neuer Layer soll die bisherige Anordnung des Graphen möglichst stabil bleiben.
 
 ## 7. Informationen zu einzelnen Knoten
@@ -484,6 +486,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Statistik des Offline-Referenzgraphs | Die Übersicht zeigt nach dem Laden 2 Outputs, 1 Transaktionsvorkommen und 0 Kanten. Nach den Layer-Schritten zeigt sie erst 4 Outputs, 2 Transaktionsvorkommen und 4 Kanten, dann 5 Outputs, 3 Transaktionsvorkommen und 6 Kanten. Mit abgeschlossener Rückverfolgung entfällt «Vorläufig» |
 | Wiederverwendete Adresse | Unterschiedliche Outputs bleiben unterscheidbar |
 | Graphsuche nach einer wiederverwendeten Adresse oder mehrfach vorkommenden TXID | Alle passenden Outputs erscheinen einzeln. Nach einem Layer-Schritt umfasst die Suche auch neu gefundene Outputs. Die Auswahl zentriert den Treffer bei gleicher Zoomstufe |
+| Layer 1 im Offline-Referenzgraph ausblenden | Die zwei Ausgangs-Outputs und der Coinbase-Output bleiben an ihrer Position sichtbar. Die sechs Kanten sind ausgeblendet. Die Statistik zählt weiterhin fünf Outputs und sechs Kanten. Die Auswahl eines Suchtreffers aus Layer 1 blendet ihn wieder ein und zentriert den Treffer bei gleicher Zoomstufe |
 | Ausgangsknoten ist gleichzeitig Vorfahre | Ein Knoten in Layer 0, sämtliche Kanten bleiben erhalten. Der eigene Null-Kanten-Pfad und die Pfade anderer Ausgangsknoten werden gezählt |
 | Ausgabe innerhalb desselben Blocks | Die Kante führt zum Output der früheren Transaktion im selben Block. Der Layer ergibt sich aus der Pfadlänge |
 | Stark verzweigter Graph mit mehr als 2⁶⁴ Pfaden | Exakte Pfadanzahl ohne Auflistung oder Materialisierung sämtlicher Pfade |

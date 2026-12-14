@@ -13,6 +13,7 @@ use eframe::egui;
 
 mod analysis_statistics;
 mod analysis_view;
+mod graph_layer_filter;
 mod graph_layout;
 mod graph_search;
 mod graph_view;

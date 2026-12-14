@@ -14,7 +14,10 @@ use bitcoin_genealogy_explorer::{
 use egui::{Role, vec2};
 
 use crate::example::{self, ExampleSource};
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
 
 use super::*;
 
@@ -1071,6 +1074,179 @@ fn graph_search_finds_new_outputs_and_jumps_to_a_result_at_the_current_zoom() {
     app.get_by_label("Details").click();
     app.run();
     app.get_by_label("Output #0  ·  Layer 2");
+}
+
+#[test]
+fn layer_filter_changes_only_the_rendered_graph() {
+    let mut reference = example_harness();
+    trace_layer(&mut reference, FIRST_LAYER);
+    trace_layer(&mut reference, SECOND_LAYER);
+    let reference = analysis(reference.state());
+
+    let mut app = example_harness();
+    app.set_size(DEFAULT_WINDOW_SIZE.into());
+    app.run();
+    trace_layer(&mut app, FIRST_LAYER);
+    let root = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
+    let predecessor = app
+        .get_by_role_and_label(Role::Button, PREDECESSOR_A)
+        .rect();
+    let group_caption = format!(
+        "TXID {}",
+        output_format::short_txid(analysis(app.state()).graph().nodes()[2].output.txid)
+    );
+    app.get_by_label("Nach Transaktion gruppieren").click();
+    app.run();
+    assert!(paints(&app, &group_caption));
+    assert_eq!(painted_graph_edges(&app), 4);
+
+    app.get_by_role_and_label(Role::Button, "Layer filtern")
+        .click();
+    app.run();
+    app.get_by_role_and_label(Role::CheckBox, "Layer 1").click();
+    app.run();
+    app.key_press(egui::Key::Escape);
+    app.run();
+    assert!(app.query_by_label("Sichtbare Layer").is_none());
+    assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
+    assert!(app.query_by_label(PREDECESSOR_A).is_none());
+    assert!(app.query_by_label(PREDECESSOR_B).is_none());
+    assert!(!paints(&app, &group_caption));
+    assert!(!paints(&app, "Layer 1"));
+    assert_eq!(painted_graph_edges(&app), 0);
+
+    trace_layer(&mut app, SECOND_LAYER);
+    app.get_by_role_and_label(Role::Button, COINBASE);
+    assert!(app.query_by_label(PREDECESSOR_A).is_none());
+    assert_eq!(painted_graph_edges(&app), 0);
+    let filtered = analysis(app.state());
+    assert_eq!(filtered.statistics(), reference.statistics());
+    assert_eq!(
+        filtered.graph().edges().collect::<Vec<_>>(),
+        reference.graph().edges().collect::<Vec<_>>()
+    );
+    for index in 0..reference.graph().nodes().len() {
+        assert_eq!(
+            filtered.graph().path_statistics(index),
+            reference.graph().path_statistics(index)
+        );
+    }
+    assert!(filtered.graph().paths_complete());
+
+    app.get_by_role_and_label(Role::Button, "Layer filtern")
+        .click();
+    app.run();
+    app.get_by_role_and_label(Role::CheckBox, "Layer 0").click();
+    app.run();
+    app.get_by_role_and_label(Role::CheckBox, "Layer 2").click();
+    app.run();
+    app.get_by_label("Alle Layer sind ausgeblendet.");
+    assert!(app.query_by_label(ROOT_A).is_none());
+    assert!(app.query_by_label(COINBASE).is_none());
+    app.get_by_role_and_label(Role::Button, "Alle Layer anzeigen")
+        .click();
+    app.run();
+    assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, PREDECESSOR_A)
+            .rect(),
+        predecessor
+    );
+    assert!(paints(&app, &group_caption));
+    assert_eq!(painted_graph_edges(&app), 6);
+
+    app.get_by_role_and_label(Role::CheckBox, "Layer 0").click();
+    app.run();
+    app.key_press(egui::Key::Escape);
+    app.run();
+    assert!(app.query_by_label(ROOT_A).is_none());
+    load_history(&mut app);
+    app.get_by_role_and_label(Role::Button, ROOT_A);
+}
+
+fn painted_graph_edges(app: &Harness<'_, ExplorerApp>) -> usize {
+    app.output()
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Path(path)
+                if path.fill == theme::GRAPH_EDGE || path.fill == theme::HIGHLIGHTED_EDGE)
+        })
+        .count()
+}
+
+#[test]
+fn graph_search_reveals_a_hidden_layer_at_the_current_zoom() {
+    let mut app = example_harness();
+    trace_layer(&mut app, FIRST_LAYER);
+    trace_layer(&mut app, SECOND_LAYER);
+    let txid = hex::encode(analysis(app.state()).graph().nodes()[4].output.txid);
+
+    for size in [
+        DEFAULT_WINDOW_SIZE.into(),
+        vec2(850.0, 620.0),
+        vec2(500.0, 360.0),
+    ] {
+        app.set_size(size);
+        app.run();
+        let filter = app.get_by_role_and_label(Role::Button, "Layer filtern");
+        let search = app.get_by_role_and_label(Role::Button, "Graphsuche").rect();
+        assert_eq!(filter.rect().center().y, search.center().y);
+        assert!((0.0..=10.0).contains(&(search.left() - filter.rect().right())));
+        let grouping = if size.x == DEFAULT_WINDOW_SIZE[0] {
+            "Nach Transaktion gruppieren"
+        } else {
+            "Gruppieren"
+        };
+        assert!(app.get_by_label(grouping).rect().right() < filter.rect().left());
+        filter.click();
+        app.run();
+        let heading = app.get_by_label("Sichtbare Layer").rect();
+        assert!((180.0..=200.0).contains(&(search.left() - 8.0 - heading.left())));
+        let reset = app
+            .get_by_role_and_label(Role::Button, "Alle Layer anzeigen")
+            .rect();
+        assert!(reset.left() > 0.0 && reset.right() < size.x && reset.bottom() < size.y);
+        app.key_press(egui::Key::Escape);
+        app.run();
+    }
+
+    app.get_by_role_and_label(Role::Button, "Einpassen").click();
+    app.run();
+    let original_coinbase = app.get_by_role_and_label(Role::Button, COINBASE).rect();
+    app.get_by_role_and_label(Role::Button, "Layer filtern")
+        .click();
+    app.run();
+    app.get_by_role_and_label(Role::CheckBox, "Layer 2").click();
+    app.run();
+    app.key_press(egui::Key::Escape);
+    app.run();
+    assert!(app.query_by_label(COINBASE).is_none());
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, "Layer filtern")
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+
+    app.get_by_role_and_label(Role::Button, "Graphsuche")
+        .click();
+    app.run();
+    app.event(egui::Event::Text(txid));
+    app.run();
+    app.get_by_label("1 Treffer");
+    app.key_press(egui::Key::Enter);
+    app.run();
+    let centered = app.get_by_role_and_label(Role::Button, COINBASE).rect();
+    assert_ne!(centered.center(), original_coinbase.center());
+    assert!((centered.width() - original_coinbase.width()).abs() < 1.0);
+    assert!((centered.height() - original_coinbase.height()).abs() < 1.0);
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, "Layer filtern")
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::False)
+    );
 }
 
 #[test]

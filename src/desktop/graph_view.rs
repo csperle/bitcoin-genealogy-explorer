@@ -6,8 +6,8 @@ use eframe::egui::{
 use bitcoin_genealogy_explorer::{Analysis, Ancestry, Inspection, Node, PathStatistics};
 
 use super::{
-    analysis_statistics, graph_layout::GraphLayout, graph_search::GraphSearch, output_details,
-    output_format, theme,
+    analysis_statistics, graph_layer_filter::GraphLayerFilter, graph_layout::GraphLayout,
+    graph_search::GraphSearch, output_details, output_format, theme,
 };
 
 const NODE_SIZE: Vec2 = vec2(174.0, 82.0);
@@ -27,11 +27,13 @@ pub(super) struct GraphView {
     details_open: bool,
     group_transactions: bool,
     search: GraphSearch,
+    layer_filter: GraphLayerFilter,
 }
 
 impl GraphView {
     pub(super) fn update_layout(&mut self, graph: &Ancestry) {
         self.layout = GraphLayout::new(graph);
+        self.layer_filter.update_layer_count(self.layout.row_count);
         self.update_path_statistics(graph);
         self.search.refresh(graph);
     }
@@ -126,7 +128,12 @@ impl GraphView {
                 .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     analysis_statistics::toggle(ui, statistics_open);
                     if has_graph {
-                        self.search.show(ui, graph, self.selected, toolbar_left)
+                        let target = self.search.show(ui, graph, self.selected, toolbar_left);
+                        if let Some(index) = target {
+                            self.layer_filter.reveal(graph.nodes()[index].layer);
+                        }
+                        self.layer_filter.show(ui, self.layout.row_count);
+                        target
                     } else {
                         None
                     }
@@ -321,6 +328,9 @@ impl GraphView {
         let row_height = (GraphLayout::row_y(1) - GraphLayout::row_y(0)) * self.camera.zoom;
         let label_stride = (36.0 / row_height).ceil() as usize;
         for layer in (0..self.layout.row_count).step_by(label_stride.max(1)) {
+            if !self.layer_filter.is_visible(layer) {
+                continue;
+            }
             let row = GraphLayout::row_y(layer);
             let y = self.camera.screen_position(vec2(0.0, row), canvas).y;
             if y < canvas.top() + 10.0 || y > canvas.bottom() - 10.0 {
@@ -336,11 +346,27 @@ impl GraphView {
             graph_painter.hline(plot.x_range(), y, Stroke::new(1.0, theme::GRAPH_GUIDE));
         }
 
+        if self.layer_filter.hides_all(self.layout.row_count) {
+            ui.put(
+                Rect::from_center_size(plot.center(), vec2(plot.width(), 28.0)),
+                egui::Label::new(egui::RichText::new("Alle Layer sind ausgeblendet.").weak())
+                    .halign(egui::Align::Center),
+            );
+            return;
+        }
+
         if self.group_transactions {
-            self.paint_transaction_groups(&graph_painter, canvas, plot);
+            self.paint_transaction_groups(&graph_painter, canvas, plot, graph);
         }
 
         for (source, destination) in graph.edges() {
+            if !self.layer_filter.is_visible(graph.nodes()[source].layer)
+                || !self
+                    .layer_filter
+                    .is_visible(graph.nodes()[destination].layer)
+            {
+                continue;
+            }
             let from = self.node_rect(source, canvas);
             let to = self.node_rect(destination, canvas);
             if !from.union(to).intersects(plot) {
@@ -370,6 +396,9 @@ impl GraphView {
         }
 
         for (index, node) in graph.nodes().iter().enumerate() {
+            if !self.layer_filter.is_visible(node.layer) {
+                continue;
+            }
             let rect = self.node_rect(index, canvas);
             if !rect.intersects(plot) {
                 continue;
@@ -483,9 +512,21 @@ impl GraphView {
             }
         }
     }
-    fn paint_transaction_groups(&self, painter: &Painter, canvas: Rect, plot: Rect) {
+    fn paint_transaction_groups(
+        &self,
+        painter: &Painter,
+        canvas: Rect,
+        plot: Rect,
+        graph: &Ancestry,
+    ) {
         let scale = self.camera.zoom;
         for group in &self.layout.groups {
+            if !self
+                .layer_filter
+                .is_visible(graph.nodes()[group.first].layer)
+            {
+                continue;
+            }
             let nodes = self
                 .node_rect(group.first, canvas)
                 .union(self.node_rect(group.last, canvas));
