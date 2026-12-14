@@ -17,6 +17,7 @@ mod analysis_statistics;
 mod analysis_view;
 mod graph_layer_filter;
 mod graph_layout;
+mod graph_minimap;
 mod graph_search;
 mod graph_view;
 mod history_loader;

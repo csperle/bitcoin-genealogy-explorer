@@ -76,6 +76,10 @@ Die Fensterbreite bestimmt, ob der Detailbereich neben dem Graphen oder als Dial
 
 Der [Filter](../src/desktop/graph_layer_filter.rs) verwaltet die ausgeblendeten Layer-Nummern als Ansichtsstatus des aktuellen Laufs. Die [Graphansicht](../src/desktop/graph_view.rs) verwendet diese Sichtbarkeit beim Zeichnen der Layer-Hilfslinien, Transaktionsrahmen, Kanten und Knoten. Die Knoten behalten ihre Positionen im vollständigen Layout. Das Popover sitzt neben der Graphsuche und rendert bei langen Layer-Listen nur die Zeilen im Scrollbereich. Ein neuer Lauf beginnt mit sichtbaren Layern. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten)
 
+### Minimap
+
+Die [Minimap](../src/desktop/graph_minimap.rs) bildet die Grenzen des vollständigen Graphlayouts massstabsgetreu ab. Sie zeichnet die sichtbaren Layer anhand der Zahl und Anordnung ihrer Knoten. Bei sehr kleinen Abständen fasst sie Knoten und Layer zu Linien zusammen. Die [Graphansicht](../src/desktop/graph_view.rs) projiziert den aktuellen Kameraausschnitt in die Minimap und verwendet die umgekehrte Abbildung für Klickziele. Sie behält die Schalterstellung beim Zurücksetzen des Analysestands bei. Beim Einpassen berücksichtigt sie die jeweils sichtbaren Bedienelemente. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten)
+
 ### Hervorhebung gemeinsamer Vorfahren
 
 Bei Graphänderungen ermittelt die [Engine](../src/paths.rs) je Knoten einen erreichenden Ausgang und vermerkt das Zusammentreffen unterschiedlicher Ausgänge. Die [Graphansicht](../src/desktop/graph_view.rs) verwendet für markierte Knoten hellere Varianten der Hintergrundfarben von Zwischen-, Ausgangs- und Coinbase-Outputs. So ist die Hervorhebung auch unterhalb der Beschriftungsstufe sichtbar. Markierte Knoten tragen die Kennzeichnung im zugänglichen Namen. Der Schalter sitzt neben dem Layer-Filter und meldet seinen Umschaltzustand. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten)

@@ -186,12 +186,13 @@ Die Graphansicht soll folgende Funktionen bereitstellen:
 - Hervorhebung gemeinsamer Vorfahren.
 - Hervorhebung sämtlicher Coinbase-Knoten.
 - Filterung der sichtbaren Layer.
-- Filterung der sichtbaren Knoten nach Eigenschaften.
 - Übersicht beziehungsweise Minimap zur Navigation in grossen Graphen.
 - Anpassung des sichtbaren Graphenausschnitts.
 - Öffnen des ausgewählten historischen Transaktionsvorkommens in einem externen Blockchain Explorer.
 
-Rechts unten im sichtbaren Graphenausschnitt schweben Schaltflächen zum Verkleinern, Vergrössern und Einpassen des gesamten Graphen. Die Schaltflächen zeigen Symbole und haben zugängliche Namen sowie Kurzinfos.
+Rechts unten im sichtbaren Graphenausschnitt schweben Schaltflächen für die Minimap sowie zum Verkleinern, Vergrössern und Einpassen des gesamten Graphen. Die Schaltflächen zeigen Symbole und haben zugängliche Namen sowie Kurzinfos.
+
+Die Minimap ist beim Programmstart eingeschaltet und erscheint, sobald ein Graph sichtbar ist. Der Schalter «Minimap anzeigen» blendet sie ein oder aus und behält die Einstellung für die laufende Programmsitzung bei. Die Minimap zeigt die sichtbaren Layer in vereinfachter Form und markiert den aktuellen Ausschnitt mit einem Rahmen. Ein Klick zentriert die entsprechende Stelle bei gleicher Zoomstufe und erhält die Knotenauswahl.
 
 Wenn der Explorer bei einer mehrfach vorkommenden TXID das ausgewählte Vorkommen nicht eindeutig öffnen kann, öffnet die Anwendung stattdessen den eindeutig identifizierbaren zugehörigen Block. Ist auch dieser nicht eindeutig zu öffnen, zeigt die Anwendung die Einschränkung an. Jeder angebotene Link muss zum ausgewählten Transaktionsvorkommen oder zu dessen Block führen.
 
@@ -483,6 +484,8 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Wiederverwendete Adresse | Unterschiedliche Outputs bleiben unterscheidbar |
 | Graphsuche nach einer wiederverwendeten Adresse oder mehrfach vorkommenden TXID | Alle passenden Outputs erscheinen einzeln. Nach einem Layer-Schritt umfasst die Suche auch neu gefundene Outputs. Die Auswahl zentriert den Treffer bei gleicher Zoomstufe |
 | Layer 1 im Offline-Referenzgraph ausblenden | Die zwei Ausgangs-Outputs und der Coinbase-Output bleiben an ihrer Position sichtbar. Die sechs Kanten sind ausgeblendet. Die Statistik zählt weiterhin fünf Outputs und sechs Kanten. Die Auswahl eines Suchtreffers aus Layer 1 blendet ihn wieder ein und zentriert den Treffer bei gleicher Zoomstufe |
+| Minimap im geladenen Graphen | Die Übersicht ist auch bei kleinen Graphen standardmässig sichtbar. Der Schalter bei den Zoomschaltflächen blendet sie ein und aus. Zoom, Position und Knotenauswahl bleiben erhalten |
+| Navigation mit der Minimap | Der Rahmen folgt Verschieben, Zoomen und Einpassen. Ein Klick auf einen ausserhalb des Ausschnitts liegenden Teil des Graphen zentriert ihn bei gleicher Zoomstufe und erhält die Auswahl |
 | Gemeinsame Vorfahren im Offline-Referenzgraph hervorheben | In Layer 0 ist kein Output markiert. Nach dem ersten Untersuchungsschritt sind beide Vorgänger-Outputs markiert, nach dem zweiten zusätzlich die Coinbase. Bei ausgeblendetem Layer 1 bleibt nur die Markierung an der Coinbase sichtbar. Das Umschalten der Hervorhebung erhält Auswahl, Zoom, Positionen, Kanten und Kennzahlen |
 | Ausgangsknoten ist gleichzeitig Vorfahre | Ein Knoten in Layer 0, sämtliche Kanten bleiben erhalten. Der eigene Null-Kanten-Pfad und die Pfade anderer Ausgangsknoten werden gezählt |
 | Ausgabe innerhalb desselben Blocks | Die Kante führt zum Output der früheren Transaktion im selben Block. Der Layer ergibt sich aus der Pfadlänge |

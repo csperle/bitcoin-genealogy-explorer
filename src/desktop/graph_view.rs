@@ -7,7 +7,7 @@ use bitcoin_genealogy_explorer::{Analysis, Ancestry, Inspection, Node, PathStati
 
 use super::{
     analysis_statistics, graph_layer_filter::GraphLayerFilter, graph_layout::GraphLayout,
-    graph_search::GraphSearch, output_details, output_format, theme,
+    graph_minimap::GraphMinimap, graph_search::GraphSearch, output_details, output_format, theme,
 };
 
 const NODE_SIZE: Vec2 = vec2(174.0, 82.0);
@@ -16,6 +16,7 @@ const GROUP_PADDING: f32 = 6.0;
 const LAYER_LABEL_WIDTH: f32 = 60.0;
 const VIEWPORT_BUTTON_SIZE: f32 = 30.0;
 const VIEWPORT_BUTTON_GAP: f32 = 4.0;
+const MINIMAP_TOGGLE: &str = "Minimap anzeigen";
 const SHARED_ANCESTOR_TOGGLE: &str = "Gemeinsame Vorfahren hervorheben";
 const SHARED_ANCESTOR_LABEL: &str = "Gemeinsamer Vorfahr";
 
@@ -29,6 +30,7 @@ pub(super) struct GraphView {
     details_open: bool,
     group_transactions: bool,
     highlight_shared_ancestors: bool,
+    minimap_hidden: bool,
     search: GraphSearch,
     layer_filter: GraphLayerFilter,
 }
@@ -55,6 +57,7 @@ impl GraphView {
     pub(super) fn reset_analysis(&mut self) {
         *self = Self {
             group_transactions: self.group_transactions,
+            minimap_hidden: self.minimap_hidden,
             ..Self::default()
         };
     }
@@ -212,7 +215,16 @@ impl GraphView {
         let canvas = response.rect;
         let plot = canvas_plot(canvas);
         let controls = viewport_controls_rect(canvas);
-        let fit_camera = self.fit_camera(canvas, controls);
+        let bounds = self.graph_bounds();
+        let minimap = if self.minimap_hidden {
+            None
+        } else {
+            GraphMinimap::new(plot, controls, bounds)
+        };
+        let overlays = minimap
+            .as_ref()
+            .map_or(controls, |minimap| controls.union(minimap.panel));
+        let fit_camera = Self::fit_camera(canvas, overlays, bounds);
         let min_zoom = fit_camera.zoom.min(0.4);
         if response.drag_started() {
             self.drag_anchor = ui
@@ -237,6 +249,9 @@ impl GraphView {
             if let Some(cursor) = ui.input(|input| input.pointer.hover_pos())
                 && ui.rect_contains_pointer(canvas)
                 && !controls.contains(cursor)
+                && !minimap
+                    .as_ref()
+                    .is_some_and(|map| map.panel.contains(cursor))
             {
                 let factor = ui.input(|input| {
                     input.zoom_delta() * (input.smooth_scroll_delta.y * 0.004).exp()
@@ -252,7 +267,19 @@ impl GraphView {
             self.camera.pan += plot.center() - self.node_rect(index, canvas).center();
         }
         self.paint_graph(ui, &painter, canvas, graph);
-        match viewport_controls(ui, controls) {
+        if let Some(minimap) = minimap {
+            let visible = Rect::from_min_max(
+                self.camera.graph_position(plot.min, canvas),
+                self.camera.graph_position(plot.max, canvas),
+            );
+            if let Some(target) =
+                minimap.show(ui, &self.layout, &self.layer_filter, NODE_SIZE, visible)
+            {
+                self.camera.pan +=
+                    plot.center() - self.camera.screen_position(target.to_vec2(), canvas);
+            }
+        }
+        match viewport_controls(ui, controls, !self.minimap_hidden) {
             Some(ViewportAction::ZoomOut) => {
                 self.camera
                     .zoom_at(plot.center(), canvas, 1.0 / 1.25, min_zoom);
@@ -261,6 +288,10 @@ impl GraphView {
                 self.camera.zoom_at(plot.center(), canvas, 1.25, min_zoom);
             }
             Some(ViewportAction::Fit) => self.camera = fit_camera,
+            Some(ViewportAction::ToggleMinimap) => {
+                self.minimap_hidden = !self.minimap_hidden;
+                ui.ctx().request_repaint();
+            }
             None => {}
         }
         if self.camera != previous_camera {
@@ -285,9 +316,7 @@ impl GraphView {
         }
     }
 
-    fn fit_camera(&self, canvas: Rect, controls: Rect) -> Camera {
-        const MARGIN: f32 = 16.0;
-        let plot = canvas_plot(canvas);
+    fn graph_bounds(&self) -> Rect {
         let mut first = GraphLayout::row_y(0) - NODE_SIZE.y / 2.0;
         let mut last =
             GraphLayout::row_y(self.layout.row_count.saturating_sub(1)) + NODE_SIZE.y / 2.0;
@@ -297,21 +326,30 @@ impl GraphView {
             last += GROUP_PADDING;
             graph_width += 2.0 * GROUP_PADDING;
         }
-        let graph_height = last - first;
-        let zoom = ((plot.width() - 2.0 * MARGIN).max(1.0) / graph_width)
-            .min((plot.height() - 2.0 * MARGIN).max(1.0) / graph_height)
+        Rect::from_min_max(
+            pos2(-graph_width / 2.0, first),
+            pos2(graph_width / 2.0, last),
+        )
+    }
+
+    fn fit_camera(canvas: Rect, overlays: Rect, bounds: Rect) -> Camera {
+        const MARGIN: f32 = 16.0;
+        let plot = canvas_plot(canvas);
+        let zoom = ((plot.width() - 2.0 * MARGIN).max(1.0) / bounds.width())
+            .min((plot.height() - 2.0 * MARGIN).max(1.0) / bounds.height())
             .min(1.0);
         // Keep the fitted bounds clear of the overlay if they reach its corner.
-        let left_of_controls = (controls.left() - plot.center().x - VIEWPORT_BUTTON_GAP) * 2.0;
-        let above_controls = controls.top() - plot.top() - MARGIN - VIEWPORT_BUTTON_GAP;
-        let unobstructed_zoom = (left_of_controls / graph_width).max(above_controls / graph_height);
+        let left_of_overlays = (overlays.left() - plot.center().x - VIEWPORT_BUTTON_GAP) * 2.0;
+        let above_overlays = overlays.top() - plot.top() - MARGIN - VIEWPORT_BUTTON_GAP;
+        let unobstructed_zoom =
+            (left_of_overlays / bounds.width()).max(above_overlays / bounds.height());
         let zoom = if unobstructed_zoom > 0.0 {
             zoom.min(unobstructed_zoom)
         } else {
             zoom
         };
         Camera {
-            pan: vec2(0.0, MARGIN - first * zoom),
+            pan: vec2(0.0, MARGIN - bounds.top() * zoom),
             zoom,
         }
     }
@@ -630,18 +668,23 @@ enum ViewportAction {
     ZoomOut,
     ZoomIn,
     Fit,
+    ToggleMinimap,
 }
 
 fn viewport_controls_rect(canvas: Rect) -> Rect {
     let size = vec2(
-        3.0 * VIEWPORT_BUTTON_SIZE + 4.0 * VIEWPORT_BUTTON_GAP,
+        4.0 * VIEWPORT_BUTTON_SIZE + 5.0 * VIEWPORT_BUTTON_GAP,
         VIEWPORT_BUTTON_SIZE + 2.0 * VIEWPORT_BUTTON_GAP,
     );
     let bottom_right = canvas.right_bottom() - vec2(8.0, 8.0);
     Rect::from_min_size(bottom_right - size, size)
 }
 
-fn viewport_controls(ui: &mut egui::Ui, rect: Rect) -> Option<ViewportAction> {
+fn viewport_controls(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    minimap_visible: bool,
+) -> Option<ViewportAction> {
     let mut ui = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("viewport_controls")
@@ -661,6 +704,7 @@ fn viewport_controls(ui: &mut egui::Ui, rect: Rect) -> Option<ViewportAction> {
         StrokeKind::Inside,
     );
     let buttons = [
+        (ViewportAction::ToggleMinimap, MINIMAP_TOGGLE),
         (ViewportAction::ZoomOut, "Verkleinern"),
         (ViewportAction::ZoomIn, "Vergrössern"),
         (ViewportAction::Fit, "Einpassen"),
@@ -673,14 +717,28 @@ fn viewport_controls(ui: &mut egui::Ui, rect: Rect) -> Option<ViewportAction> {
             rect.min + vec2(left, VIEWPORT_BUTTON_GAP),
             Vec2::splat(VIEWPORT_BUTTON_SIZE),
         );
-        let button = ui.put(
-            button_rect,
-            egui::Button::new("").min_size(button_rect.size()),
-        );
-        button.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+        let minimap_toggle = matches!(candidate, ViewportAction::ToggleMinimap);
+        let widget = if minimap_toggle {
+            theme::toolbar_toggle("", minimap_visible)
+        } else {
+            egui::Button::new("")
+        };
+        let button = ui.put(button_rect, widget.min_size(button_rect.size()));
+        button.widget_info(|| {
+            if minimap_toggle {
+                WidgetInfo::selected(Role::Button, true, minimap_visible, label)
+            } else {
+                WidgetInfo::labeled(Role::Button, true, label)
+            }
+        });
         let stroke = Stroke::new(1.5, ui.style().interact(&button).fg_stroke.color);
         paint_viewport_icon(ui.painter(), button.rect.center(), candidate, stroke);
-        if button.on_hover_text(label).clicked() {
+        let tooltip = if minimap_toggle && minimap_visible {
+            "Minimap ausblenden"
+        } else {
+            label
+        };
+        if button.on_hover_text(tooltip).clicked() {
             action = Some(candidate);
         }
     }
@@ -704,6 +762,20 @@ fn paint_viewport_icon(painter: &Painter, center: Pos2, action: ViewportAction, 
                 painter.line_segment([corner, corner - vec2(4.0 * x, 0.0)], stroke);
                 painter.line_segment([corner, corner - vec2(0.0, 4.0 * y)], stroke);
             }
+        }
+        ViewportAction::ToggleMinimap => {
+            painter.rect_stroke(
+                Rect::from_center_size(center, vec2(16.0, 12.0)),
+                2.0,
+                stroke,
+                StrokeKind::Inside,
+            );
+            painter.rect_stroke(
+                Rect::from_min_size(center + vec2(0.0, -1.0), vec2(5.0, 4.0)),
+                0.0,
+                stroke,
+                StrokeKind::Inside,
+            );
         }
     }
 }
@@ -759,6 +831,10 @@ impl Camera {
         canvas.center_top() + vec2(LAYER_LABEL_WIDTH / 2.0, 0.0) + self.pan + position * self.zoom
     }
 
+    fn graph_position(self, position: Pos2, canvas: Rect) -> Pos2 {
+        ((position - self.screen_position(Vec2::ZERO, canvas)) / self.zoom).to_pos2()
+    }
+
     fn zoom_at(&mut self, cursor: Pos2, canvas: Rect, factor: f32, min_zoom: f32) {
         let zoom = (self.zoom * factor).clamp(min_zoom.min(self.zoom), 2.5);
         if zoom != self.zoom {
@@ -786,10 +862,13 @@ mod tests {
         };
         let canvas = Rect::from_min_size(Pos2::ZERO, vec2(600.0, 300.0));
         let controls = viewport_controls_rect(canvas);
-        let camera = view.fit_camera(canvas, controls);
+        let bounds = view.graph_bounds();
+        let minimap = GraphMinimap::new(canvas_plot(canvas), controls, bounds).unwrap();
+        let overlays = controls.union(minimap.panel);
+        let camera = GraphView::fit_camera(canvas, overlays, bounds);
         let corner = camera.screen_position(view.layout.positions[0] + NODE_SIZE / 2.0, canvas);
 
         assert!(canvas.contains(corner));
-        assert!(corner.x < controls.left() || corner.y < controls.top());
+        assert!(corner.x < overlays.left() || corner.y < overlays.top());
     }
 }

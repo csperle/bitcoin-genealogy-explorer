@@ -5,7 +5,7 @@ use super::output_format;
 
 const FIRST_ROW: f32 = 68.0;
 const ROW_SPACING: f32 = 112.0;
-const COLUMN_SPACING: f32 = 196.0;
+pub(super) const COLUMN_SPACING: f32 = 196.0;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct EdgeCounts {
@@ -23,6 +23,7 @@ pub(super) struct TransactionGroup {
 pub(super) struct GraphLayout {
     pub(super) positions: Vec<Vec2>,
     pub(super) row_count: usize,
+    pub(super) row_lengths: Vec<usize>,
     pub(super) width: f32,
     pub(super) groups: Vec<TransactionGroup>,
     pub(super) shared_ancestors: Vec<bool>,
@@ -75,6 +76,7 @@ impl GraphLayout {
         Self {
             positions,
             row_count,
+            row_lengths: rows.iter().map(Vec::len).collect(),
             width,
             groups,
             shared_ancestors: graph.shared_ancestors(),
