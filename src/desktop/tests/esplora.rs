@@ -1,0 +1,276 @@
+use std::{
+    collections::HashMap,
+    io::{ErrorKind, Read},
+};
+
+use bitcoin_genealogy_explorer::esplora::{Esplora, EsploraInputSource, HttpTransport};
+use serde_json::{Value, json};
+
+use super::*;
+
+#[path = "../../../tests/support/esplora_http.rs"]
+mod server;
+use server::{reply, reply_header, with_server};
+
+const OLD_CUTOFF: ChainCutoff = ChainCutoff {
+    height: 200,
+    hash: [20; 32],
+};
+const NEW_CUTOFF: ChainCutoff = ChainCutoff {
+    height: 302,
+    hash: [30; 32],
+};
+const FIRST_COINBASE: u8 = 1;
+const SECOND_COINBASE: u8 = 2;
+const LATER_COINBASE: u8 = 3;
+const FIRST_PAYMENT: u8 = 4;
+const LATER_PAYMENT: u8 = 5;
+
+#[test]
+fn uses_the_current_run_cutoff_for_esplora_layer_requests() {
+    let responses = fixture();
+    let mut starts = 0;
+    with_server(
+        |path, stream| {
+            if path == "/blocks/tip/hash" {
+                starts += 1;
+                let cutoff = if starts == 1 { OLD_CUTOFF } else { NEW_CUTOFF };
+                reply(stream, hex::encode(cutoff.hash).as_bytes());
+            } else if starts == 1 && path == tx_path(SECOND_COINBASE) {
+                // Model a contradictory lookup while layer zero is already established.
+                let mut candidate: Value = serde_json::from_slice(&responses[path]).unwrap();
+                candidate["status"] = block_status(202, 22);
+                reply(stream, &serde_json::to_vec(&candidate).unwrap());
+            } else {
+                assert!(starts != 1 || path != block_path(22, "/txids"));
+                reply(stream, &responses[path]);
+            }
+        },
+        |base_url| {
+            let mut app = esplora_app(base_url);
+            load_history(&mut app);
+            let first = analysis(app.state());
+            assert_eq!(first.cutoff(), OLD_CUTOFF);
+            assert_eq!(first.graph().nodes().len(), 1);
+
+            trace_layer(&mut app, FIRST_LAYER);
+            let first = analysis(app.state()).graph();
+            assert_eq!(edges(first), [(FIRST_PAYMENT, FIRST_COINBASE)]);
+            let inputs = first.nodes()[0].inputs().unwrap();
+            assert_eq!(inputs[1].predecessor, Err(OpenReason::Inconsistent));
+            assert!(!first.paths_complete());
+
+            load_history(&mut app);
+            let second = analysis(app.state());
+            assert_eq!(second.cutoff(), NEW_CUTOFF);
+            assert_eq!(second.graph().nodes().len(), 2);
+            assert_eq!(second.graph().edges().count(), 0);
+
+            trace_layer(&mut app, FIRST_LAYER);
+            let second = analysis(app.state()).graph();
+            assert_eq!(
+                edges(second),
+                [
+                    (FIRST_PAYMENT, FIRST_COINBASE),
+                    (FIRST_PAYMENT, SECOND_COINBASE),
+                    (LATER_PAYMENT, LATER_COINBASE),
+                ]
+            );
+            assert!(second.paths_complete());
+            app.get_by_label("Abstammungspfade vollständig");
+        },
+    );
+    assert_eq!(starts, 2);
+}
+
+#[test]
+fn resumes_an_esplora_layer_at_its_original_cutoff_after_http_cancellation() {
+    let responses = fixture();
+    let (started, blocked) = mpsc::channel();
+    let mut started = Some(started);
+    let paths = Mutex::new(Vec::new());
+    with_server(
+        |path, stream| {
+            paths.lock().unwrap().push(path.to_owned());
+            if path == tx_path(SECOND_COINBASE)
+                && let Some(started) = started.take()
+            {
+                reply_header(stream, "200 OK", responses[path].len());
+                started.send(()).unwrap();
+                let mut byte = [0];
+                match stream.read(&mut byte) {
+                    Ok(0) => {}
+                    Err(error) if error.kind() == ErrorKind::ConnectionReset => {}
+                    result => {
+                        panic!("cancelled HTTP request should close its connection: {result:?}")
+                    }
+                }
+            } else if path == "/blocks/tip/hash" {
+                let cutoff = if started.is_some() {
+                    OLD_CUTOFF
+                } else {
+                    NEW_CUTOFF
+                };
+                reply(stream, hex::encode(cutoff.hash).as_bytes());
+            } else {
+                reply(stream, &responses[path]);
+            }
+        },
+        |base_url| {
+            let mut app = esplora_app(base_url);
+            load_history(&mut app);
+            let original_start = analysis(app.state()).started_at();
+            submit_layer(&mut app, FIRST_LAYER);
+            blocked.recv_timeout(server::WAIT).unwrap();
+            app.run();
+            app.get_by_role_and_label(Role::Button, "Abbrechen").click();
+            app.step();
+            finish_layer(&mut app);
+            let interrupted = analysis(app.state());
+            assert_eq!(interrupted.cutoff(), OLD_CUTOFF);
+            assert_eq!(
+                edges(interrupted.graph()),
+                [(FIRST_PAYMENT, FIRST_COINBASE)]
+            );
+            assert_eq!(
+                interrupted.graph().nodes()[0].inputs().unwrap()[1].predecessor,
+                Err(OpenReason::Pending)
+            );
+
+            let retry_start = paths.lock().unwrap().len();
+            trace_layer(&mut app, FIRST_LAYER);
+            let resumed = analysis(app.state());
+            assert_eq!(resumed.cutoff(), OLD_CUTOFF);
+            assert_eq!(resumed.started_at(), original_start);
+            assert_eq!(
+                edges(resumed.graph()),
+                [
+                    (FIRST_PAYMENT, FIRST_COINBASE),
+                    (FIRST_PAYMENT, SECOND_COINBASE)
+                ]
+            );
+            assert!(resumed.graph().paths_complete());
+            assert_eq!(
+                paths.lock().unwrap()[retry_start..],
+                [tx_path(SECOND_COINBASE), block_path(9, "/txids")]
+            );
+        },
+    );
+}
+
+fn esplora_app(base_url: &str) -> Harness<'static, ExplorerApp> {
+    let base_url = base_url.to_owned();
+    let timeout = 3 * server::WAIT;
+    let history = Esplora::new(HttpTransport::new(&base_url, timeout).unwrap());
+    build_app_with_cutoff(history, move |cutoff| {
+        let transport = HttpTransport::new(&base_url, timeout)?;
+        Ok(Box::new(EsploraInputSource::new(transport, cutoff)))
+    })
+}
+
+fn edges(graph: &bitcoin_genealogy_explorer::Ancestry) -> Vec<(u8, u8)> {
+    let mut edges: Vec<_> = graph
+        .edges()
+        .map(|(from, to)| {
+            (
+                graph.nodes()[from].output.txid[0],
+                graph.nodes()[to].output.txid[0],
+            )
+        })
+        .collect();
+    edges.sort_unstable();
+    edges
+}
+
+fn fixture() -> HashMap<String, Vec<u8>> {
+    let script_hash = "d6e232ee36e1356d2b73afe9d4e19fc2bf63e47114e49fead5a0ca5f52675d02";
+    let [coinbase, mut payment]: [Value; 2] = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/esplora/transactions.json"
+    ))
+    .unwrap();
+    let target = &coinbase["vout"][0];
+    let funding_output = json!({"scriptpubkey": "51", "value": 1000});
+    payment["vin"][0]["prevout"] = funding_output.clone();
+    let mut first_payment = payment.clone();
+    first_payment["txid"] = json!(hash(FIRST_PAYMENT));
+    first_payment["status"] = block_status(OLD_CUTOFF.height, 20);
+    first_payment["vout"] = json!([target]);
+    let mut second_input = payment["vin"][0].clone();
+    second_input["txid"] = json!(hash(SECOND_COINBASE));
+    first_payment["vin"] = json!([payment["vin"][0], second_input]);
+
+    let mut later_payment = payment;
+    later_payment["txid"] = json!(hash(LATER_PAYMENT));
+    later_payment["status"] = block_status(NEW_CUTOFF.height, 30);
+    later_payment["vout"] = json!([target]);
+    later_payment["vin"][0]["txid"] = json!(hash(LATER_COINBASE));
+
+    let mut responses = HashMap::new();
+    for (id, height, block) in [
+        (FIRST_COINBASE, 100, 10),
+        (SECOND_COINBASE, 99, 9),
+        (LATER_COINBASE, 202, 22),
+    ] {
+        let mut transaction = coinbase.clone();
+        transaction["txid"] = json!(hash(id));
+        transaction["status"] = block_status(height, block);
+        transaction["vout"] = json!([funding_output]);
+        responses.insert(tx_path(id), serde_json::to_vec(&transaction).unwrap());
+        responses.insert(
+            block_path(block, "/txids"),
+            serde_json::to_vec(&[hash(id)]).unwrap(),
+        );
+    }
+
+    for (transaction, id, cutoff, filler_coinbase) in [
+        (&first_payment, FIRST_PAYMENT, OLD_CUTOFF, 6),
+        (&later_payment, LATER_PAYMENT, NEW_CUTOFF, 7),
+    ] {
+        let block = cutoff.hash[0];
+        responses.insert(
+            block_path(block, ""),
+            serde_json::to_vec(&json!({"id": hash(block), "height": cutoff.height})).unwrap(),
+        );
+        responses.insert(
+            block_path(block, "/txids"),
+            serde_json::to_vec(&[hash(filler_coinbase), hash(id)]).unwrap(),
+        );
+        responses.insert(block_path(block, "/txid/1"), hash(id).into_bytes());
+        responses.insert(tx_path(id), serde_json::to_vec(transaction).unwrap());
+    }
+
+    responses.insert(
+        format!("/scripthash/{script_hash}/txs/chain"),
+        serde_json::to_vec(&[later_payment, first_payment]).unwrap(),
+    );
+    responses.insert(
+        format!("/scripthash/{script_hash}"),
+        serde_json::to_vec(&json!({
+            "scripthash": script_hash,
+            "chain_stats": { "tx_count": 2, "funded_txo_count": 2, "funded_txo_sum": 2000 }
+        }))
+        .unwrap(),
+    );
+    responses
+}
+
+fn block_path(block: u8, suffix: &str) -> String {
+    format!("/block/{}{suffix}", hash(block))
+}
+
+fn tx_path(txid: u8) -> String {
+    format!("/tx/{}", hash(txid))
+}
+
+fn hash(byte: u8) -> String {
+    hex::encode([byte; 32])
+}
+
+fn block_status(height: u32, block: u8) -> Value {
+    json!({
+        "confirmed": true,
+        "block_height": height,
+        "block_hash": hash(block),
+        "block_time": 1_713_571_767
+    })
+}

@@ -26,7 +26,7 @@ mod tests;
 
 use graph_view::GraphView;
 use history_loader::{HistoryEvent, HistoryJob, HistoryLoader};
-use layer_worker::{LayerRequest, LayerTrace, LayerWorker};
+use layer_worker::{LayerCommand, LayerEvent, LayerRequest, LayerTrace, LayerWorker};
 
 pub(crate) const APP_TITLE: &str = "Bitcoin Genealogy Explorer";
 pub(crate) const DEFAULT_WINDOW_SIZE: [f32; 2] = [1242.0, 720.0];
@@ -103,7 +103,9 @@ impl ExplorerApp {
         context: &egui::Context,
         config: DesktopConfig,
         history_source: Box<dyn AnalysisHistorySource + Send>,
-        ancestry_source: Box<dyn Source + Send>,
+        ancestry_source_for_run: impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>>
+        + Send
+        + 'static,
     ) -> Self {
         let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/title-icon.png"))
             .expect("embedded title icon must be a valid PNG");
@@ -113,7 +115,7 @@ impl ExplorerApp {
         } else {
             HistoryLoad::Unavailable
         };
-        let layer_worker = LayerWorker::new(ancestry_source, context.clone()).ok();
+        let layer_worker = LayerWorker::new(ancestry_source_for_run, context.clone()).ok();
         let layer_trace = if layer_worker.is_some() {
             LayerTrace::Idle
         } else {
@@ -145,6 +147,14 @@ impl ExplorerApp {
                 self.analysis = None;
                 self.graph_view.reset_analysis();
                 self.statistics_open = false;
+                self.layer_trace =
+                    if self.layer_worker.as_ref().is_some_and(|worker| {
+                        worker.commands.send(LayerCommand::ResetSource).is_ok()
+                    }) {
+                        LayerTrace::Idle
+                    } else {
+                        LayerTrace::Unavailable
+                    };
                 let loader = self.history_loader.as_ref().expect("idle history worker");
                 let cancelled = Arc::new(AtomicBool::new(false));
                 let job = HistoryJob {
@@ -223,7 +233,7 @@ impl ExplorerApp {
             cancelled: Arc::clone(&cancelled),
             progress: Arc::clone(&progress),
         };
-        self.layer_trace = if worker.requests.send(request).is_ok() {
+        self.layer_trace = if worker.commands.send(LayerCommand::Trace(request)).is_ok() {
             LayerTrace::Running {
                 layer,
                 cancelled,
@@ -240,14 +250,14 @@ impl ExplorerApp {
         }
         let worker = self.layer_worker.as_ref().expect("active layer worker");
         match worker.results.try_recv() {
-            Ok(analysis) => {
+            Ok(LayerEvent::Finished(analysis)) => {
                 self.graph_view.update_layout(analysis.graph());
                 self.analysis = Some(analysis);
                 self.layer_trace = LayerTrace::Idle;
                 context.request_repaint();
             }
             Err(TryRecvError::Empty) => {}
-            Err(TryRecvError::Disconnected) => {
+            Ok(LayerEvent::SourceUnavailable) | Err(TryRecvError::Disconnected) => {
                 self.layer_trace = LayerTrace::Unavailable;
                 context.request_repaint();
             }

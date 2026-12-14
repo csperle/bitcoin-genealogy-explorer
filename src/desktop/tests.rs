@@ -18,6 +18,8 @@ use egui_kittest::{Harness, kittest::Queryable};
 
 use super::*;
 
+mod esplora;
+
 const FIRST_LAYER: &str = "Layer 0 untersuchen";
 const SECOND_LAYER: &str = "Layer 1 untersuchen";
 
@@ -29,7 +31,7 @@ const COINBASE: &str = "bc1qft5p…2gp3gp · Output #0 · Block 840’000 · Pos
 
 fn build_app(
     history: impl AddressHistorySource + Send + 'static,
-    ancestry: impl Source + Send + 'static,
+    ancestry: impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> + Send + 'static,
 ) -> Harness<'static, ExplorerApp> {
     struct FixedCutoff<T>(T);
 
@@ -61,7 +63,7 @@ fn build_app(
 
 fn build_app_with_cutoff(
     history: impl AnalysisHistorySource + Send + 'static,
-    ancestry: impl Source + Send + 'static,
+    ancestry: impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> + Send + 'static,
 ) -> Harness<'static, ExplorerApp> {
     Harness::builder()
         .with_size(vec2(850.0, 620.0))
@@ -73,16 +75,31 @@ fn build_app_with_cutoff(
                     source_label: "Offline-Beispiel",
                 },
                 Box::new(history),
-                Box::new(ancestry),
+                ancestry,
             )
         })
+}
+
+fn example_inputs(_cutoff: ChainCutoff) -> std::io::Result<Box<dyn Source>> {
+    Ok(Box::new(ExampleSource::default()))
+}
+
+fn single_source(
+    source: impl Source + Send + 'static,
+) -> impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> {
+    let mut source = Some(source);
+    move |_| {
+        Ok(Box::new(
+            source.take().expect("test expects a single traced run"),
+        ))
+    }
 }
 
 const WORKER_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn submit_history(app: &mut Harness<'_, ExplorerApp>) {
     app.get_by_label(LOAD_HISTORY).click();
-    app.run();
+    app.step();
 }
 
 fn wait_for_history(app: &mut Harness<'_, ExplorerApp>) {
@@ -90,8 +107,9 @@ fn wait_for_history(app: &mut Harness<'_, ExplorerApp>) {
     while app.state().history_load.is_running() {
         assert!(Instant::now() < deadline, "history request did not finish");
         thread::yield_now();
-        app.run();
+        app.step();
     }
+    app.run();
 }
 
 fn finish_history(app: &mut Harness<'_, ExplorerApp>) {
@@ -106,7 +124,7 @@ fn load_history(app: &mut Harness<'_, ExplorerApp>) {
 
 fn submit_layer(app: &mut Harness<'_, ExplorerApp>, label: &str) {
     app.get_by_label(label).click();
-    app.run();
+    app.step();
 }
 
 fn finish_layer(app: &mut Harness<'_, ExplorerApp>) {
@@ -141,7 +159,7 @@ fn draws_the_app_icon_beside_the_title_at_both_window_widths() {
 
 #[test]
 fn welcomes_the_user_until_an_analysis_is_loaded() {
-    let mut app = build_app(ExampleSource::default(), ExampleSource::default());
+    let mut app = build_app(ExampleSource::default(), example_inputs);
     let texture = app.state().welcome_icon.id();
     for size in [DEFAULT_WINDOW_SIZE.into(), vec2(500.0, 360.0)] {
         app.set_size(size);
@@ -205,7 +223,7 @@ impl AddressHistorySource for HistoryFixture {
 }
 
 fn harness(source: HistoryFixture) -> Harness<'static, ExplorerApp> {
-    build_app(source, ExampleSource::default())
+    build_app(source, example_inputs)
 }
 
 #[test]
@@ -269,7 +287,7 @@ fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
             response,
             history_calls: Arc::clone(&history_calls),
         },
-        ExampleSource::default(),
+        example_inputs,
     );
 
     app.state_mut().address = "invalid".to_owned();
@@ -426,10 +444,7 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
 
     let (started, requests) = mpsc::channel();
     let (respond, response) = mpsc::channel();
-    let mut app = build_app(
-        ControlledHistory { started, response },
-        ExampleSource::default(),
-    );
+    let mut app = build_app(ControlledHistory { started, response }, example_inputs);
     let submitted_at = SystemTime::now();
     submit_history(&mut app);
     let (script, cutoff) = requests.recv_timeout(WORKER_TIMEOUT).unwrap();
@@ -581,7 +596,7 @@ fn shows_verified_history_progress_and_keeps_cancelled_partial_outputs() {
             first_page: Some(first_page),
             release: pending,
         },
-        ExampleSource::default(),
+        example_inputs,
     );
     submit_history(&mut app);
     progress.recv_timeout(WORKER_TIMEOUT).unwrap();
@@ -611,7 +626,7 @@ fn shows_verified_history_progress_and_keeps_cancelled_partial_outputs() {
 }
 
 fn example_harness() -> Harness<'static, ExplorerApp> {
-    let mut app = build_app(ExampleSource::default(), ExampleSource::default());
+    let mut app = build_app(ExampleSource::default(), example_inputs);
     load_history(&mut app);
     app
 }
@@ -823,12 +838,12 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
     let lookups = Arc::new(AtomicUsize::new(0));
     let mut app = build_app(
         ExampleSource::default(),
-        ControlledSource {
+        single_source(ControlledSource {
             started,
             release: Some(wait),
             lookups: Arc::clone(&lookups),
             example: ExampleSource::default(),
-        },
+        }),
     );
     load_history(&mut app);
     submit_layer(&mut app, FIRST_LAYER);
@@ -928,12 +943,12 @@ fn updates_layer_progress_while_the_next_output_is_loading() {
     let (release, wait) = mpsc::channel();
     let mut app = build_app(
         ExampleSource::default(),
-        DelayedInputs {
+        single_source(DelayedInputs {
             second_output,
             release: wait,
             first_output: true,
             example: ExampleSource::default(),
-        },
+        }),
     );
     load_history(&mut app);
     submit_layer(&mut app, FIRST_LAYER);
@@ -1138,10 +1153,10 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
     let ambiguous = Arc::new(AtomicBool::new(true));
     let mut app = build_app(
         ExampleSource::default(),
-        AmbiguousSource {
+        single_source(AmbiguousSource {
             ambiguous: Arc::clone(&ambiguous),
             example: ExampleSource::default(),
-        },
+        }),
     );
     load_history(&mut app);
     trace_layer(&mut app, FIRST_LAYER);

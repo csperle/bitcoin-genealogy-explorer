@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use bitcoin_genealogy_explorer::{Analysis, LayerProgress, Source};
+use bitcoin_genealogy_explorer::{Analysis, ChainCutoff, LayerProgress, Source};
 use eframe::egui;
 
 const PROGRESS_REPAINT_DELAY: Duration = Duration::from_millis(50);
@@ -37,51 +37,72 @@ pub(super) struct LayerRequest {
     pub(super) progress: Arc<Mutex<Option<LayerProgress>>>,
 }
 
+pub(super) enum LayerCommand {
+    ResetSource,
+    Trace(LayerRequest),
+}
+
+pub(super) enum LayerEvent {
+    Finished(Arc<Analysis>),
+    SourceUnavailable,
+}
+
 pub(super) struct LayerWorker {
-    pub(super) requests: Sender<LayerRequest>,
-    pub(super) results: Receiver<Arc<Analysis>>,
+    pub(super) commands: Sender<LayerCommand>,
+    pub(super) results: Receiver<LayerEvent>,
 }
 
 impl LayerWorker {
     pub(super) fn new(
-        mut source: Box<dyn Source + Send>,
+        mut source_for_run: impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> + Send + 'static,
         context: egui::Context,
     ) -> std::io::Result<Self> {
-        let (requests, pending) = mpsc::channel::<LayerRequest>();
+        let (commands, pending) = mpsc::channel();
         let (completed, results) = mpsc::channel();
         thread::Builder::new()
             .name("ancestry-layer".to_owned())
             .spawn(move || {
-                for LayerRequest {
-                    mut analysis,
-                    layer,
-                    cancelled,
-                    progress,
-                } in pending
-                {
+                let mut source = None;
+                for command in pending {
+                    let LayerCommand::Trace(LayerRequest {
+                        mut analysis,
+                        layer,
+                        cancelled,
+                        progress,
+                    }) = command
+                    else {
+                        source = None;
+                        continue;
+                    };
                     let result = catch_unwind(AssertUnwindSafe(|| {
+                        if source.is_none() {
+                            source = source_for_run(analysis.cutoff()).ok();
+                        }
+                        let Some(source) = source.as_deref_mut() else {
+                            return LayerEvent::SourceUnavailable;
+                        };
                         Arc::make_mut(&mut analysis).trace_layer_cancellable(
                             layer,
-                            &mut *source,
+                            source,
                             &cancelled,
                             |update| {
                                 *progress.lock().expect("layer progress lock") = Some(update);
                                 context.request_repaint_after(PROGRESS_REPAINT_DELAY);
                             },
                         );
-                        analysis
+                        LayerEvent::Finished(analysis)
                     }));
-                    let Ok(analysis) = result else {
+                    let Ok(event) = result else {
                         drop(completed);
                         context.request_repaint();
                         return;
                     };
-                    if completed.send(analysis).is_err() {
+                    if completed.send(event).is_err() {
                         return;
                     }
                     context.request_repaint();
                 }
             })?;
-        Ok(Self { requests, results })
+        Ok(Self { commands, results })
     }
 }
