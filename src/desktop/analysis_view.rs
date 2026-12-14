@@ -1,6 +1,6 @@
 use std::sync::atomic::Ordering;
 
-use bitcoin_genealogy_explorer::{Analysis, Ancestry, HistoryIssue, HistoryStatus};
+use bitcoin_genealogy_explorer::{Analysis, Ancestry, FetchPhase, HistoryIssue, HistoryStatus};
 use eframe::egui::{self, RichText, vec2};
 
 use super::{
@@ -56,7 +56,7 @@ pub(super) fn show(
                         LayerTrace::Running {
                             layer,
                             cancelled,
-                            progress,
+                            activity,
                         } => {
                             ui.label(format!("Layer {} wird untersucht …", number(*layer)));
                             if cancelled.load(Ordering::Relaxed) {
@@ -65,14 +65,27 @@ pub(super) fn show(
                                 cancelled.store(true, Ordering::Relaxed);
                                 ui.ctx().request_repaint();
                             }
-                            let progress = *progress.lock().expect("layer progress lock");
-                            if let Some(progress) = progress {
+                            let activity = *activity.lock().expect("layer activity lock");
+                            if let Some(progress) = activity.progress {
                                 ui.label(format!(
                                     "{} von {} bearbeitet · {} davon offen",
                                     number(progress.processed),
                                     quantity(progress.total, "Output", "Outputs"),
                                     number(progress.unresolved),
                                 ));
+                            }
+                            if !cancelled.load(Ordering::Relaxed)
+                                && let Some(phase) = activity.fetch
+                            {
+                                ui.weak(match phase {
+                                    FetchPhase::InputList => "Input-Liste wird abgerufen …",
+                                    FetchPhase::PredecessorTransaction => {
+                                        "Vorgängertransaktion wird abgerufen …"
+                                    }
+                                    FetchPhase::PredecessorBlockPosition => {
+                                        "Blockposition des Vorgängers wird geprüft …"
+                                    }
+                                });
                             }
                             None
                         }

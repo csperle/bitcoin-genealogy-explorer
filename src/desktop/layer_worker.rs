@@ -9,17 +9,25 @@ use std::{
     time::Duration,
 };
 
-use bitcoin_genealogy_explorer::{Analysis, ChainCutoff, LayerProgress, Source};
+use bitcoin_genealogy_explorer::{
+    Analysis, ChainCutoff, FetchPhase, LayerProgress, LayerUpdate, Source,
+};
 use eframe::egui;
 
 const PROGRESS_REPAINT_DELAY: Duration = Duration::from_millis(50);
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct LayerActivity {
+    pub(super) progress: Option<LayerProgress>,
+    pub(super) fetch: Option<FetchPhase>,
+}
 
 pub(super) enum LayerTrace {
     Idle,
     Running {
         layer: usize,
         cancelled: Arc<AtomicBool>,
-        progress: Arc<Mutex<Option<LayerProgress>>>,
+        activity: Arc<Mutex<LayerActivity>>,
     },
     Unavailable,
 }
@@ -34,7 +42,7 @@ pub(super) struct LayerRequest {
     pub(super) analysis: Arc<Analysis>,
     pub(super) layer: usize,
     pub(super) cancelled: Arc<AtomicBool>,
-    pub(super) progress: Arc<Mutex<Option<LayerProgress>>>,
+    pub(super) activity: Arc<Mutex<LayerActivity>>,
 }
 
 pub(super) enum LayerCommand {
@@ -68,7 +76,7 @@ impl LayerWorker {
                         mut analysis,
                         layer,
                         cancelled,
-                        progress,
+                        activity,
                     }) = command
                     else {
                         source = None;
@@ -81,12 +89,22 @@ impl LayerWorker {
                         let Some(source) = source.as_deref_mut() else {
                             return LayerEvent::SourceUnavailable;
                         };
-                        Arc::make_mut(&mut analysis).trace_layer_cancellable(
+                        Arc::make_mut(&mut analysis).trace_layer_with_updates(
                             layer,
                             source,
                             &cancelled,
                             |update| {
-                                *progress.lock().expect("layer progress lock") = Some(update);
+                                {
+                                    let mut activity =
+                                        activity.lock().expect("layer activity lock");
+                                    match update {
+                                        LayerUpdate::Progress(progress) => {
+                                            activity.progress = Some(progress);
+                                            activity.fetch = None;
+                                        }
+                                        LayerUpdate::Fetch(phase) => activity.fetch = Some(phase),
+                                    }
+                                }
                                 context.request_repaint_after(PROGRESS_REPAINT_DELAY);
                             },
                         );

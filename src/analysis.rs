@@ -8,7 +8,7 @@ use bitcoin::ScriptBuf;
 use crate::{
     AddressHistory, AddressHistorySource, Ancestry, ChainCutoff, CoinbaseDistribution,
     CoinbaseSummary, GraphStatistics, HistoryIssue, HistoryProgress, HistoryStatus, LayerProgress,
-    MainnetAddressError, Source, address_history::mainnet_output_script,
+    LayerUpdate, MainnetAddressError, Source, address_history::mainnet_output_script,
 };
 
 /// Supplies the cutoff and address history for a new analysis.
@@ -214,6 +214,17 @@ impl Analysis {
         report_progress: impl FnMut(LayerProgress),
     ) -> bool {
         self.trace(|graph| graph.trace_layer_cancellable(layer, source, cancelled, report_progress))
+    }
+
+    /// Reports output counts and fetch phases when history coverage permits tracing.
+    pub fn trace_layer_with_updates(
+        &mut self,
+        layer: usize,
+        source: &mut dyn Source,
+        cancelled: &AtomicBool,
+        report_update: impl FnMut(LayerUpdate),
+    ) -> bool {
+        self.trace(|graph| graph.trace_layer_with_updates(layer, source, cancelled, report_update))
     }
 
     fn trace(&mut self, trace_graph: impl FnOnce(&mut Ancestry)) -> bool {

@@ -409,6 +409,7 @@ Daraus ergeben sich folgende Anforderungen:
 
 - Die Benutzeroberfläche bleibt während laufender Untersuchungen bedienbar.
 - Der Benutzer erhält eine nachvollziehbare Fortschrittsanzeige. Bei einem Layer-Schritt zeigt sie die Anzahl bearbeiteter Outputs bezogen auf die zu Beginn offenen Outputs dieses Layers. Sie weist aus, wie viele der bearbeiteten Outputs weiterhin offen sind. Ein während der Bearbeitung unterbrochener Output zählt zu den bearbeiteten und weiterhin offenen Outputs.
+- Wenn die Input-Quelle Abrufphasen meldet, zeigt die Anwendung die aktuelle Phase während der Untersuchung an. Der Output-Zähler rückt erst nach dem Bearbeitungsversuch weiter. Bei Abbruch oder Abschluss verschwindet die Abrufphase.
 - Laufende Untersuchungen können unterbrochen werden.
 - Beim Fortsetzen oder Wiederholen eines Schritts in derselben Analyse werden bereits aufgelöste Inputs beibehalten.
 - Redundante Datenabfragen werden möglichst vermieden.
@@ -502,6 +503,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Der Abruf für einen neuen Lauf schlägt fehl oder wird abgebrochen | Die Ansicht zeigt den Fehler oder Abbruch und die gegebenenfalls bereits ermittelten Outputs des neuen Laufs |
 | Anwendung nach einer Analyse schliessen und erneut öffnen | Eine Analyse startet erst nach Benutzereingabe und beginnt mit der Ermittlung von Layer 0 |
 | Fortsetzen einer unterbrochenen Untersuchung im selben Lauf | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
+| Blockierter Esplora-Abruf in einem Layer-Schritt | Die jeweils laufende Phase ist sichtbar und der Output-Zähler bleibt bis zum Ende des Bearbeitungsversuchs gleich. Nach Abbruch und Fortsetzen ergibt sich derselbe Graph wie im ununterbrochenen Lauf |
 | Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen. Die Coinbase des Offline-Referenzgraphs erscheint nach dem zweiten Layer-Schritt einmal unter 2024 und einmal in der Epoche ab Block 840’000 |
 | Coinbase-Extremwerte bei fehlenden oder nicht mit der Blockhöhe ansteigenden Zeitstempeln | Die zeitlichen Extremwerte verwenden die bekannten Blockzeiten. Alle erreichten Coinbase-Vorkommen gehen in die Blockhöhengrenzen ein. Im Offline-Referenzgraph stimmen nach dem zweiten Layer-Schritt beide zeitlichen Extremwerte überein und beide Blockhöhengrenzen zeigen 840’000 |
 | Vollständige Rückverfolgung | Alle Endpunkte des ermittelten Graphen sind Coinbase-Outputs, sämtliche Nicht-Coinbase-Knoten sind untersucht und alle Input-Referenzen sind aufgelöst |

@@ -39,6 +39,14 @@ pub enum OpenReason {
     Inconsistent,
 }
 
+/// The active fetch within an attempt to inspect an output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FetchPhase {
+    InputList,
+    PredecessorTransaction,
+    PredecessorBlockPosition,
+}
+
 /// Supplies confirmed data from the same chain snapshot as the starting outputs.
 pub trait Source {
     /// Returns all input references in transaction order, or None when unavailable.
@@ -72,6 +80,28 @@ pub trait Source {
         _cancelled: &AtomicBool,
     ) -> Result<Output, OpenReason> {
         self.resolve(spending, input_index, previous)
+    }
+
+    /// Sources that expose fetch phases report them before starting the corresponding work.
+    fn inputs_with_fetch_progress(
+        &mut self,
+        transaction: HistoricalTransaction,
+        cancelled: &AtomicBool,
+        _report_fetch: &mut dyn FnMut(FetchPhase),
+    ) -> Option<Vec<OutPoint>> {
+        self.inputs_cancellable(transaction, cancelled)
+    }
+
+    /// Sources that expose fetch phases report them before starting the corresponding work.
+    fn resolve_with_fetch_progress(
+        &mut self,
+        spending: HistoricalTransaction,
+        input_index: usize,
+        previous: OutPoint,
+        cancelled: &AtomicBool,
+        _report_fetch: &mut dyn FnMut(FetchPhase),
+    ) -> Result<Output, OpenReason> {
+        self.resolve_cancellable(spending, input_index, previous, cancelled)
     }
 }
 
@@ -108,6 +138,13 @@ pub struct LayerProgress {
     pub processed: usize,
     /// Processed outputs whose inspection is still incomplete.
     pub unresolved: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayerUpdate {
+    /// Clears the fetch phase and reports counts before the first output or after an attempt.
+    Progress(LayerProgress),
+    Fetch(FetchPhase),
 }
 
 #[derive(Clone, Debug)]
@@ -235,14 +272,18 @@ impl Ancestry {
         layer: usize,
         source: &mut (impl Source + ?Sized),
         should_continue: impl FnMut() -> bool,
-        report_progress: impl FnMut(LayerProgress),
+        mut report_progress: impl FnMut(LayerProgress),
     ) {
         self.trace_layer_with_control(
             layer,
             source,
             &AtomicBool::new(false),
             should_continue,
-            report_progress,
+            |update| {
+                if let LayerUpdate::Progress(progress) = update {
+                    report_progress(progress);
+                }
+            },
         );
     }
 
@@ -252,9 +293,24 @@ impl Ancestry {
         layer: usize,
         source: &mut (impl Source + ?Sized),
         cancelled: &AtomicBool,
-        report_progress: impl FnMut(LayerProgress),
+        mut report_progress: impl FnMut(LayerProgress),
     ) {
-        self.trace_layer_with_control(layer, source, cancelled, || true, report_progress);
+        self.trace_layer_with_updates(layer, source, cancelled, |update| {
+            if let LayerUpdate::Progress(progress) = update {
+                report_progress(progress);
+            }
+        });
+    }
+
+    /// Reports completed attempts and any fetch phases exposed by the source.
+    pub fn trace_layer_with_updates(
+        &mut self,
+        layer: usize,
+        source: &mut (impl Source + ?Sized),
+        cancelled: &AtomicBool,
+        report_update: impl FnMut(LayerUpdate),
+    ) {
+        self.trace_layer_with_control(layer, source, cancelled, || true, report_update);
     }
 
     fn trace_layer_with_control(
@@ -263,7 +319,7 @@ impl Ancestry {
         source: &mut (impl Source + ?Sized),
         cancelled: &AtomicBool,
         mut should_continue: impl FnMut() -> bool,
-        mut report_progress: impl FnMut(LayerProgress),
+        mut report_update: impl FnMut(LayerUpdate),
     ) {
         let work: Vec<_> = self
             .nodes
@@ -276,15 +332,17 @@ impl Ancestry {
             total: work.len(),
             ..LayerProgress::default()
         };
-        report_progress(progress);
+        report_update(LayerUpdate::Progress(progress));
         for index in work {
             if cancelled.load(Ordering::Relaxed) || !should_continue() {
                 break;
             }
-            self.trace_node(index, source, cancelled);
+            self.trace_node(index, source, cancelled, |phase| {
+                report_update(LayerUpdate::Fetch(phase));
+            });
             progress.processed += 1;
             progress.unresolved += usize::from(!self.nodes[index].inspection.is_complete());
-            report_progress(progress);
+            report_update(LayerUpdate::Progress(progress));
         }
         if progress.processed != 0 {
             self.update_layers();
@@ -296,12 +354,14 @@ impl Ancestry {
         index: usize,
         source: &mut (impl Source + ?Sized),
         cancelled: &AtomicBool,
+        mut report_fetch: impl FnMut(FetchPhase),
     ) {
         let spending = self.nodes[index].output.id.transaction;
         let mut inputs = match &mut self.nodes[index].inspection {
             Inspection::Inputs(inputs) => std::mem::take(inputs),
             _ => {
-                let references = source.inputs_cancellable(spending, cancelled);
+                let references =
+                    source.inputs_with_fetch_progress(spending, cancelled, &mut report_fetch);
                 if cancelled.load(Ordering::Relaxed) {
                     self.nodes[index].inspection = Inspection::Pending;
                     return;
@@ -331,8 +391,13 @@ impl Ancestry {
                 break;
             }
             if input.predecessor.is_err() {
-                let result =
-                    source.resolve_cancellable(spending, input_index, input.previous, cancelled);
+                let result = source.resolve_with_fetch_progress(
+                    spending,
+                    input_index,
+                    input.previous,
+                    cancelled,
+                    &mut report_fetch,
+                );
                 if cancelled.load(Ordering::Relaxed) {
                     input.predecessor = Err(OpenReason::Pending);
                     break;

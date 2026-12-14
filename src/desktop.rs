@@ -225,19 +225,19 @@ impl ExplorerApp {
             return;
         };
         let cancelled = Arc::new(AtomicBool::new(false));
-        let progress = Arc::new(Mutex::new(None));
+        let activity = Arc::new(Mutex::default());
         let worker = self.layer_worker.as_ref().expect("idle layer worker");
         let request = LayerRequest {
             analysis: Arc::clone(analysis),
             layer,
             cancelled: Arc::clone(&cancelled),
-            progress: Arc::clone(&progress),
+            activity: Arc::clone(&activity),
         };
         self.layer_trace = if worker.commands.send(LayerCommand::Trace(request)).is_ok() {
             LayerTrace::Running {
                 layer,
                 cancelled,
-                progress,
+                activity,
             }
         } else {
             LayerTrace::Unavailable

@@ -1,8 +1,8 @@
 use std::sync::atomic::AtomicBool;
 
 use crate::{
-    ChainCutoff, HistoricalTransaction, HistoryIssue, HistoryStatus, OpenReason, OutPoint, Output,
-    OutputId, Source,
+    ChainCutoff, FetchPhase, HistoricalTransaction, HistoryIssue, HistoryStatus, OpenReason,
+    OutPoint, Output, OutputId, Source,
 };
 
 use super::{Hash, Transport, client::Client, response::Transaction};
@@ -33,10 +33,12 @@ impl<T: Transport> EsploraInputSource<T> {
         &mut self,
         id: HistoricalTransaction,
         cancelled: &AtomicBool,
+        report_fetch: &mut dyn FnMut(FetchPhase),
     ) -> Result<&SpendingTransaction, OpenReason> {
         let mut client = Client::new(&mut self.transport, cancelled);
         client.check_cancelled().map_err(open_reason)?;
         if self.spending.as_ref().is_none_or(|cached| cached.id != id) {
+            report_fetch(FetchPhase::InputList);
             let txid = client
                 .transaction_at(id.block_hash, id.position)
                 .map_err(open_reason)?;
@@ -71,9 +73,7 @@ impl<T: Transport> Source for EsploraInputSource<T> {
         transaction: HistoricalTransaction,
         cancelled: &AtomicBool,
     ) -> Option<Vec<OutPoint>> {
-        self.spending_transaction(transaction, cancelled)
-            .ok()
-            .map(|spending| spending.inputs.clone())
+        self.inputs_with_fetch_progress(transaction, cancelled, &mut |_| {})
     }
 
     fn resolve_cancellable(
@@ -83,15 +83,39 @@ impl<T: Transport> Source for EsploraInputSource<T> {
         previous: OutPoint,
         cancelled: &AtomicBool,
     ) -> Result<Output, OpenReason> {
-        let spender = self.spending_transaction(spending, cancelled)?;
+        self.resolve_with_fetch_progress(spending, input_index, previous, cancelled, &mut |_| {})
+    }
+
+    fn inputs_with_fetch_progress(
+        &mut self,
+        transaction: HistoricalTransaction,
+        cancelled: &AtomicBool,
+        report_fetch: &mut dyn FnMut(FetchPhase),
+    ) -> Option<Vec<OutPoint>> {
+        self.spending_transaction(transaction, cancelled, report_fetch)
+            .ok()
+            .map(|spending| spending.inputs.clone())
+    }
+
+    fn resolve_with_fetch_progress(
+        &mut self,
+        spending: HistoricalTransaction,
+        input_index: usize,
+        previous: OutPoint,
+        cancelled: &AtomicBool,
+        report_fetch: &mut dyn FnMut(FetchPhase),
+    ) -> Result<Output, OpenReason> {
+        let spender = self.spending_transaction(spending, cancelled, report_fetch)?;
         if spender.inputs.get(input_index) != Some(&previous) {
             return Err(OpenReason::Inconsistent);
         }
         let spending_height = spender.height;
         let mut client = Client::new(&mut self.transport, cancelled);
+        report_fetch(FetchPhase::PredecessorTransaction);
         let candidate = client.transaction(previous.txid).map_err(open_reason)?;
         let (height, block_hash) = block_at_cutoff(&candidate, self.cutoff)?;
         candidate.check_shape().map_err(open_reason)?;
+        report_fetch(FetchPhase::PredecessorBlockPosition);
         let positions = client
             .transaction_positions(block_hash)
             .map_err(open_reason)?;

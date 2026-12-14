@@ -86,16 +86,44 @@ fn uses_the_current_run_cutoff_for_esplora_layer_requests() {
 #[test]
 fn resumes_an_esplora_layer_at_its_original_cutoff_after_http_cancellation() {
     let responses = fixture();
+    let mut uninterrupted = None;
+    with_server(
+        |path, stream| {
+            if path == "/blocks/tip/hash" {
+                reply(stream, hex::encode(OLD_CUTOFF.hash).as_bytes());
+            } else {
+                reply(stream, &responses[path]);
+            }
+        },
+        |base_url| {
+            let mut app = esplora_app(base_url);
+            load_history(&mut app);
+            trace_layer(&mut app, FIRST_LAYER);
+            uninterrupted = Some(analysis(app.state()).clone());
+        },
+    );
+    let uninterrupted = uninterrupted.unwrap();
+
+    let (waiting, phase) = mpsc::channel();
+    let (release, proceed) = mpsc::channel();
     let (started, blocked) = mpsc::channel();
     let mut started = Some(started);
     let paths = Mutex::new(Vec::new());
+    let seen_paths = &paths;
+    let fixture_responses = &responses;
     with_server(
-        |path, stream| {
-            paths.lock().unwrap().push(path.to_owned());
+        move |path, stream| {
+            seen_paths.lock().unwrap().push(path.to_owned());
+            if started.is_some()
+                && (path == block_path(20, "/txid/1") || path == block_path(10, "/txids"))
+            {
+                waiting.send(path.to_owned()).unwrap();
+                proceed.recv_timeout(server::WAIT).unwrap();
+            }
             if path == tx_path(SECOND_COINBASE)
                 && let Some(started) = started.take()
             {
-                reply_header(stream, "200 OK", responses[path].len());
+                reply_header(stream, "200 OK", fixture_responses[path].len());
                 started.send(()).unwrap();
                 let mut byte = [0];
                 match stream.read(&mut byte) {
@@ -113,7 +141,7 @@ fn resumes_an_esplora_layer_at_its_original_cutoff_after_http_cancellation() {
                 };
                 reply(stream, hex::encode(cutoff.hash).as_bytes());
             } else {
-                reply(stream, &responses[path]);
+                reply(stream, &fixture_responses[path]);
             }
         },
         |base_url| {
@@ -121,11 +149,41 @@ fn resumes_an_esplora_layer_at_its_original_cutoff_after_http_cancellation() {
             load_history(&mut app);
             let original_start = analysis(app.state()).started_at();
             submit_layer(&mut app, FIRST_LAYER);
+            let progress = "0 von 1 Output bearbeitet · 0 davon offen";
+            for (path, label) in [
+                (block_path(20, "/txid/1"), "Input-Liste wird abgerufen …"),
+                (
+                    block_path(10, "/txids"),
+                    "Blockposition des Vorgängers wird geprüft …",
+                ),
+            ] {
+                assert_eq!(phase.recv_timeout(server::WAIT).unwrap(), path);
+                app.run();
+                app.get_by_label(label);
+                app.get_by_label(progress);
+                release.send(()).unwrap();
+            }
             blocked.recv_timeout(server::WAIT).unwrap();
             app.run();
+            let predecessor_fetch = "Vorgängertransaktion wird abgerufen …";
+            app.get_by_label(predecessor_fetch);
+            app.get_by_label(progress);
+            assert_eq!(analysis(app.state()).graph().edges().count(), 0);
+            let LayerTrace::Running { activity, .. } = &app.state().layer_trace else {
+                panic!("expected a running layer");
+            };
+            let activity = Arc::clone(activity);
             app.get_by_role_and_label(Role::Button, "Abbrechen").click();
             app.step();
             finish_layer(&mut app);
+            assert!(app.query_by_label(predecessor_fetch).is_none());
+            let activity = *activity.lock().unwrap();
+            let progress = activity.progress.unwrap();
+            assert_eq!(
+                (progress.total, progress.processed, progress.unresolved),
+                (1, 1, 1)
+            );
+            assert!(activity.fetch.is_none());
             let interrupted = analysis(app.state());
             assert_eq!(interrupted.cutoff(), OLD_CUTOFF);
             assert_eq!(
@@ -150,6 +208,16 @@ fn resumes_an_esplora_layer_at_its_original_cutoff_after_http_cancellation() {
                 ]
             );
             assert!(resumed.graph().paths_complete());
+            let nodes = |analysis: &Analysis| {
+                analysis
+                    .graph()
+                    .nodes()
+                    .iter()
+                    .map(|node| (node.output.clone(), node.layer, node.inspection.clone()))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(nodes(resumed), nodes(&uninterrupted));
+            assert_eq!(resumed.statistics(), uninterrupted.statistics());
             assert_eq!(
                 paths.lock().unwrap()[retry_start..],
                 [tx_path(SECOND_COINBASE), block_path(9, "/txids")]

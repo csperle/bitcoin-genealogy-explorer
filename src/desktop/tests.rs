@@ -874,16 +874,16 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
         .width();
     assert!(zoomed > initial_width);
 
-    let LayerTrace::Running { progress, .. } = &app.state().layer_trace else {
+    let LayerTrace::Running { activity, .. } = &app.state().layer_trace else {
         panic!("expected a running layer");
     };
-    let progress = Arc::clone(progress);
+    let activity = Arc::clone(activity);
     app.get_by_role_and_label(Role::Button, "Abbrechen").click();
     app.step();
     finish_layer(&mut app);
     drop(release);
 
-    let progress = progress.lock().unwrap().unwrap();
+    let progress = activity.lock().unwrap().progress.unwrap();
     assert_eq!(
         (progress.total, progress.processed, progress.unresolved),
         (2, 1, 1)
