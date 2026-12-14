@@ -165,7 +165,7 @@ fn workspace(
                     empty(
                         ui,
                         "Adresshistorie offen",
-                        "Lade die Historie erneut, um die Abdeckung am Stichtag zu prüfen.",
+                        "Starte mit «Historie laden» eine neue Analyse.",
                     );
                 }
                 if compact && *statistics_open {

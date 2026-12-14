@@ -31,7 +31,7 @@ const NEW_CUTOFF: ChainCutoff = ChainCutoff {
 };
 
 #[test]
-fn reads_a_new_cutoff_for_each_start_and_keeps_the_original_for_retries() {
+fn reads_a_new_cutoff_for_each_analysis_start() {
     let [coinbase, _] = transactions();
     let mut payment = coinbase.clone();
     payment["txid"] = json!(super::hash(2));
@@ -98,16 +98,6 @@ fn reads_a_new_cutoff_for_each_start_and_keeps_the_original_for_retries() {
                     .nodes()
                     .iter()
                     .any(|node| node.output.block_height == NEW_CUTOFF.height)
-            );
-
-            let retry = load_address_history(ADDRESS, first.cutoff(), &mut source).unwrap();
-            assert_eq!(retry.cutoff, first.cutoff());
-            assert_eq!(retry.status, first.history_status());
-            assert!(
-                retry
-                    .outputs
-                    .iter()
-                    .eq(first.graph().nodes().iter().map(|node| &node.output))
             );
         },
     );

@@ -279,7 +279,6 @@ Für die bisher erreichten Coinbase-Transaktionen sollen folgende Informationen 
 - Höchste erreichte Coinbase-Blockhöhe.
 - Zeitliche Verteilung der Coinbase-Transaktionen.
 - Verteilung nach Jahren.
-- Verteilung nach Blockhöhen.
 - Verteilung nach Bitcoin-Halving-Epochen.
 - Alter der einzelnen Coinbase-Ursprünge.
 
@@ -382,7 +381,7 @@ Ein Nicht-Coinbase-Knoten ist vollständig untersucht, sobald alle Inputs seiner
 
 ### 12.1 Vollständigkeit der Adresshistorie
 
-Die Anwendung ermittelt die Adresshistorie am festen [Blockchain-Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit) vollständig im Rahmen der Möglichkeiten der verwendeten Datenquelle und prüft die Abfrageergebnisse auf Konsistenz. Sie erkennt unvollständige oder widersprüchliche Ergebnisse und wiederholt betroffene Abfragen bei Bedarf. Kann sie die Abdeckung für den Stichtag nicht ausreichend feststellen, weist sie die Vollständigkeit als nicht überprüfbar aus.
+Die Anwendung ermittelt die Adresshistorie am festen [Blockchain-Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit) vollständig im Rahmen der Möglichkeiten der verwendeten Datenquelle und prüft die Abfrageergebnisse auf Konsistenz. Erkennt sie Lücken oder Widersprüche, die den Abdeckungsnachweis verhindern, weist sie die Vollständigkeit als nicht überprüfbar aus. Jeder erneute Abruf über «Historie laden» startet einen [neuen Analyselauf](#9-einzelne-analyseläufe) mit dem dann neuesten von der Datenquelle gemeldeten Stichtagsblock.
 
 Die Anwendung unterscheidet den laufenden oder unterbrochenen Abruf von folgenden Ergebnissen zur Abdeckung am Stichtag:
 
@@ -469,7 +468,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Formal gültige Mainnet-Witness-Adresse mit unbekanntem Skripttyp | Suche anhand des exakten Ausgabeskripts. Eine Beschränkung der Quelle erscheint getrennt von der Adressvalidierung |
 | Adresse ohne Transaktionshistorie | Leere Analyse bei vollständig ermittelter oder unabhängig verifizierter Historie |
 | Leere oder lückenhafte Antwort mit nicht überprüfbarer Abdeckung | Adresshistorie bleibt nicht überprüfbar. Die reguläre Rückverfolgung bleibt gesperrt |
-| Widersprüchliche Ergebnisse bei der Ermittlung der Adresshistorie | Die Anwendung erkennt den Widerspruch und fragt bei Bedarf erneut ab. Sie weist die Historie erst als vollständig aus, wenn die Abdeckung am ursprünglichen Stichtag ausreichend festgestellt ist |
+| Widersprüchliche Ergebnisse bei der Ermittlung der Adresshistorie | Die Anwendung weist die Vollständigkeit als nicht überprüfbar aus. «Historie laden» ermittelt die Abdeckung in einem neuen Lauf mit dem dann neuesten von der Datenquelle gemeldeten Stichtagsblock |
 | Unterbrochene Ermittlung von Layer 0 mit Teilerfolgen | Bereits ermittelte Ausgangs-Outputs des aktuellen Laufs bleiben darstellbar. Die reguläre Rückverfolgung startet erst nach vollständiger Ermittlung gemäss Abschnitt 12.1 |
 | Gemäss Quelle vollständige Historie mit abgeschlossenen Pfaden | Beide Vollständigkeitsangaben sind sichtbar. Im Prototyp ist der Abschluss mit ausgewiesenen Quelleneinschränkungen auch ohne unabhängige Verifikation möglich |
 | Unabhängig verifizierte Historie bei offenen Abstammungspfaden | Die Verifikation ist sichtbar. Die Pfade und die Analyse bleiben unvollständig |

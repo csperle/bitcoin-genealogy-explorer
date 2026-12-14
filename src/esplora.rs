@@ -29,7 +29,7 @@ impl<T: Transport> Esplora<T> {
     }
 
     /// Reads the latest confirmed block reported by the configured Mainnet API.
-    /// Call once per new analysis and reuse the returned cutoff for retries and layer lookups.
+    /// Call once per new analysis. The history and layer lookups use that analysis's cutoff.
     /// Run outside the UI thread when using an HTTP transport.
     pub fn latest_cutoff(&mut self, cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
         Client::new(&mut self.transport, cancelled).latest_cutoff()

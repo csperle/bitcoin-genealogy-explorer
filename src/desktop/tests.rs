@@ -426,6 +426,7 @@ fn reports_no_historical_hits_only_for_confirmed_coverage() {
     app.get_by_label(
         "Vollständigkeit der Historie nicht überprüfbar. Keine Daten aus der Quelle verfügbar.",
     );
+    app.get_by_label("Starte mit «Historie laden» eine neue Analyse.");
     assert!(app.query_by_label("Keine historischen Treffer.").is_none());
     assert!(app.query_by_label(FIRST_LAYER).is_none());
     app.get_by_role_and_label(Role::Button, "Statistik").click();
