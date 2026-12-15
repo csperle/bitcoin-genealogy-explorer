@@ -25,6 +25,7 @@ mod esplora;
 
 const FIRST_LAYER: &str = "Layer 0 untersuchen";
 const SECOND_LAYER: &str = "Layer 1 untersuchen";
+const GROUP_TRANSACTIONS: &str = "Nach Transaktion gruppieren";
 
 const ROOT_A: &str = "bc1zzyg3…jg4mh7 · Output #0 · Block 840’101 · Position 1";
 const ROOT_B: &str = "bc1zzyg3…jg4mh7 · Output #1 · Block 840’101 · Position 1";
@@ -1119,8 +1120,6 @@ fn graph_search_finds_new_outputs_and_jumps_to_a_result_at_the_current_zoom() {
     app.set_size(vec2(500.0, 360.0));
     app.run();
     let search = app.get_by_role_and_label(Role::Button, "Graphsuche");
-    let grouping = app.get_by_label("Gruppieren");
-    assert!(search.rect().y_range().contains(grouping.rect().center().y));
     search.click();
     app.run();
     app.event(egui::Event::Text(address));
@@ -1171,7 +1170,8 @@ fn layer_filter_changes_only_the_rendered_graph() {
         "TXID {}",
         output_format::short_txid(analysis(app.state()).graph().nodes()[2].output.txid)
     );
-    app.get_by_label("Nach Transaktion gruppieren").click();
+    app.get_by_role_and_label(Role::Button, GROUP_TRANSACTIONS)
+        .click();
     app.run();
     assert!(paints(&app, &group_caption));
     assert_eq!(painted_graph_edges(&app), 4);
@@ -1268,13 +1268,7 @@ fn highlights_only_visible_shared_ancestors_through_layer_steps() {
         let filter = app
             .get_by_role_and_label(Role::Button, "Layer filtern")
             .rect();
-        let grouping = if size.x == DEFAULT_WINDOW_SIZE[0] {
-            "Nach Transaktion gruppieren"
-        } else {
-            "Gruppieren"
-        };
         let root = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
-        assert!(app.get_by_label(grouping).rect().right() < highlight.left());
         assert!(highlight.left() >= 0.0 && highlight.right() < filter.left());
         assert_eq!(highlight.center().y, filter.center().y);
         assert!(highlight.bottom() < root.top());
@@ -1404,12 +1398,6 @@ fn graph_search_reveals_a_hidden_layer_at_the_current_zoom() {
         let search = app.get_by_role_and_label(Role::Button, "Graphsuche").rect();
         assert_eq!(filter.rect().center().y, search.center().y);
         assert!((0.0..=10.0).contains(&(search.left() - filter.rect().right())));
-        let grouping = if size.x == DEFAULT_WINDOW_SIZE[0] {
-            "Nach Transaktion gruppieren"
-        } else {
-            "Gruppieren"
-        };
-        assert!(app.get_by_label(grouping).rect().right() < filter.rect().left());
         filter.click();
         app.run();
         let heading = app.get_by_label("Sichtbare Layer").rect();
@@ -1899,9 +1887,16 @@ fn grouping_is_optional_and_preserves_independent_output_selection() {
         output_format::short_txid(graph.nodes()[0].output.txid)
     );
     assert!(!paints(&app, &caption));
-    app.get_by_label("Nach Transaktion gruppieren").click();
+    app.get_by_role_and_label(Role::Button, GROUP_TRANSACTIONS)
+        .click();
     app.run();
     assert!(paints(&app, &caption));
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, GROUP_TRANSACTIONS)
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
     assert_eq!(
         app.get_by_role_and_label(Role::Button, ROOT_A).rect(),
         first
@@ -1915,10 +1910,65 @@ fn grouping_is_optional_and_preserves_independent_output_selection() {
         app.run();
         app.get_by_label(&format!("Output #{index}  ·  Layer 0"));
     }
-    app.get_by_label("Nach Transaktion gruppieren").click();
+    app.get_by_role_and_label(Role::Button, GROUP_TRANSACTIONS)
+        .click();
     app.run();
     assert!(!paints(&app, &caption));
     app.get_by_label("Output #1  ·  Layer 0");
+}
+
+#[test]
+fn floating_group_toggle_is_disabled_until_a_visible_layer_has_a_group() {
+    struct SingleOutputHistory;
+
+    impl AddressHistorySource for SingleOutputHistory {
+        fn history(&mut self, script: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+            let mut history = ExampleSource::default().history(script, cutoff);
+            history.outputs.truncate(1);
+            history
+        }
+    }
+
+    let mut app = build_app(SingleOutputHistory, example_inputs);
+    load_history(&mut app);
+    for size in [DEFAULT_WINDOW_SIZE.into(), vec2(500.0, 360.0)] {
+        app.set_size(size);
+        app.run();
+        let grouping = app.get_by_role_and_label(Role::Button, GROUP_TRANSACTIONS);
+        let minimap = app.get_by_role_and_label(Role::Button, "Minimap anzeigen");
+        let root = app.get_by_role_and_label(Role::Button, ROOT_A);
+        assert!(grouping.accesskit_node().is_disabled());
+        assert_eq!(grouping.rect().center().y, minimap.rect().center().y);
+        assert!(grouping.rect().right() < root.rect().center().x);
+        assert!(grouping.rect().top() > root.rect().top());
+        grouping.click();
+        app.run();
+        assert_eq!(
+            app.get_by_role_and_label(Role::Button, GROUP_TRANSACTIONS)
+                .accesskit_node()
+                .toggled(),
+            Some(egui::accesskit::Toggled::False)
+        );
+    }
+
+    trace_layer(&mut app, FIRST_LAYER);
+    assert!(
+        !app.get_by_role_and_label(Role::Button, GROUP_TRANSACTIONS)
+            .accesskit_node()
+            .is_disabled()
+    );
+    app.get_by_role_and_label(Role::Button, "Layer filtern")
+        .click();
+    app.run();
+    app.get_by_role_and_label(Role::CheckBox, "Layer 1").click();
+    app.run();
+    app.key_press(egui::Key::Escape);
+    app.run();
+    assert!(
+        app.get_by_role_and_label(Role::Button, GROUP_TRANSACTIONS)
+            .accesskit_node()
+            .is_disabled()
+    );
 }
 
 #[test]
