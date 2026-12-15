@@ -2,12 +2,13 @@ use std::{io::ErrorKind, sync::Arc};
 
 use eframe::egui::{self, Align, Layout, RichText, TextEdit, TextStyle};
 
-use super::{DataProvider, theme};
+use super::{BlockExplorer, DataProvider, theme};
 
 pub(super) const TITLE: &str = "Einstellungen";
 pub(super) const APPLY: &str = "Übernehmen";
 pub(super) const CUSTOM_PROVIDER: &str = "Eigener Esplora-Anbieter";
 pub(super) const API_URL: &str = "API-Basis-URL";
+pub(super) const BLOCK_EXPLORER: &str = "Blockchain-Explorer";
 const INVALID_URL: &str =
     "Gib eine vollständige HTTP- oder HTTPS-URL ohne Zugangsdaten, Query oder Fragment ein.";
 
@@ -20,21 +21,27 @@ enum Choice {
 pub(super) struct Dialog {
     choice: Choice,
     endpoint: String,
+    explorer: BlockExplorer,
     error: Option<&'static str>,
 }
 
 pub(super) enum Action {
     KeepOpen,
     Cancel,
-    ApplyPreset(usize),
-    ApplyCustom(DataProvider),
+    ApplyPreset(usize, BlockExplorer),
+    ApplyCustom(DataProvider, BlockExplorer),
 }
 
 impl Dialog {
-    pub(super) fn new(preset: Option<usize>, endpoint: Option<&str>) -> Self {
+    pub(super) fn new(
+        preset: Option<usize>,
+        endpoint: Option<&str>,
+        explorer: BlockExplorer,
+    ) -> Self {
         Self {
             choice: preset.map_or(Choice::Custom, Choice::Preset),
             endpoint: endpoint.unwrap_or_default().to_owned(),
+            explorer,
             error: None,
         }
     }
@@ -88,6 +95,23 @@ impl Dialog {
                     } else {
                         self.error = None;
                     }
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        let label = ui.label(RichText::new(BLOCK_EXPLORER).strong());
+                        egui::ComboBox::from_id_salt("block_explorer")
+                            .selected_text(self.explorer.label())
+                            .show_ui(ui, |ui| {
+                                for explorer in BlockExplorer::OPTIONS {
+                                    ui.selectable_value(
+                                        &mut self.explorer,
+                                        explorer,
+                                        explorer.label(),
+                                    );
+                                }
+                            })
+                            .response
+                            .labelled_by(label.id);
+                    });
                 });
 
                 contents.add_space(8.0);
@@ -102,9 +126,9 @@ impl Dialog {
         let (apply, cancel) = modal.inner;
         if apply {
             match self.choice {
-                Choice::Preset(index) => Action::ApplyPreset(index),
+                Choice::Preset(index) => Action::ApplyPreset(index, self.explorer),
                 Choice::Custom => match DataProvider::esplora(CUSTOM_PROVIDER, &self.endpoint) {
-                    Ok(provider) => Action::ApplyCustom(provider),
+                    Ok(provider) => Action::ApplyCustom(provider, self.explorer),
                     Err(error) => {
                         self.error = Some(if error.kind() == ErrorKind::InvalidInput {
                             INVALID_URL

@@ -2,6 +2,7 @@ use bitcoin_genealogy_explorer::{Analysis, Inspection, Node, OpenReason, PathSta
 use eframe::egui::{self, RichText};
 
 use super::{
+    BlockExplorer,
     graph_layout::EdgeCounts,
     output_format::{self, UNKNOWN, number, quantity},
     theme::{self, detail_section},
@@ -13,6 +14,7 @@ pub(super) fn show(
     selected: Option<(&Node, EdgeCounts)>,
     paths: Option<&PathStatistics>,
     dismissible: bool,
+    explorer: Option<BlockExplorer>,
 ) -> bool {
     let closed = ui
         .horizontal(|ui| {
@@ -34,7 +36,9 @@ pub(super) fn show(
             .id_salt(node.output.id)
             .min_scrolled_height(0.0)
             .auto_shrink([false, false])
-            .show(ui, |ui| show_details(ui, analysis, node, edges, paths));
+            .show(ui, |ui| {
+                show_details(ui, analysis, node, edges, paths, explorer)
+            });
     } else {
         ui.weak("Wähle einen Output im Graphen aus.");
     }
@@ -47,6 +51,7 @@ fn show_details(
     node: &Node,
     edges: EdgeCounts,
     paths: Option<&PathStatistics>,
+    explorer: Option<BlockExplorer>,
 ) {
     ui.spacing_mut().item_spacing.y = 2.0;
     ui.spacing_mut().interact_size.y = 24.0;
@@ -55,7 +60,7 @@ fn show_details(
         show_output(ui, analysis, node, edges)
     });
     detail_section(ui, "Transaktion und Block", false, |ui| {
-        show_transaction(ui, analysis, node)
+        show_transaction(ui, analysis, node, explorer)
     });
     detail_section(ui, "Untersuchungsstatus", true, |ui| {
         show_inspection(ui, node, edges)
@@ -132,10 +137,24 @@ fn show_output(ui: &mut egui::Ui, analysis: &Analysis, node: &Node, edges: EdgeC
     };
 }
 
-fn show_transaction(ui: &mut egui::Ui, analysis: &Analysis, node: &Node) {
+fn show_transaction(
+    ui: &mut egui::Ui,
+    analysis: &Analysis,
+    node: &Node,
+    explorer: Option<BlockExplorer>,
+) {
     let output = &node.output;
     let metadata = &output.metadata;
     copyable(ui, "Transaktions-ID", hex::encode(output.txid));
+    if let Some(explorer) = explorer {
+        let links = explorer.output_links(output);
+        if let Some(url) = links.transaction {
+            ui.hyperlink_to(format!("Transaktion in {} öffnen", explorer.label()), url);
+        }
+        ui.hyperlink_to(format!("Block in {} öffnen", explorer.label()), links.block);
+    } else {
+        ui.weak("Für Beispieldaten ist kein Explorer-Link verfügbar.");
+    }
     let input_count = metadata
         .input_count
         .or_else(|| node.inputs().map(<[_]>::len))

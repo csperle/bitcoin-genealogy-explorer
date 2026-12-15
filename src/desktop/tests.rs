@@ -643,7 +643,7 @@ fn shows_verified_history_progress_and_keeps_cancelled_partial_outputs() {
 }
 
 fn example_harness() -> Harness<'static, ExplorerApp> {
-    let mut app = build_app(ExampleSource::default(), example_inputs);
+    let mut app = build_app_with_provider(crate::example_provider());
     load_history(&mut app);
     app
 }
@@ -670,14 +670,42 @@ fn shows_offline_provider_and_settings_at_supported_window_sizes() {
         assert!(viewport.contains_rect(provider.union(done.rect())));
         app.get_by_role_and_label(Role::RadioButton, settings::CUSTOM_PROVIDER);
         assert!(app.query_by_label(settings::API_URL).is_none());
+        let explorer = app.get_by_role_and_label(Role::ComboBox, settings::BLOCK_EXPLORER);
+        assert_eq!(
+            explorer.accesskit_node().value().as_deref(),
+            Some("mempool.space")
+        );
+        assert!(viewport.contains_rect(explorer.rect()));
+        explorer.click();
+        app.run();
+        app.get_by_label("mempool.space").click();
+        app.run();
         if size.x == 500.0 {
             app.key_press(egui::Key::Escape);
         } else {
-            done.click();
+            app.get_by_role_and_label(Role::Button, settings::APPLY)
+                .click();
         }
         app.run();
         assert!(app.query_by_label(settings::APPLY).is_none());
         app.get_by_label("Offline-Beispieldaten  ·  Stichtag: Block 840’101");
+        assert_eq!(app.state().block_explorer, BlockExplorer::MempoolSpace);
+    }
+}
+
+#[test]
+fn shows_why_example_data_has_no_explorer_link() {
+    let mut app = example_harness();
+    app.get_by_label(ROOT_A).click();
+    app.run();
+    app.get_by_label("Transaktion und Block").click();
+    app.run();
+    app.get_by_label("Für Beispieldaten ist kein Explorer-Link verfügbar.");
+    for label in [
+        "Transaktion in mempool.space öffnen",
+        "Block in mempool.space öffnen",
+    ] {
+        assert!(app.query_by_role_and_label(Role::Link, label).is_none());
     }
 }
 

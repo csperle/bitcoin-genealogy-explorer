@@ -184,17 +184,18 @@ Die Graphansicht soll folgende Funktionen bereitstellen:
 - Anzeige detaillierter Knoteninformationen.
 - Suche nach vollständigen Adressen und Transaktions-IDs innerhalb des geladenen Graphen. Jeder passende Output erscheint einzeln. Die Auswahl eines Treffers zentriert den Knoten bei gleicher Zoomstufe.
 - Hervorhebung gemeinsamer Vorfahren.
-- Hervorhebung sämtlicher Coinbase-Knoten.
 - Filterung der sichtbaren Layer.
 - Übersicht beziehungsweise Minimap zur Navigation in grossen Graphen.
 - Anpassung des sichtbaren Graphenausschnitts.
-- Öffnen des ausgewählten historischen Transaktionsvorkommens in einem externen Blockchain Explorer.
+- Öffnen des ausgewählten historischen Transaktionsvorkommens oder seines Blocks in einem externen Blockchain-Explorer.
 
 Rechts unten im sichtbaren Graphenausschnitt schweben Schaltflächen für die Minimap sowie zum Verkleinern, Vergrössern und Einpassen des gesamten Graphen. Die Schaltflächen zeigen Symbole und haben zugängliche Namen sowie Kurzinfos.
 
 Die Minimap ist beim Programmstart eingeschaltet und erscheint, sobald ein Graph sichtbar ist. Der Schalter «Minimap anzeigen» blendet sie ein oder aus und behält die Einstellung für die laufende Programmsitzung bei. Die Minimap zeigt die sichtbaren Layer in vereinfachter Form und markiert den aktuellen Ausschnitt mit einem Rahmen. Ein Klick zentriert die entsprechende Stelle bei gleicher Zoomstufe und erhält die Knotenauswahl.
 
 Wenn der Explorer bei einer mehrfach vorkommenden TXID das ausgewählte Vorkommen nicht eindeutig öffnen kann, öffnet die Anwendung stattdessen den eindeutig identifizierbaren zugehörigen Block. Ist auch dieser nicht eindeutig zu öffnen, zeigt die Anwendung die Einschränkung an. Jeder angebotene Link muss zum ausgewählten Transaktionsvorkommen oder zu dessen Block führen.
+
+Die Output-Details unter «Transaktion und Block» bieten je einen Link zum eindeutig identifizierbaren Transaktionsvorkommen und zu seinem Block. Die Links öffnen den in den [Einstellungen gewählten Explorer](#14-datenanbieter) erst beim Anklicken. Für synthetische Offline-Beispieldaten zeigt die Anwendung einen Hinweis.
 
 Filter dürfen ausschliesslich die Darstellung beeinflussen und nicht die zugrunde liegenden Abstammungsbeziehungen verändern.
 
@@ -428,6 +429,8 @@ Der Benutzer kann den Datenanbieter in den Einstellungen ändern. Beim Start ein
 
 Die Einstellungen bieten die eingebauten Offline-Beispieldaten und einen eigenen Esplora-Anbieter an. Für den eigenen Anbieter gibt der Benutzer die HTTP(S)-Basis-URL der API ein. Die App prüft das Format beim Übernehmen und verwendet die Auswahl für neue Läufe derselben Sitzung. Ein ungültiger Eintrag lässt die bisherige Einstellung bestehen.
 
+«Blockchain-Explorer» ist eine eigene Auswahl in den Einstellungen. mempool.space ist der Standard und der einzige angebotene Explorer. Die Auswahl gilt nach «Übernehmen» für [Explorer-Links](#62-interaktionsmöglichkeiten) der laufenden Programmsitzung, auch im bereits geöffneten Lauf.
+
 ## 15. Datenschutz
 
 Die Anwendung benötigt ausschliesslich öffentlich verfügbare Blockchain-Informationen.
@@ -514,6 +517,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Wechsel des Datenanbieters in den Einstellungen während eines Laufs | Der aktuelle Lauf verwendet seinen bisherigen Anbieter auch beim Fortsetzen. Der nächste neu gestartete Online-Lauf verwendet den neu eingestellten Anbieter innerhalb derselben Programmsitzung |
 | Eigene Esplora-URL in den Einstellungen | Eine ungültige URL wird im Dialog beanstandet. Eine gültige URL wird übernommen und beim ersten Lauf im Datenschutzhinweis angezeigt |
 | Erste Online-Analyse mit einem Anbieter | Der Datenschutzhinweis nennt den Anbieter und erscheint vor der ersten Datenübermittlung |
+| Explorer-Auswahl und Output-Details | Die Einstellungen zeigen mempool.space als Standard. Ein Mainnet-Output mit eindeutiger TXID bietet getrennte Links zur Transaktion und zu ihrem Block. Bei Offline-Beispieldaten erscheint ein Hinweis |
 | Netzunterbrechung während einer Programmsitzung | Bereits ermittelte Daten sind untersuchbar. Fehlende Netzwerkdaten bleiben als offen erkennbar |
 
 ## 18. Übergeordnete fachliche Prinzipien

@@ -17,6 +17,6 @@ pub use ancestry::{
     Ancestry, FetchPhase, HistoricalTransaction, Input, Inspection, LayerProgress, LayerUpdate,
     Node, OpenReason, OutPoint, OutputId, Source,
 };
-pub use output::{Output, OutputMetadata};
+pub use output::{Output, OutputMetadata, has_ambiguous_mainnet_txid};
 pub use paths::{PathStatistics, RootPaths};
 pub use statistics::{CoinbaseDistribution, CoinbaseSummary, DatedCoinbase, GraphStatistics};

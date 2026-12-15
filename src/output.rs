@@ -11,6 +11,11 @@ pub struct Output {
     pub metadata: OutputMetadata,
 }
 
+/// Identifies the coinbase occurrences whose TXIDs were reused on Bitcoin Mainnet.
+pub fn has_ambiguous_mainnet_txid(coinbase: bool, block_height: u32) -> bool {
+    coinbase && matches!(block_height, 91_722 | 91_812 | 91_842 | 91_880)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OutputMetadata {
     pub value_sat: Option<u64>,

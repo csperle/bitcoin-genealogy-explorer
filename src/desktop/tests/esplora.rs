@@ -28,6 +28,67 @@ const FIRST_PAYMENT: u8 = 4;
 const LATER_PAYMENT: u8 = 5;
 
 #[test]
+fn opens_the_selected_transaction_and_block_in_the_configured_explorer() {
+    let responses = fixture();
+    let tip = hex::encode(OLD_CUTOFF.hash);
+    with_server(
+        |path, stream| {
+            reply(
+                stream,
+                if path == "/blocks/tip/hash" {
+                    tip.as_bytes()
+                } else {
+                    &responses[path]
+                },
+            );
+        },
+        |url| {
+            let mut app = esplora_app(url);
+            load_history(&mut app);
+            let output = &analysis(app.state()).graph().nodes()[0].output;
+            let transaction_url = format!("https://mempool.space/tx/{}", hex::encode(output.txid));
+            let block_url = format!(
+                "https://mempool.space/block/{}",
+                hex::encode(output.id.transaction.block_hash)
+            );
+            let label = format!(
+                "{} · Output #{} · Block {} · Position {}",
+                crate::desktop::output_format::short_identity(output),
+                output.id.index,
+                output.block_height,
+                output.id.transaction.position,
+            );
+            for size in [DEFAULT_WINDOW_SIZE.into(), vec2(500.0, 360.0)] {
+                app.set_size(size);
+                app.run();
+                app.get_by_label(&label).click();
+                app.run();
+                if size.x == 500.0 {
+                    app.get_by_label("Details").click();
+                    app.run();
+                    app.get_by_label("Transaktion und Block").scroll_to_me();
+                    app.run();
+                }
+                app.get_by_label("Transaktion und Block").click();
+                app.run();
+                for (link, url) in [
+                    ("Transaktion in mempool.space öffnen", &transaction_url),
+                    ("Block in mempool.space öffnen", &block_url),
+                ] {
+                    app.get_by_role_and_label(Role::Link, link).scroll_to_me();
+                    app.run();
+                    app.get_by_role_and_label(Role::Link, link).click();
+                    app.step();
+                    assert!(app.output().platform_output.commands.iter().any(
+                        |command| matches!(command, egui::OutputCommand::OpenUrl(open) if open.url == *url)
+                    ));
+                }
+            }
+        },
+    );
+}
+
+#[test]
 fn acknowledges_each_online_endpoint_before_its_first_request() {
     let responses = fixture();
     let tip = hex::encode(OLD_CUTOFF.hash);

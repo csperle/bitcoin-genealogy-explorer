@@ -135,7 +135,7 @@ impl<T: Transport> Source for EsploraInputSource<T> {
         }
         // Mainnet BIP30 repeats and the two occurrences they overwrote. A TXID lookup
         // returning either occurrence does not establish which output this input spent.
-        if coinbase && matches!(height, 91_722 | 91_812 | 91_842 | 91_880) {
+        if crate::output::has_ambiguous_mainnet_txid(coinbase, height) {
             return Err(OpenReason::Ambiguous);
         }
         let transaction = HistoricalTransaction {

@@ -6,8 +6,9 @@ use eframe::egui::{
 use bitcoin_genealogy_explorer::{Analysis, Ancestry, Inspection, Node, PathStatistics};
 
 use super::{
-    analysis_statistics, graph_layer_filter::GraphLayerFilter, graph_layout::GraphLayout,
-    graph_minimap::GraphMinimap, graph_search::GraphSearch, output_details, output_format, theme,
+    BlockExplorer, analysis_statistics, graph_layer_filter::GraphLayerFilter,
+    graph_layout::GraphLayout, graph_minimap::GraphMinimap, graph_search::GraphSearch,
+    output_details, output_format, theme,
 };
 
 const NODE_SIZE: Vec2 = vec2(174.0, 82.0);
@@ -67,6 +68,7 @@ impl GraphView {
         ui: &mut egui::Ui,
         analysis: &Analysis,
         dismissible: bool,
+        explorer: Option<BlockExplorer>,
     ) -> bool {
         let selected = self.selected.map(|index| {
             (
@@ -80,6 +82,7 @@ impl GraphView {
             selected,
             self.path_statistics.as_ref(),
             dismissible,
+            explorer,
         )
     }
 
@@ -198,6 +201,7 @@ impl GraphView {
         analysis: &Analysis,
         compact: bool,
         target: Option<usize>,
+        explorer: Option<BlockExplorer>,
     ) {
         let graph = analysis.graph();
         let previous_camera = self.camera;
@@ -308,7 +312,7 @@ impl GraphView {
                     ui.set_style(style);
                     ui.set_width(350.0);
                     ui.set_max_height((ui.ctx().content_rect().height() - 70.0).max(180.0));
-                    self.show_details(ui, analysis, true)
+                    self.show_details(ui, analysis, true, explorer)
                 });
             self.details_open = !(modal.inner || modal.should_close());
         } else if !compact {

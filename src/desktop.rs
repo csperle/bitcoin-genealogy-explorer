@@ -15,6 +15,7 @@ use eframe::egui;
 
 mod analysis_statistics;
 mod analysis_view;
+mod block_explorer;
 mod graph_layer_filter;
 mod graph_layout;
 mod graph_minimap;
@@ -31,6 +32,7 @@ mod theme;
 #[cfg(test)]
 mod tests;
 
+use block_explorer::BlockExplorer;
 use graph_view::GraphView;
 use history_loader::{HistoryEvent, HistoryJob, HistoryLoader};
 use layer_worker::{LayerCommand, LayerEvent, LayerRequest, LayerTrace, LayerWorker};
@@ -69,6 +71,7 @@ type InputSourceFactory = dyn FnMut(ChainCutoff) -> std::io::Result<Box<dyn Sour
 pub(crate) struct DataProvider {
     label: String,
     online_endpoint: Option<String>,
+    example_data: bool,
     history: Mutex<Box<dyn AnalysisHistorySource + Send>>,
     inputs: Mutex<Box<InputSourceFactory>>,
 }
@@ -83,9 +86,15 @@ impl DataProvider {
         Self {
             label: label.into(),
             online_endpoint,
+            example_data: false,
             history: Mutex::new(Box::new(history)),
             inputs: Mutex::new(Box::new(inputs)),
         }
+    }
+
+    pub(crate) fn with_example_data(mut self) -> Self {
+        self.example_data = true;
+        self
     }
 
     fn esplora(label: &str, endpoint: &str) -> std::io::Result<Self> {
@@ -129,6 +138,7 @@ pub(crate) struct ExplorerApp {
     providers: Vec<Arc<DataProvider>>,
     configured_provider: Arc<DataProvider>,
     custom_provider: Option<Arc<DataProvider>>,
+    block_explorer: BlockExplorer,
     settings: Option<settings::Dialog>,
     run_provider: Option<Arc<DataProvider>>,
     acknowledged_endpoints: HashSet<String>,
@@ -175,6 +185,7 @@ impl ExplorerApp {
                 .collect(),
             configured_provider: provider,
             custom_provider: None,
+            block_explorer: BlockExplorer::default(),
             settings: None,
             run_provider: None,
             acknowledged_endpoints: HashSet::new(),
@@ -252,7 +263,7 @@ impl ExplorerApp {
             .custom_provider
             .as_ref()
             .and_then(|provider| provider.online_endpoint.as_deref());
-        self.settings = Some(settings::Dialog::new(preset, endpoint));
+        self.settings = Some(settings::Dialog::new(preset, endpoint, self.block_explorer));
     }
 
     fn show_settings(&mut self, ui: &egui::Ui) {
@@ -262,13 +273,15 @@ impl ExplorerApp {
         match dialog.show(ui, &self.providers) {
             settings::Action::KeepOpen => return,
             settings::Action::Cancel => {}
-            settings::Action::ApplyPreset(index) => {
+            settings::Action::ApplyPreset(index, explorer) => {
                 self.configured_provider = Arc::clone(&self.providers[index]);
+                self.block_explorer = explorer;
             }
-            settings::Action::ApplyCustom(provider) => {
+            settings::Action::ApplyCustom(provider, explorer) => {
                 let provider = Arc::new(provider);
                 self.configured_provider = Arc::clone(&provider);
                 self.custom_provider = Some(provider);
+                self.block_explorer = explorer;
             }
         }
         self.settings = None;
@@ -598,6 +611,9 @@ impl eframe::App for ExplorerApp {
                 ui.add_space(4.0);
 
                 if let Some(analysis) = &self.analysis {
+                    let explorer = self.run_provider.as_ref().and_then(|provider| {
+                        (!provider.example_data).then_some(self.block_explorer)
+                    });
                     let requested_layer = analysis_view::show(
                         ui,
                         analysis,
@@ -605,6 +621,7 @@ impl eframe::App for ExplorerApp {
                         &mut self.graph_view,
                         &self.layer_trace,
                         &mut self.statistics_open,
+                        explorer,
                     );
                     if let Some(layer) = requested_layer {
                         self.trace_layer(layer);

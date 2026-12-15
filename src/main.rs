@@ -12,6 +12,7 @@ fn example_provider() -> DataProvider {
     DataProvider::new(OFFLINE_PROVIDER, None, ExampleSource::default(), |_| {
         Ok(Box::new(ExampleSource::default()))
     })
+    .with_example_data()
 }
 
 fn main() -> eframe::Result {

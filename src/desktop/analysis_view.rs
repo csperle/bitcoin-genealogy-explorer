@@ -4,7 +4,7 @@ use bitcoin_genealogy_explorer::{Analysis, Ancestry, FetchPhase, HistoryIssue, H
 use eframe::egui::{self, RichText, vec2};
 
 use super::{
-    analysis_statistics,
+    BlockExplorer, analysis_statistics,
     graph_view::GraphView,
     layer_worker::LayerTrace,
     output_format::{number, quantity},
@@ -22,6 +22,7 @@ pub(super) fn show(
     view: &mut GraphView,
     trace: &LayerTrace,
     statistics_open: &mut bool,
+    explorer: Option<BlockExplorer>,
 ) -> Option<usize> {
     let graph = analysis.graph();
     let can_trace = analysis.can_trace();
@@ -124,7 +125,7 @@ pub(super) fn show(
         );
     }
 
-    workspace(ui, analysis, view, trace, statistics_open);
+    workspace(ui, analysis, view, trace, statistics_open, explorer);
     requested_layer
 }
 
@@ -134,6 +135,7 @@ fn workspace(
     view: &mut GraphView,
     trace: &LayerTrace,
     statistics_open: &mut bool,
+    explorer: Option<BlockExplorer>,
 ) {
     let width = ui.available_width();
     let height = ui.available_height().max(88.0);
@@ -154,7 +156,7 @@ fn workspace(
             |ui| {
                 let target = view.show_toolbar(ui, analysis.graph(), compact, statistics_open);
                 if has_graph {
-                    view.show(ui, analysis, compact, target);
+                    view.show(ui, analysis, compact, target, explorer);
                 } else if analysis.can_trace() {
                     empty(
                         ui,
@@ -183,7 +185,7 @@ fn workspace(
                     } else if has_graph {
                         theme::panel(theme::SURFACE).show(ui, |ui| {
                             ui.set_min_size(ui.available_size());
-                            view.show_details(ui, analysis, false);
+                            view.show_details(ui, analysis, false, explorer);
                         });
                     }
                 },

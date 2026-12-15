@@ -72,6 +72,10 @@ Das Layout ermittelt die insgesamt anliegenden und die ausgehenden Graphkanten. 
 
 Die Fensterbreite bestimmt, ob der Detailbereich neben dem Graphen oder als Dialog erscheint. Neben dem Graphen wächst der Detailbereich mit dem verfügbaren Platz auf bis zu 400 logische Pixel. Beim Einpassen berücksichtigt die Kamera die gesamten Graphabmessungen und hält den Bereich der schwebenden Schaltflächen frei. Eine ungültige Adresse bleibt im Eingabefeld und die bisher geladene Analyse bleibt mit ihrer Adresse sichtbar. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten) · [Bedienbarkeit](SPEC.md#13-performance-und-benutzerfreundlichkeit)
 
+### Externe Explorer-Links
+
+Die [Desktop-Linkauswahl](../src/desktop/block_explorer.rs) verwendet den in der historischen Output-Kennung gespeicherten Block-Hash für die Blockseite von mempool.space und bildet eindeutige TXIDs auf die Transaktionsseite ab. Für die vier bekannten BIP30-Vorkommen verwendet sie dieselbe Erkennung wie die [Esplora-Input-Auflösung](#esplora-input-auflösung). Die [Output-Details](../src/desktop/output_details.rs) übergeben den geklickten Link an die Browser-Integration von eframe. Die Linkauswahl verwendet die Daten des geladenen Graphen. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten)
+
 ### Layer-Filter
 
 Der [Filter](../src/desktop/graph_layer_filter.rs) verwaltet die ausgeblendeten Layer-Nummern als Ansichtsstatus des aktuellen Laufs. Die [Graphansicht](../src/desktop/graph_view.rs) verwendet diese Sichtbarkeit beim Zeichnen der Layer-Hilfslinien, Transaktionsrahmen, Kanten und Knoten. Die Knoten behalten ihre Positionen im vollständigen Layout. Das Popover sitzt neben der Graphsuche und rendert bei langen Layer-Listen nur die Zeilen im Scrollbereich. Ein neuer Lauf beginnt mit sichtbaren Layern. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten)
