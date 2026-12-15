@@ -1,6 +1,6 @@
 # Umsetzungsstand
 
-Stand vom 14. Dezember 2026.
+Stand vom 15. Dezember 2026.
 
 ## Vorhanden
 
@@ -59,7 +59,13 @@ Stand vom 14. Dezember 2026.
 - In der regulär gestarteten App unter Xvfb wurden die eigene Esplora-URL, der Eingabefehler bei 500 × 360 Pixeln und der Historienabruf nach Bestätigung mit einem lokalen Esplora-Testserver geprüft.
 - Die [Desktop-Tests](../src/desktop/tests.rs) prüfen die Explorer-Auswahl bei zwei Fenstergrössen und den Hinweis bei Beispieldaten. Ein [GUI-Test mit lokalem Esplora-Server](../src/desktop/tests/esplora.rs) prüft die Transaktions- und Block-URLs in der Seitenleiste und im Detaildialog. Der [Linktest](../src/desktop/block_explorer.rs) prüft unterschiedliche Blockziele bei gleicher TXID. Unter Xvfb mit Mesa-Software-Rendering wurden die Auswahlliste, das schmale Einstellungsfenster, der Hinweis bei Beispieldaten und die URL-Übergabe an einen Test-Browser geprüft.
 
+## Blockstream-Testlauf
+
+Der [Einstieg mit echten Mainnet-Daten](SPEC.md#14-datenanbieter) ist mit Blockstream als eigenem Esplora-Anbieter geprüft. Die mehrseitige Historie, der Start der Rückverfolgung und das Fortsetzen nach einem Abbruch sind für diesen Einsatz bestätigt. Die Analyse läuft innerhalb einer [Programmsitzung](SPEC.md#9-einzelne-analyseläufe).
+
+Am 15. Dezember 2026 lief die Desktop-App unter Xvfb mit [Blockstreams Mainnet-API](https://blockstream.info/api/) als eigenem Esplora-Anbieter. Für die öffentliche Adresse `1PSSGeFHDnKNxiEyFrD1wcEaHr9hrQDDWc` war der Stichtag Block 980’319 (`000000000000000000000137dc82714c55d66fd94ae64c6bb806a4a9baac6df8`). Die zwei Historienseiten enthielten 25 und 21 Transaktionen. Die App zeigte 46 Ausgangs-Outputs und «Historie vollständig gemäss Datenquelle».
+
 ## Nächste Schritte
 
-1. Bei Freigabe des Online-Zugriffs die [offenen Anbieterprüfungen](DECISIONS.md#adresshistorie-und-esplora-transport) anhand des öffentlichen Dienstes durchführen.
-2. Den ausgewählten öffentlichen Dienst mit dem [Esplora-Adapter](DECISIONS.md#adresshistorie-und-esplora-transport) im regulären Desktop-Start als [Datenanbieter](SPEC.md#14-datenanbieter) bereitstellen.
+- Für umfangreichere Läufe die Bedienbarkeit grösserer Graphen und die [Abrufgrenzen von Blockstream](DECISIONS.md#adresshistorie-und-esplora-transport) prüfen. Das Verhalten bei [historischen TXID-Duplikaten auf einer Seitengrenze](DECISIONS.md#esplora-input-auflösung) ist ein eigener Prüffall.
+- Den gewählten öffentlichen Dienst als vorkonfigurierten Anbieter im [Desktop-Start](DECISIONS.md#analyseablauf-und-desktop-start) anbieten. Über die eigene Esplora-URL ist der Dienst bereits nutzbar.

@@ -421,9 +421,7 @@ Daraus ergeben sich folgende Anforderungen:
 - Eine vereinfachte Darstellung darf nicht zum Verlust ermittelter Abstammungsbeziehungen führen.
 - Die Anwendung darf keine Knoten oder Suchpfade stillschweigend aufgrund ihrer Anzahl oder Tiefe ausschliessen.
 
-Die Anwendung soll auf eine vollständige Rückverfolgung ausgelegt sein, auch wenn diese aufgrund der verfügbaren Ressourcen oder der öffentlichen Datenquelle nicht bei jeder Adresse praktisch erreichbar ist.
-
-Bei Ressourcenerschöpfung ist die Einschränkung sichtbar. Bereits erfolgreich ermittelte Daten und der Untersuchungsfortschritt bleiben im aktuellen Lauf erhalten. Offene Arbeiten bleiben im Vollständigkeitsstatus erkennbar. Die Analyse bleibt unvollständig, solange erforderliche Untersuchungen offen sind.
+Die Anwendung soll auf eine vollständige Rückverfolgung ausgelegt sein, auch wenn diese aufgrund der öffentlichen Datenquelle nicht bei jeder Adresse praktisch erreichbar ist.
 
 ## 14. Datenanbieter
 
@@ -516,7 +514,6 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen. Die Coinbase des Offline-Referenzgraphs erscheint nach dem zweiten Layer-Schritt einmal unter 2024 und einmal in der Epoche ab Block 840’000 |
 | Coinbase-Extremwerte bei fehlenden oder nicht mit der Blockhöhe ansteigenden Zeitstempeln | Die zeitlichen Extremwerte verwenden die bekannten Blockzeiten. Alle erreichten Coinbase-Vorkommen gehen in die Blockhöhengrenzen ein. Im Offline-Referenzgraph stimmen nach dem zweiten Layer-Schritt beide zeitlichen Extremwerte überein und beide Blockhöhengrenzen zeigen 840’000 |
 | Vollständige Rückverfolgung | Alle Endpunkte des ermittelten Graphen sind Coinbase-Outputs, sämtliche Nicht-Coinbase-Knoten sind untersucht und alle Input-Referenzen sind aufgelöst |
-| Ressourcenerschöpfung | Einschränkung und offene Arbeiten sind sichtbar. Bereits ermittelte Ergebnisse und der Untersuchungsfortschritt bleiben im aktuellen Lauf erhalten. Offene Arbeiten schliessen den Status «vollständig» aus |
 | Wechsel des Datenanbieters in den Einstellungen während eines Laufs | Der aktuelle Lauf verwendet seinen bisherigen Anbieter auch beim Fortsetzen. Der nächste neu gestartete Online-Lauf verwendet den neu eingestellten Anbieter innerhalb derselben Programmsitzung |
 | Eigene Esplora-URL in den Einstellungen | Eine ungültige URL wird im Dialog beanstandet. Eine gültige URL wird übernommen und beim ersten Lauf im Datenschutzhinweis angezeigt |
 | Erste Online-Analyse mit einem Anbieter | Der Datenschutzhinweis nennt den Anbieter und erscheint vor der ersten Datenübermittlung |

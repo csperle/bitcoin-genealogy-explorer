@@ -24,7 +24,7 @@ Der Client prüft das Abbruchsignal vor und nach jedem Transportaufruf und reich
 
 Der [HTTP-Transport](../src/esplora/http_transport.rs) verwendet eine konfigurierbare HTTP(S)-Basis-URL und einen wiederverwendbaren asynchronen reqwest-Client auf einer Tokio-Laufzeit für den aufrufenden Worker. Die Frist gilt für die gesamte Anfrage bis zum Ende des Antwortkörpers. Der Transport prüft das bestehende Abbruchsignal im Abstand von 25 ms und beendet bei gesetztem Signal den laufenden Abruf, indem er dessen Future verwirft. Zeitüberschreitungen und Verbindungsfehler melden sich als `Unavailable`, erfolglose HTTP-Antworten mit ihrem Statuscode. Weiterleitungen werden als Statuscode zurückgegeben, damit Abfragen an den konfigurierten Anbieter gebunden bleiben. [reqwest-Client-Konfiguration](https://docs.rs/reqwest/0.13.5/reqwest/struct.ClientBuilder.html) · [Tokio-Zeitlimit](https://docs.rs/tokio/latest/tokio/time/fn.timeout.html)
 
-Die Konsistenzprüfungen belegen im Prototyp die Abdeckung gemäss simulierter Quelle. Die Schnittstelle von Esplora bietet keinen Stichtagsparameter für die Historie und bezeichnet den Seitencursor nur durch eine TXID. Vor einer Anbieterwahl sind historische TXID-Duplikate und Abrufgrenzen zu prüfen. [Fachlicher Massstab](SPEC.md#121-vollständigkeit-der-adresshistorie)
+Die Schnittstelle von Esplora bietet keinen Stichtagsparameter für die Historie und bezeichnet den Seitencursor nur durch eine TXID. Der [Blockstream-Testlauf](STATUS.md#blockstream-testlauf) belegt die Abdeckung gemäss Quelle für eine mehrseitige Mainnet-Historie. Das Abrufverhalten bei länger anhaltender Last ist ein Prüfpunkt für grössere Analysen. [Fachlicher Massstab](SPEC.md#121-vollständigkeit-der-adresshistorie)
 
 ### Esplora-Stichtagsabruf
 
@@ -37,6 +37,8 @@ Die [Input-Quelle](../src/esplora/ancestry_source.rs) wird mit einem Transport u
 Die Input-Quelle hält höchstens eine Positionsliste bereit und übernimmt sie nach erfolgreicher Auflösung zusammen mit dem Block-Hash. Aufeinanderfolgende Auflösungen im selben Block sparen so den erneuten Abruf der vollständigen Liste. Scheitert eine Auflösung nach Zugriff auf die Liste, kann der nächste Versuch sie frisch laden. Ein neuer Lauf beginnt mit einer neuen Input-Quelle und leerem Cache. [Redundante Datenabfragen vermeiden](SPEC.md#13-performance-und-benutzerfreundlichkeit)
 
 Ein einzelner TXID-Abruf belegt bei den beiden bekannten Mainnet-BIP30-Duplikaten das ausgegebene historische Vorkommen nicht. Liefert Esplora die Coinbase aus einem der vier beteiligten Blöcke, bleibt die Referenz als mehrdeutig offen. [Bitcoin Core](https://github.com/bitcoin/bitcoin/blob/master/src/validation.cpp)
+
+Beim Blockstream-Test am 15. Dezember 2026 lieferten die blockbezogenen Coinbase-Abfragen für 91’812 und 91’842 sowie für 91’722 und 91’880 jeweils dieselbe TXID. Der Abruf nur anhand der TXID lieferte je das ältere Vorkommen. Die Skripthistorien enthielten je beide Vorkommen auf derselben Seite. Mit der doppelten TXID als Cursor lieferte Blockstream in beiden Fällen eine leere Folgeseite. Das Verhalten bei einem Duplikat auf einer natürlichen Seitengrenze bleibt offen. [Esplora-API](https://github.com/Blockstream/esplora/blob/master/API.md)
 
 ## Analyseablauf und Desktop-Start
 
