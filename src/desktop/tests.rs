@@ -14,7 +14,10 @@ use bitcoin_genealogy_explorer::{
 };
 use egui::{Role, vec2};
 
-use crate::example::{self, ExampleSource};
+use crate::{
+    example::{self, ExampleSource},
+    preferences::{CUSTOM_ESPLORA_LABEL, ProviderId},
+};
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
@@ -72,19 +75,25 @@ fn build_app_with_cutoff(
 ) -> Harness<'static, ExplorerApp> {
     let provider = DataProvider::new(DataProvider::OFFLINE_LABEL, None, history, ancestry)
         .with_example_address(example::ADDRESS);
-    let mut app = build_app_with_providers([provider]);
+    let mut app = build_app_with_providers([(ProviderId::new("offline-fixture"), provider)]);
     select_provider(&mut app, DataProvider::OFFLINE_LABEL);
     app
 }
 
 fn build_app_with_providers(
-    additional_providers: impl IntoIterator<Item = DataProvider>,
+    additional_providers: impl IntoIterator<Item = (ProviderId, DataProvider)>,
 ) -> Harness<'static, ExplorerApp> {
     app_harness(|context| {
         ExplorerApp::new(
             context,
-            DataProvider::blockstream().unwrap(),
-            additional_providers,
+            ProviderCatalog::new(
+                (
+                    ProviderId::new("blockstream"),
+                    DataProvider::blockstream().unwrap(),
+                ),
+                additional_providers,
+                DataProvider::custom_esplora,
+            ),
         )
     })
 }
@@ -738,7 +747,7 @@ fn shows_offline_provider_and_settings_at_supported_window_sizes() {
         assert!(provider.bottom() < done.rect().top());
         let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
         assert!(viewport.contains_rect(provider.union(done.rect())));
-        app.get_by_role_and_label(Role::RadioButton, DataProvider::CUSTOM_LABEL);
+        app.get_by_role_and_label(Role::RadioButton, CUSTOM_ESPLORA_LABEL);
         assert!(app.query_by_label(settings::API_URL).is_none());
         let explorer = app.get_by_role_and_label(Role::ComboBox, settings::BLOCK_EXPLORER);
         assert_eq!(
@@ -759,7 +768,10 @@ fn shows_offline_provider_and_settings_at_supported_window_sizes() {
         app.run();
         assert!(app.query_by_label(settings::APPLY).is_none());
         app.get_by_label("Offline-Beispieldaten  ·  Stichtag: Block 840’101");
-        assert_eq!(app.state().block_explorer, BlockExplorer::MempoolSpace);
+        assert_eq!(
+            app.state().preferences.block_explorer,
+            BlockExplorer::MempoolSpace
+        );
     }
 }
 

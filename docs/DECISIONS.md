@@ -42,7 +42,7 @@ Beim Blockstream-Test am 15. Dezember 2026 lieferten die blockbezogenen Coinbase
 
 ## Analyseablauf und Desktop-Start
 
-Der [Desktop-Einstieg](../src/main.rs) übernimmt die Auswahl der [Datenanbieter](SPEC.md#14-datenanbieter) aus [`DataProvider`](../src/data_provider.rs). Der Typ kapselt Anzeigenamen, URLs und die Einrichtung der Quellen. Voreingestellte und eigene Esplora-Anbieter verwenden dieselbe Transportkonfiguration. Der [lokale Datensatz](../src/example.rs) liefert den Beispielstichtag, die Historie und die Input-Auflösung. Seine Beispieladresse dient der [Desktop-App](../src/desktop.rs) beim Anbieterwechsel zugleich als Kennzeichen für synthetische Daten. Für andere gültige Adressen ist die Abdeckung im Offline-Beispiel nicht überprüfbar.
+Der [Desktop-Einstieg](../src/main.rs) übergibt den [Anbieterkatalog](../src/data_provider.rs) an die App. Der Katalog stellt die eingebauten Anbieter bereit und erhält eine Factory für eigene Esplora-Anbieter. Voreingestellte und eigene Esplora-Anbieter verwenden dieselbe Transportkonfiguration. Der [lokale Datensatz](../src/example.rs) liefert den Beispielstichtag, die Historie und die Input-Auflösung. Seine Beispieladresse dient der [Desktop-App](../src/desktop.rs) beim Anbieterwechsel zugleich als Kennzeichen für synthetische Daten. Für andere gültige Adressen ist die Abdeckung im Offline-Beispiel nicht überprüfbar.
 
 Der [fensterlose Analyseablauf](../src/analysis.rs) hält die Adresse, den Stichtag, den zeitlichen Bezugspunkt für das Output-Alter, den Historienstatus und den Graphen. Er stellt auch vorläufige Outputs lesend bereit und prüft bei jedem Layer-Befehl die Freigabe. Graph und Quellen werden über Bibliothekstypen und die vorhandenen Quellenschnittstellen verwendet. [Vollständigkeit der Adresshistorie](SPEC.md#121-vollständigkeit-der-adresshistorie)
 
@@ -52,9 +52,15 @@ Ein [eigener Worker](../src/desktop/layer_worker.rs) führt jeweils einen angefo
 
 Die [Esplora-Input-Quelle](../src/esplora/ancestry_source.rs) meldet die Abrufphase vor dem jeweiligen Zugriff. Sie unterscheidet die Input-Liste, die Vorgängertransaktion und deren Blockposition. Ein Output-Fortschrittsereignis löscht die Phase. Quellen können die bestehenden synchronen oder abbrechbaren Methoden verwenden. [Fortschrittsanzeige](SPEC.md#13-performance-und-benutzerfreundlichkeit)
 
+### Einstellungen und Anbieterauswahl
+
+[`AppSettings`](../src/preferences.rs) bündelt die bestätigten Einstellungswerte. Voreinstellungen haben feste Kennungen unabhängig von Anzeigename und Reihenfolge. Der [Einstellungsdialog](../src/desktop/settings.rs) bearbeitet eine Kopie der Einstellungen und erhält die Anbieteroptionen als Anzeigedaten. «Übernehmen» gibt den Entwurf an die App zurück. Sie löst Änderungen der Anbieterauswahl über den Katalog auf und übernimmt die Einstellungen erst nach erfolgreicher Einrichtung. Die letzte bestätigte eigene URL bleibt beim Wechsel auf eine Voreinstellung verfügbar. [Datenanbieter](SPEC.md#14-datenanbieter)
+
+Die App hält `AppSettings` für die laufende Sitzung. Weitere Optionen können den typisierten Einstellungen hinzugefügt werden. Wenn Einstellungen über Neustarts erhalten bleiben sollen, kann der Desktop-Einstieg sie aus einem versionierten Speicherformat laden und die App sie nach erfolgreicher Übernahme speichern. Das Speicherformat verwendet stabile Kennungen und Standardwerte für später hinzugefügte Felder. Der Dialog arbeitet weiterhin mit Einstellungswerten, während der Katalog die gewählte Anbieterinstanz bereitstellt.
+
 ### Anbieterbindung pro Lauf
 
-Die [Einstellungen](../src/desktop/settings.rs) sind im Anwendungskopf erreichbar. «Übernehmen» speichert die Auswahl für neue Läufe innerhalb der Sitzung. Beim eigenen Esplora-Anbieter validiert der HTTP-Transport die API-Basis-URL bei der Einrichtung. Er akzeptiert HTTP(S)-URLs ohne Zugangsdaten, Query oder Fragment. Die normalisierte URL bindet Historien- und Input-Quelle an denselben Endpunkt und dient als Schlüssel für die Datenschutzbestätigung. Der Anwendungskopf zeigt für einen begonnenen Lauf weiterhin dessen Anbieter und, sobald er feststeht, den Stichtag. [Datenanbieter](SPEC.md#14-datenanbieter)
+Beim eigenen Esplora-Anbieter validiert der HTTP-Transport die API-Basis-URL bei der Einrichtung. Er akzeptiert HTTP(S)-URLs ohne Zugangsdaten, Query oder Fragment. Die normalisierte URL bindet Historien- und Input-Quelle an denselben Endpunkt und dient als Schlüssel für die Datenschutzbestätigung. Der Anwendungskopf zeigt für einen begonnenen Lauf weiterhin dessen Anbieter und, sobald er feststeht, den Stichtag.
 
 Der [Desktop](../src/desktop.rs) übernimmt beim Start eines gültigen Laufs eine Referenz auf den eingestellten Anbieter. Diese Referenz enthält den Anzeigenamen sowie die Historienquelle und die Erzeugungsfunktion für die Input-Quelle. Beide Worker erhalten die Referenz des Laufs mit ihrem Auftrag.
 

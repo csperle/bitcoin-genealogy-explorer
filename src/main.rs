@@ -3,17 +3,13 @@ use eframe::egui;
 mod data_provider;
 mod desktop;
 mod example;
+mod preferences;
 
-use data_provider::DataProvider;
+use data_provider::ProviderCatalog;
 use desktop::ExplorerApp;
 
 fn create_app(context: &egui::Context) -> std::io::Result<ExplorerApp> {
-    let (default_provider, additional_providers) = DataProvider::presets()?;
-    Ok(ExplorerApp::new(
-        context,
-        default_provider,
-        additional_providers,
-    ))
+    Ok(ExplorerApp::new(context, ProviderCatalog::built_in()?))
 }
 
 fn main() -> eframe::Result {

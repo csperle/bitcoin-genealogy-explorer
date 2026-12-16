@@ -1,8 +1,11 @@
-use std::{io::ErrorKind, sync::Arc};
-
 use eframe::egui::{self, Align, Layout, RichText, TextEdit, TextStyle};
 
-use super::{BlockExplorer, DataProvider, theme};
+use crate::preferences::{
+    AppSettings, BlockExplorer, CUSTOM_ESPLORA_LABEL, ProviderPreset, ProviderSelection,
+    ProviderSelectionError,
+};
+
+use super::theme;
 
 pub(super) const TITLE: &str = "Einstellungen";
 pub(super) const APPLY: &str = "Übernehmen";
@@ -11,41 +14,37 @@ pub(super) const BLOCK_EXPLORER: &str = "Blockchain-Explorer";
 const INVALID_URL: &str =
     "Gib eine vollständige HTTP- oder HTTPS-URL ohne Zugangsdaten, Query oder Fragment ein.";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Choice {
-    Preset(usize),
-    Custom,
-}
+const CUSTOM_URL_HINT: &str = "https://esplora.example/api";
 
 pub(super) struct Dialog {
-    choice: Choice,
-    endpoint: String,
-    explorer: BlockExplorer,
-    error: Option<&'static str>,
+    draft: AppSettings,
+    presets: Vec<ProviderPreset>,
+    error: Option<ProviderSelectionError>,
 }
 
 pub(super) enum Action {
     KeepOpen,
     Cancel,
-    ApplyPreset(usize, BlockExplorer),
-    ApplyCustom(DataProvider, BlockExplorer),
+    Apply(AppSettings),
 }
 
 impl Dialog {
     pub(super) fn new(
-        preset: Option<usize>,
-        endpoint: Option<&str>,
-        explorer: BlockExplorer,
+        draft: AppSettings,
+        presets: impl IntoIterator<Item = ProviderPreset>,
     ) -> Self {
         Self {
-            choice: preset.map_or(Choice::Custom, Choice::Preset),
-            endpoint: endpoint.unwrap_or_default().to_owned(),
-            explorer,
+            draft,
+            presets: presets.into_iter().collect(),
             error: None,
         }
     }
 
-    pub(super) fn show(&mut self, ui: &egui::Ui, providers: &[Arc<DataProvider>]) -> Action {
+    pub(super) fn set_error(&mut self, error: ProviderSelectionError) {
+        self.error = Some(error);
+    }
+
+    pub(super) fn show(&mut self, ui: &egui::Ui) -> Action {
         let modal = egui::Modal::new(ui.scope_id().with("settings"))
             .frame(theme::panel(theme::SURFACE).inner_margin(16))
             .backdrop_color(egui::Color32::from_black_alpha(150))
@@ -65,12 +64,21 @@ impl Dialog {
                         .max_height(98.0)
                         .show(ui, |ui| {
                             ui.spacing_mut().interact_size.y = 24.0;
-                            for (index, provider) in providers.iter().enumerate() {
+                            for preset in &self.presets {
                                 ui.horizontal(|ui| {
-                                    let choice = Choice::Preset(index);
-                                    ui.radio_value(&mut self.choice, choice, provider.label());
-                                    if self.choice == choice
-                                        && let Some(endpoint) = provider.online_endpoint()
+                                    let choice = ProviderSelection::Preset(preset.id.clone());
+                                    if ui
+                                        .radio_value(
+                                            &mut self.draft.provider.selection,
+                                            choice.clone(),
+                                            &preset.label,
+                                        )
+                                        .changed()
+                                    {
+                                        self.error = None;
+                                    }
+                                    if self.draft.provider.selection == choice
+                                        && let Some(endpoint) = &preset.endpoint
                                     {
                                         ui.add(
                                             egui::Label::new(
@@ -83,41 +91,45 @@ impl Dialog {
                             }
                         });
                     let custom = ui.radio_value(
-                        &mut self.choice,
-                        Choice::Custom,
-                        DataProvider::CUSTOM_LABEL,
+                        &mut self.draft.provider.selection,
+                        ProviderSelection::CustomEsplora,
+                        CUSTOM_ESPLORA_LABEL,
                     );
-                    if self.choice == Choice::Custom {
+                    if self.draft.provider.selection == ProviderSelection::CustomEsplora {
                         let label = ui.label(API_URL);
                         let input = ui
                             .add(
-                                TextEdit::singleline(&mut self.endpoint)
+                                TextEdit::singleline(&mut self.draft.provider.custom_esplora_url)
                                     .font(TextStyle::Monospace)
                                     .desired_width(f32::INFINITY)
-                                    .hint_text(DataProvider::CUSTOM_URL_HINT),
+                                    .hint_text(CUSTOM_URL_HINT),
                             )
                             .labelled_by(label.id);
                         if custom.changed() {
                             input.request_focus();
                         }
-                        if input.changed() {
+                        if custom.changed() || input.changed() {
                             self.error = None;
                         }
-                        if let Some(error) = self.error {
-                            ui.colored_label(theme::ERROR, error);
-                        }
-                    } else {
-                        self.error = None;
+                    }
+                    if let Some(error) = self.error {
+                        let message = match error {
+                            ProviderSelectionError::InvalidCustomUrl => INVALID_URL,
+                            ProviderSelectionError::Unavailable => {
+                                "Der Datenanbieter konnte nicht eingerichtet werden."
+                            }
+                        };
+                        ui.colored_label(theme::ERROR, message);
                     }
                     ui.separator();
                     ui.horizontal(|ui| {
                         let label = ui.label(RichText::new(BLOCK_EXPLORER).strong());
                         egui::ComboBox::from_id_salt("block_explorer")
-                            .selected_text(self.explorer.label())
+                            .selected_text(self.draft.block_explorer.label())
                             .show_ui(ui, |ui| {
                                 for explorer in BlockExplorer::OPTIONS {
                                     ui.selectable_value(
-                                        &mut self.explorer,
+                                        &mut self.draft.block_explorer,
                                         explorer,
                                         explorer.label(),
                                     );
@@ -139,21 +151,7 @@ impl Dialog {
             });
         let (apply, cancel) = modal.inner;
         if apply {
-            match self.choice {
-                Choice::Preset(index) => Action::ApplyPreset(index, self.explorer),
-                Choice::Custom => match DataProvider::custom_esplora(&self.endpoint) {
-                    Ok(provider) => Action::ApplyCustom(provider, self.explorer),
-                    Err(error) => {
-                        self.error = Some(if error.kind() == ErrorKind::InvalidInput {
-                            INVALID_URL
-                        } else {
-                            "Der Esplora-Anbieter konnte nicht eingerichtet werden."
-                        });
-                        ui.ctx().request_repaint();
-                        Action::KeepOpen
-                    }
-                },
-            }
+            Action::Apply(self.draft.clone())
         } else if cancel || modal.should_close() {
             Action::Cancel
         } else {

@@ -15,7 +15,7 @@ Stand vom 16. Dezember 2026.
 - Für die Adresshistorie steht ein [abbrechbarer HTTP(S)-Transport](DECISIONS.md#adresshistorie-und-esplora-transport) für eine konfigurierbare Esplora-API bereit.
 - Der [Desktop-Worker](DECISIONS.md#analyseablauf-und-desktop-start) bezieht Höhe und Hash des Stichtagsblocks für jeden neuen Lauf aus der injizierten Quelle und lädt danach Layer 0.
 - Der [Layer-Worker](DECISIONS.md#anbieterbindung-pro-lauf) bindet die Input-Quelle an den Stichtag des laufenden Analysestands.
-- Die [Einstellungen](DECISIONS.md#anbieterbindung-pro-lauf) zeigen die zentral definierten [Datenanbieter](DECISIONS.md#analyseablauf-und-desktop-start). Stichtag, Historie und Rückverfolgung verwenden den zu Beginn gewählten Anbieter des Laufs.
+- Der Dialog bearbeitet typisierte [Einstellungen](DECISIONS.md#einstellungen-und-anbieterauswahl) für die laufende Sitzung. Stichtag, Historie und Rückverfolgung verwenden den [zu Beginn gewählten Anbieter](DECISIONS.md#anbieterbindung-pro-lauf).
 - Die [Output-Details](DECISIONS.md#externe-explorer-links) öffnen Transaktionen und zugehörige Blöcke im eingestellten Blockchain-Explorer. mempool.space ist als Standard auswählbar. Bei bekannten doppelten TXIDs steht der Blocklink zur Verfügung.
 - Der [Datenschutzhinweis für Online-Anbieter](DECISIONS.md#datenschutzhinweis-vor-dem-online-lauf) erscheint vor dem ersten Abruf am jeweiligen Endpunkt. Beim Abbrechen bleibt die bisherige Analyse erhalten.
 - Bei Esplora-Layer-Schritten zeigt die App zusätzlich zum Output-Zähler den [laufenden Abruf](DECISIONS.md#analyseablauf-und-desktop-start) an.

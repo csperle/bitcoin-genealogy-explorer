@@ -11,7 +11,10 @@ use bitcoin_genealogy_explorer::{
 };
 use eframe::egui;
 
-use crate::data_provider::DataProvider;
+use crate::{
+    data_provider::{DataProvider, ProviderCatalog},
+    preferences::{AppSettings, BlockExplorer, ProviderSelection, ProviderSelectionError},
+};
 
 mod analysis_statistics;
 mod analysis_view;
@@ -32,7 +35,6 @@ mod theme;
 #[cfg(test)]
 mod tests;
 
-use block_explorer::BlockExplorer;
 use graph_view::GraphView;
 use history_loader::{HistoryEvent, HistoryJob, HistoryLoader};
 use layer_worker::{LayerCommand, LayerEvent, LayerRequest, LayerTrace, LayerWorker};
@@ -88,11 +90,10 @@ impl HistoryLoad {
 }
 
 pub(crate) struct ExplorerApp {
-    providers: Vec<Arc<DataProvider>>,
+    providers: ProviderCatalog,
     configured_provider: Arc<DataProvider>,
-    custom_provider: Option<Arc<DataProvider>>,
-    block_explorer: BlockExplorer,
-    settings: Option<settings::Dialog>,
+    preferences: AppSettings,
+    settings_dialog: Option<settings::Dialog>,
     run_provider: Option<Arc<DataProvider>>,
     acknowledged_endpoints: HashSet<String>,
     pending_start: Option<(AnalysisStart, Arc<DataProvider>)>,
@@ -110,11 +111,7 @@ pub(crate) struct ExplorerApp {
 }
 
 impl ExplorerApp {
-    pub(crate) fn new(
-        context: &egui::Context,
-        provider: DataProvider,
-        additional_providers: impl IntoIterator<Item = DataProvider>,
-    ) -> Self {
+    pub(crate) fn new(context: &egui::Context, providers: ProviderCatalog) -> Self {
         let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/title-icon.png"))
             .expect("embedded title icon must be a valid PNG");
         let history_loader = HistoryLoader::new(context.clone()).ok();
@@ -129,16 +126,13 @@ impl ExplorerApp {
         } else {
             LayerTrace::Unavailable
         };
-        let provider = Arc::new(provider);
+        let (default_selection, configured_provider) = providers.default_provider();
         Self {
             address: String::new(),
-            providers: std::iter::once(Arc::clone(&provider))
-                .chain(additional_providers.into_iter().map(Arc::new))
-                .collect(),
-            configured_provider: provider,
-            custom_provider: None,
-            block_explorer: BlockExplorer::default(),
-            settings: None,
+            providers,
+            configured_provider,
+            preferences: AppSettings::new(default_selection),
+            settings_dialog: None,
             run_provider: None,
             acknowledged_endpoints: HashSet::new(),
             pending_start: None,
@@ -159,7 +153,7 @@ impl ExplorerApp {
         self.history_load.can_start()
             && !self.layer_trace.is_running()
             && self.pending_start.is_none()
-            && self.settings.is_none()
+            && self.settings_dialog.is_none()
     }
 
     fn load_history(&mut self) {
@@ -203,44 +197,57 @@ impl ExplorerApp {
     }
 
     fn open_settings(&mut self) {
-        let preset = self
-            .providers
-            .iter()
-            .position(|provider| Arc::ptr_eq(provider, &self.configured_provider));
-        let endpoint = self
-            .custom_provider
-            .as_ref()
-            .and_then(|provider| provider.online_endpoint());
-        self.settings = Some(settings::Dialog::new(preset, endpoint, self.block_explorer));
+        self.settings_dialog = Some(settings::Dialog::new(
+            self.preferences.clone(),
+            self.providers.presets(),
+        ));
     }
 
     fn show_settings(&mut self, ui: &egui::Ui) {
-        let Some(dialog) = &mut self.settings else {
+        let Some(dialog) = &mut self.settings_dialog else {
             return;
         };
-        match dialog.show(ui, &self.providers) {
+        match dialog.show(ui) {
             settings::Action::KeepOpen => return,
             settings::Action::Cancel => {}
-            settings::Action::ApplyPreset(index, explorer) => {
-                let provider = &self.providers[index];
-                if !Arc::ptr_eq(provider, &self.configured_provider)
-                    && let Some(address) = provider.example_address()
-                {
-                    self.address = address.to_owned();
-                    self.address_error = None;
+            settings::Action::Apply(draft) => {
+                if let Err(error) = self.apply_settings(draft) {
+                    if let Some(dialog) = &mut self.settings_dialog {
+                        dialog.set_error(error);
+                    }
+                    ui.ctx().request_repaint();
+                    return;
                 }
-                self.configured_provider = Arc::clone(provider);
-                self.block_explorer = explorer;
-            }
-            settings::Action::ApplyCustom(provider, explorer) => {
-                let provider = Arc::new(provider);
-                self.configured_provider = Arc::clone(&provider);
-                self.custom_provider = Some(provider);
-                self.block_explorer = explorer;
             }
         }
-        self.settings = None;
+        self.settings_dialog = None;
         ui.ctx().request_repaint();
+    }
+
+    fn apply_settings(&mut self, mut draft: AppSettings) -> Result<(), ProviderSelectionError> {
+        let is_custom = draft.provider.selection == ProviderSelection::CustomEsplora;
+        if !is_custom {
+            draft.provider.custom_esplora_url =
+                self.preferences.provider.custom_esplora_url.clone();
+        }
+        if draft.provider == self.preferences.provider {
+            self.preferences = draft;
+            return Ok(());
+        }
+
+        let provider = self.providers.resolve(&draft.provider)?;
+        if is_custom {
+            draft.provider.custom_esplora_url = provider
+                .online_endpoint()
+                .ok_or(ProviderSelectionError::Unavailable)?
+                .to_owned();
+        } else if let Some(address) = provider.example_address() {
+            self.address = address.to_owned();
+            self.address_error = None;
+        }
+        self.configured_provider = provider;
+        self.preferences = draft;
+        Ok(())
     }
 
     fn start_history(&mut self, request: AnalysisStart, provider: Arc<DataProvider>) {
@@ -547,7 +554,10 @@ impl eframe::App for ExplorerApp {
                         if ui
                             .add_enabled(
                                 self.pending_start.is_none(),
-                                theme::toolbar_toggle(settings::TITLE, self.settings.is_some()),
+                                theme::toolbar_toggle(
+                                    settings::TITLE,
+                                    self.settings_dialog.is_some(),
+                                ),
                             )
                             .clicked()
                         {
@@ -570,7 +580,7 @@ impl eframe::App for ExplorerApp {
                         provider
                             .example_address()
                             .is_none()
-                            .then_some(self.block_explorer)
+                            .then_some(self.preferences.block_explorer)
                     });
                     let requested_layer = analysis_view::show(
                         ui,

@@ -114,9 +114,18 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
                 },
                 |second_url| {
                     let mut app = build_app_with_providers([
-                        DataProvider::offline_example(),
-                        esplora_provider("Anbieter A", first_url),
-                        esplora_provider("Anbieter B", second_url),
+                        (
+                            ProviderId::new("offline-example"),
+                            DataProvider::offline_example(),
+                        ),
+                        (
+                            ProviderId::new("provider-a"),
+                            esplora_provider("Anbieter A", first_url),
+                        ),
+                        (
+                            ProviderId::new("provider-b"),
+                            esplora_provider("Anbieter B", second_url),
+                        ),
                     ]);
                     select_provider(&mut app, DataProvider::OFFLINE_LABEL);
                     app.set_size(vec2(500.0, 360.0));
@@ -512,11 +521,84 @@ fn custom_url_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
     );
 }
 
+#[test]
+fn configures_a_custom_provider_only_on_apply_and_remembers_its_url() {
+    let creations = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&creations);
+    let mut app = app_harness(|context| {
+        ExplorerApp::new(
+            context,
+            ProviderCatalog::new(
+                (
+                    ProviderId::new("blockstream"),
+                    DataProvider::blockstream().unwrap(),
+                ),
+                [(
+                    ProviderId::new("offline-example"),
+                    DataProvider::offline_example(),
+                )],
+                move |endpoint| {
+                    counter.fetch_add(1, Ordering::Relaxed);
+                    DataProvider::custom_esplora(endpoint)
+                },
+            ),
+        )
+    });
+    let endpoint = "https://example.test/api";
+
+    edit_custom_url(&mut app, "https://discarded.test/api");
+    assert_eq!(creations.load(Ordering::Relaxed), 0);
+    app.key_press(egui::Key::Escape);
+    app.run();
+    assert!(
+        app.state()
+            .preferences
+            .provider
+            .custom_esplora_url
+            .is_empty()
+    );
+
+    apply_custom_url(&mut app, "https://EXAMPLE.test/api/");
+    assert_eq!(creations.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        app.state().preferences.provider.custom_esplora_url,
+        endpoint
+    );
+    assert_eq!(
+        app.state().configured_provider.online_endpoint(),
+        Some(endpoint)
+    );
+
+    edit_custom_url(&mut app, "https://discarded.test/api");
+    app.get_by_role_and_label(Role::RadioButton, DataProvider::OFFLINE_LABEL)
+        .click();
+    app.run();
+    app.get_by_label(settings::APPLY).click();
+    app.run();
+    assert_eq!(creations.load(Ordering::Relaxed), 1);
+    assert_eq!(app.state().address, example::ADDRESS);
+
+    app.get_by_role_and_label(Role::Button, settings::TITLE)
+        .click();
+    app.run();
+    app.get_by_role_and_label(Role::RadioButton, CUSTOM_ESPLORA_LABEL)
+        .click();
+    app.run();
+    assert_eq!(
+        app.get_by_role_and_label(Role::TextInput, settings::API_URL)
+            .accesskit_node()
+            .value()
+            .as_deref(),
+        Some(endpoint),
+    );
+    assert_eq!(creations.load(Ordering::Relaxed), 1);
+}
+
 fn edit_custom_url(app: &mut Harness<'_, ExplorerApp>, endpoint: &str) {
     app.get_by_role_and_label(Role::Button, settings::TITLE)
         .click();
     app.run();
-    app.get_by_role_and_label(Role::RadioButton, DataProvider::CUSTOM_LABEL)
+    app.get_by_role_and_label(Role::RadioButton, CUSTOM_ESPLORA_LABEL)
         .click();
     app.run();
     app.get_by_role_and_label(Role::TextInput, settings::API_URL)
@@ -550,7 +632,10 @@ fn confirm_custom_url(
 }
 
 fn esplora_app(base_url: &str) -> Harness<'static, ExplorerApp> {
-    let mut app = build_app_with_providers([esplora_provider("Esplora", base_url)]);
+    let mut app = build_app_with_providers([(
+        ProviderId::new("esplora-fixture"),
+        esplora_provider("Esplora", base_url),
+    )]);
     select_provider(&mut app, "Esplora");
     app.get_by_role_and_label(Role::TextInput, "Mainnet-Adresse")
         .click();

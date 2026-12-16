@@ -1,6 +1,6 @@
 use std::{
     io,
-    sync::{Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
 
@@ -9,9 +9,81 @@ use bitcoin_genealogy_explorer::{
     esplora::{Esplora, EsploraInputSource, HttpTransport},
 };
 
-use crate::example::{self, ExampleSource};
+use crate::{
+    example::{self, ExampleSource},
+    preferences::{
+        CUSTOM_ESPLORA_LABEL, ProviderId, ProviderPreset, ProviderSelection,
+        ProviderSelectionError, ProviderSettings,
+    },
+};
 
 type InputSourceFactory = dyn FnMut(ChainCutoff) -> io::Result<Box<dyn Source>> + Send;
+type CustomProviderFactory = dyn Fn(&str) -> io::Result<DataProvider>;
+
+pub(crate) struct ProviderCatalog {
+    presets: Vec<(ProviderId, Arc<DataProvider>)>,
+    create_custom: Box<CustomProviderFactory>,
+}
+
+impl ProviderCatalog {
+    pub(crate) fn built_in() -> io::Result<Self> {
+        Ok(Self::new(
+            (ProviderId::new("blockstream"), DataProvider::blockstream()?),
+            [(
+                ProviderId::new("offline-example"),
+                DataProvider::offline_example(),
+            )],
+            DataProvider::custom_esplora,
+        ))
+    }
+
+    pub(crate) fn new(
+        default: (ProviderId, DataProvider),
+        additional: impl IntoIterator<Item = (ProviderId, DataProvider)>,
+        create_custom: impl Fn(&str) -> io::Result<DataProvider> + 'static,
+    ) -> Self {
+        Self {
+            presets: std::iter::once(default)
+                .chain(additional)
+                .map(|(id, provider)| (id, Arc::new(provider)))
+                .collect(),
+            create_custom: Box::new(create_custom),
+        }
+    }
+
+    pub(crate) fn default_provider(&self) -> (ProviderSelection, Arc<DataProvider>) {
+        let (id, provider) = &self.presets[0];
+        (ProviderSelection::Preset(id.clone()), Arc::clone(provider))
+    }
+
+    pub(crate) fn presets(&self) -> impl Iterator<Item = ProviderPreset> + '_ {
+        self.presets.iter().map(|(id, provider)| ProviderPreset {
+            id: id.clone(),
+            label: provider.label.clone(),
+            endpoint: provider.online_endpoint.clone(),
+        })
+    }
+
+    pub(crate) fn resolve(
+        &self,
+        settings: &ProviderSettings,
+    ) -> Result<Arc<DataProvider>, ProviderSelectionError> {
+        match &settings.selection {
+            ProviderSelection::Preset(id) => self
+                .presets
+                .iter()
+                .find(|(preset, _)| preset == id)
+                .map(|(_, provider)| Arc::clone(provider))
+                .ok_or(ProviderSelectionError::Unavailable),
+            ProviderSelection::CustomEsplora => (self.create_custom)(&settings.custom_esplora_url)
+                .map(Arc::new)
+                .map_err(|error| match error.kind() {
+                    io::ErrorKind::InvalidInput => ProviderSelectionError::InvalidCustomUrl,
+                    _ => ProviderSelectionError::Unavailable,
+                }),
+        }
+    }
+}
 
 pub(crate) struct DataProvider {
     label: String,
@@ -23,14 +95,8 @@ pub(crate) struct DataProvider {
 
 impl DataProvider {
     pub(crate) const OFFLINE_LABEL: &str = "Offline-Beispieldaten";
-    pub(crate) const CUSTOM_LABEL: &str = "Eigener Esplora-Anbieter";
-    pub(crate) const CUSTOM_URL_HINT: &str = "https://esplora.example/api";
     const BLOCKSTREAM_LABEL: &str = "Blockstream";
     const BLOCKSTREAM_URL: &str = "https://blockstream.info/api/";
-
-    pub(crate) fn presets() -> io::Result<(Self, impl IntoIterator<Item = Self>)> {
-        Ok((Self::blockstream()?, [Self::offline_example()]))
-    }
 
     pub(crate) fn blockstream() -> io::Result<Self> {
         Self::esplora(Self::BLOCKSTREAM_LABEL, Self::BLOCKSTREAM_URL)
@@ -44,7 +110,7 @@ impl DataProvider {
     }
 
     pub(crate) fn custom_esplora(endpoint: &str) -> io::Result<Self> {
-        Self::esplora(Self::CUSTOM_LABEL, endpoint)
+        Self::esplora(CUSTOM_ESPLORA_LABEL, endpoint)
     }
 
     pub(crate) fn label(&self) -> &str {

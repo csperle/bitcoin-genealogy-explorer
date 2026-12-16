@@ -1,10 +1,6 @@
 use bitcoin_genealogy_explorer::{Output, has_ambiguous_mainnet_txid};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum BlockExplorer {
-    #[default]
-    MempoolSpace,
-}
+use crate::preferences::BlockExplorer;
 
 pub(super) struct OutputLinks {
     pub transaction: Option<String>,
@@ -12,14 +8,6 @@ pub(super) struct OutputLinks {
 }
 
 impl BlockExplorer {
-    pub(super) const OPTIONS: [Self; 1] = [Self::MempoolSpace];
-
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            Self::MempoolSpace => "mempool.space",
-        }
-    }
-
     pub(super) fn output_links(self, output: &Output) -> OutputLinks {
         match self {
             Self::MempoolSpace => OutputLinks {
