@@ -14,6 +14,7 @@ use super::{
 const NODE_SIZE: Vec2 = vec2(174.0, 82.0);
 const GROUP_TOP: f32 = 21.0;
 const GROUP_PADDING: f32 = 6.0;
+const INPUT_LABEL_HEIGHT: f32 = 15.0;
 const LAYER_LABEL_WIDTH: f32 = 60.0;
 const VIEWPORT_BUTTON_SIZE: f32 = 30.0;
 const VIEWPORT_BUTTON_GAP: f32 = 4.0;
@@ -371,9 +372,9 @@ impl GraphView {
         let mut graph_width = self.layout.width + NODE_SIZE.x;
         if self.group_transactions && !self.layout.groups.is_empty() {
             first -= GROUP_TOP;
-            last += GROUP_PADDING;
             graph_width += 2.0 * GROUP_PADDING;
         }
+        last += INPUT_LABEL_HEIGHT;
         Rect::from_min_max(
             pos2(-graph_width / 2.0, first),
             pos2(graph_width / 2.0, last),
@@ -596,20 +597,32 @@ impl GraphView {
             );
             let root_role = node.is_root.then_some("Ausgangs-Output");
             let caption = format!("{index_label} · {}", node_status(node));
+            let input_count = input_count_label(node);
             let detail = scale >= 0.9;
-            if !detail {
-                hit.on_hover_text(
-                    [
-                        Some(identity.as_str()),
-                        Some(caption.as_str()),
-                        root_role,
-                        highlighted.then_some(SHARED_ANCESTOR_LABEL),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-                );
+            let tooltip = (!detail).then(|| {
+                [
+                    Some(identity.as_str()),
+                    Some(caption.as_str()),
+                    root_role,
+                    highlighted.then_some(SHARED_ANCESTOR_LABEL),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("\n")
+            });
+            if !node.output.coinbase {
+                ui.ctx().accesskit_node_builder(hit.id, |builder| {
+                    let count = input_count.as_deref().unwrap_or("Input-Anzahl unbekannt");
+                    if let Some(tooltip) = &tooltip {
+                        builder.set_description(format!("{tooltip}\n{count}"));
+                    } else {
+                        builder.set_description(count);
+                    }
+                });
+            }
+            if let Some(tooltip) = tooltip {
+                hit.on_hover_text(tooltip);
             }
             if scale >= 0.65 {
                 let text_start = rect.left_center() + vec2(22.0 * scale, 0.0);
@@ -649,6 +662,43 @@ impl GraphView {
                         }
                     }
                 }
+                if node.output.coinbase {
+                    continue;
+                }
+                let count = graph_painter.layout_no_wrap(
+                    input_count.unwrap_or_else(|| "? Inputs".to_owned()),
+                    FontId::proportional(11.0 * scale),
+                    theme::MUTED,
+                );
+                let anchor = rect.center_bottom() + vec2(0.0, 8.0) * scale;
+                let right =
+                    Align2::LEFT_CENTER.anchor_size(anchor + vec2(10.0, 0.0) * scale, count.size());
+                let left = Align2::RIGHT_CENTER
+                    .anchor_size(anchor - vec2(10.0, 0.0) * scale, count.size());
+                let [right_crossings, left_crossings] = node
+                    .inputs()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|input| input.predecessor.ok())
+                    .filter(|&target| self.layer_filter.is_visible(graph.nodes()[target].layer))
+                    .fold([0, 0], |[right_crossings, left_crossings], target| {
+                        let direction =
+                            (self.node_rect(target, canvas).center() - rect.center()).normalized();
+                        [
+                            right_crossings
+                                + usize::from(right.intersects_ray(rect.center(), direction)),
+                            left_crossings
+                                + usize::from(left.intersects_ray(rect.center(), direction)),
+                        ]
+                    });
+                let text_rect = if left_crossings < right_crossings && plot.contains_rect(left) {
+                    left
+                } else {
+                    right
+                };
+                let label_rect = text_rect.expand2(vec2(2.0 * scale, 0.0));
+                graph_painter.rect_filled(label_rect, 2.0 * scale, theme::CANVAS);
+                graph_painter.galley(text_rect.min, count, theme::MUTED);
             }
         }
     }
@@ -848,6 +898,13 @@ fn node_status(node: &Node) -> &'static str {
         Inspection::Inputs(_) if node.inspection.is_complete() => "Untersucht",
         Inspection::Inputs(_) => "Inputs offen",
     }
+}
+
+fn input_count_label(node: &Node) -> Option<String> {
+    node.inputs()
+        .map(<[_]>::len)
+        .or(node.output.metadata.input_count)
+        .map(|count| output_format::quantity(count, "Input", "Inputs"))
 }
 
 fn node_metadata(node: &Node, time_zone: &DisplayTimeZone) -> [String; 2] {

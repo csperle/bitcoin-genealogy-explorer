@@ -172,6 +172,8 @@ Ein Knoten kann gleichzeitig mehrere dieser Eigenschaften besitzen.
 
 Die verkürzte Bitcoin-Adresse dient als Hauptbeschriftung. Für Outputs ohne Adresse übernimmt das Ausgabeskript diese Funktion. Bei ausreichender Zoomstufe sind Output-Index, BTC-Betrag und Blockhöhe sichtbar, soweit diese Informationen verfügbar sind. Coinbase-Knoten zeigen zusätzlich das Blockdatum. Der angezeigte BTC-Betrag gehört zum jeweiligen Coinbase-Output.
 
+Die Anzeige «Inputs» steht bei ausreichender Zoomstufe unterhalb von Nicht-Coinbase-Knoten neben den ausgehenden Pfeilen. Sie erscheint bereits vor dem nächsten Untersuchungsschritt. Gezählt werden die [Input-Referenzen auf Vorgänger-Outputs](#42-kanten), auch wenn sie noch offen sind oder auf bereits geladene Outputs verweisen. Die Anzeige erfordert keine zusätzlichen Datenabrufe. Wie viele neue Knoten tatsächlich im nächsten Layer erscheinen, ergibt sich erst aus Auflösung und [Layer-Zuordnung](#44-layer).
+
 Eine zuschaltbare Ansicht kennzeichnet benachbarte Outputs desselben historischen Transaktionsvorkommens innerhalb eines Layers durch einen gemeinsamen Rahmen mit verkürzter TXID. Jeder Output bleibt einzeln auswählbar.
 
 ### 6.2 Interaktionsmöglichkeiten
@@ -488,6 +490,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Transaktion mit mehreren Inputs | Alle Inputs werden zurückverfolgt |
 | Gemeinsamer Vorfahre | Ein Knoten mit sämtlichen zugehörigen Verbindungen |
 | Zwei untersuchte Outputs einer Transaktion mit drei Inputs | Zwei eigenständige Output-Knoten mit insgesamt sechs Kanten zu den drei Vorgänger-Outputs. Die tatsächliche Input-Anzahl der Transaktion ist drei |
+| Input-Anzahl vor einem Layer-Schritt | Beide Ausgangs-Outputs im Offline-Referenzgraph zeigen vor dem ersten Schritt «2 Inputs», obwohl der Graph noch keine Kanten hat. Die neu geladenen Outputs zeigen vor dem zweiten Schritt «1 Input». Die Coinbase erscheint als Endpunkt. |
 | Offline-Referenzgraph mit zwei Ausgangs-Outputs, zwei gemeinsamen Vorgänger-Outputs und einem Coinbase-Output | Die Coinbase hat vier bekannte Pfade, je zwei Pfade mit zwei Schritten von jedem Ausgangs-Output. Jeder Ausgangs-Output hat einen eigenen Pfad mit null Schritten. Für den Coinbase-Output zeigt die Detailansicht einen tatsächlichen Transaktions-Input, null Kanten zu Vorgänger-Outputs und zwei anliegende Graphkanten |
 | Statistik des Offline-Referenzgraphs | Die Übersicht zeigt nach dem Laden 2 Outputs, 1 Transaktionsvorkommen und 0 Kanten. Nach den Layer-Schritten zeigt sie erst 4 Outputs, 2 Transaktionsvorkommen und 4 Kanten, dann 5 Outputs, 3 Transaktionsvorkommen und 6 Kanten. Mit abgeschlossener Rückverfolgung entfällt «Vorläufig» |
 | Wiederverwendete Adresse | Unterschiedliche Outputs bleiben unterscheidbar |

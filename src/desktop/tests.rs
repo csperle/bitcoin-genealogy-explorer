@@ -733,6 +733,87 @@ fn example_harness_in(zone: &str) -> Harness<'static, ExplorerApp> {
 }
 
 #[test]
+fn paints_input_counts_below_nodes_before_and_after_tracing() {
+    let mut app = example_harness();
+    assert_eq!(analysis(app.state()).graph().edges().count(), 0);
+    for root in [ROOT_A, ROOT_B] {
+        let node = app.get_by_role_and_label(Role::Button, root);
+        assert!(paints_below(&app, node.rect(), "2 Inputs"));
+        assert_eq!(
+            node.accesskit_node().description().as_deref(),
+            Some("2 Inputs")
+        );
+    }
+
+    trace_layer(&mut app, FIRST_LAYER);
+    assert_eq!(painted_graph_edges(&app), 4);
+    let root = app.get_by_role_and_label(Role::Button, ROOT_A);
+    assert!(paints_below(&app, root.rect(), "2 Inputs"));
+    let node = app.get_by_role_and_label(Role::Button, PREDECESSOR_A);
+    assert!(paints_below(&app, node.rect(), "1 Input"));
+    assert_eq!(
+        node.accesskit_node().description().as_deref(),
+        Some("1 Input")
+    );
+    assert!(app.query_by_label(COINBASE).is_none());
+
+    trace_layer(&mut app, SECOND_LAYER);
+    app.get_by_role_and_label(Role::Button, "Einpassen").click();
+    app.run();
+    let node = app.get_by_role_and_label(Role::Button, COINBASE);
+    for label in ["0 Inputs", "1 Input", "? Inputs"] {
+        assert!(!paints_below(&app, node.rect(), label));
+    }
+    assert!(
+        node.accesskit_node()
+            .description()
+            .is_none_or(|description| !description.contains("Input"))
+    );
+}
+
+fn paints_below(app: &Harness<'_, ExplorerApp>, node: egui::Rect, label: &str) -> bool {
+    app.output().shapes.iter().any(|clipped| {
+        let egui::Shape::Text(text) = &clipped.shape else {
+            return false;
+        };
+        let bounds = text.visual_bounding_rect();
+        text.galley.job.text == label
+            && bounds.top() > node.bottom()
+            && bounds.top() < node.bottom() + 10.0
+            && bounds.left() > node.left()
+            && bounds.right() < node.right()
+            && clipped.clip_rect.contains_rect(bounds)
+    })
+}
+
+#[test]
+fn shows_an_unknown_input_count_until_input_references_are_available() {
+    struct HistoryWithoutInputCount;
+
+    impl AddressHistorySource for HistoryWithoutInputCount {
+        fn history(&mut self, script: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+            let mut history = ExampleSource::default().history(script, cutoff);
+            for output in &mut history.outputs {
+                output.metadata.input_count = None;
+            }
+            history
+        }
+    }
+
+    let mut app = build_app(HistoryWithoutInputCount, example_inputs);
+    load_history(&mut app);
+    let node = app.get_by_role_and_label(Role::Button, ROOT_A);
+    assert!(paints_below(&app, node.rect(), "? Inputs"));
+    assert_eq!(
+        node.accesskit_node().description().as_deref(),
+        Some("Input-Anzahl unbekannt")
+    );
+    trace_layer(&mut app, FIRST_LAYER);
+    assert!(paints(&app, "2 Inputs"));
+    assert!(!paints(&app, "? Inputs"));
+}
+
+#[test]
 fn displays_system_zone_and_local_block_times_across_the_desktop() {
     let mut app = example_harness_in("Pacific/Honolulu");
     app.set_size(DEFAULT_WINDOW_SIZE.into());
