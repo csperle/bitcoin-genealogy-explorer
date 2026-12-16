@@ -6,7 +6,6 @@ use super::{BlockExplorer, DataProvider, theme};
 
 pub(super) const TITLE: &str = "Einstellungen";
 pub(super) const APPLY: &str = "Übernehmen";
-pub(super) const CUSTOM_PROVIDER: &str = "Eigener Esplora-Anbieter";
 pub(super) const API_URL: &str = "API-Basis-URL";
 pub(super) const BLOCK_EXPLORER: &str = "Blockchain-Explorer";
 const INVALID_URL: &str =
@@ -53,6 +52,7 @@ impl Dialog {
             .show(ui.ctx(), |contents| {
                 contents.set_style(ui.style().clone());
                 contents.set_width((ui.ctx().content_rect().width() - 72.0).min(396.0));
+                contents.spacing_mut().item_spacing.y = 4.0;
                 contents.heading(RichText::new(TITLE).size(20.0).strong());
                 contents.add_space(6.0);
 
@@ -64,15 +64,29 @@ impl Dialog {
                     egui::ScrollArea::vertical()
                         .max_height(98.0)
                         .show(ui, |ui| {
+                            ui.spacing_mut().interact_size.y = 24.0;
                             for (index, provider) in providers.iter().enumerate() {
-                                ui.radio_value(
-                                    &mut self.choice,
-                                    Choice::Preset(index),
-                                    &provider.label,
-                                );
+                                ui.horizontal(|ui| {
+                                    let choice = Choice::Preset(index);
+                                    ui.radio_value(&mut self.choice, choice, provider.label());
+                                    if self.choice == choice
+                                        && let Some(endpoint) = provider.online_endpoint()
+                                    {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(endpoint).monospace().weak(),
+                                            )
+                                            .truncate(),
+                                        );
+                                    }
+                                });
                             }
                         });
-                    let custom = ui.radio_value(&mut self.choice, Choice::Custom, CUSTOM_PROVIDER);
+                    let custom = ui.radio_value(
+                        &mut self.choice,
+                        Choice::Custom,
+                        DataProvider::CUSTOM_LABEL,
+                    );
                     if self.choice == Choice::Custom {
                         let label = ui.label(API_URL);
                         let input = ui
@@ -80,7 +94,7 @@ impl Dialog {
                                 TextEdit::singleline(&mut self.endpoint)
                                     .font(TextStyle::Monospace)
                                     .desired_width(f32::INFINITY)
-                                    .hint_text("https://esplora.example/api"),
+                                    .hint_text(DataProvider::CUSTOM_URL_HINT),
                             )
                             .labelled_by(label.id);
                         if custom.changed() {
@@ -127,7 +141,7 @@ impl Dialog {
         if apply {
             match self.choice {
                 Choice::Preset(index) => Action::ApplyPreset(index, self.explorer),
-                Choice::Custom => match DataProvider::esplora(CUSTOM_PROVIDER, &self.endpoint) {
+                Choice::Custom => match DataProvider::custom_esplora(&self.endpoint) {
                     Ok(provider) => Action::ApplyCustom(provider, self.explorer),
                     Err(error) => {
                         self.error = Some(if error.kind() == ErrorKind::InvalidInput {

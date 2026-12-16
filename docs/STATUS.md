@@ -1,11 +1,11 @@
 # Umsetzungsstand
 
-Stand vom 15. Dezember 2026.
+Stand vom 16. Dezember 2026.
 
 ## Vorhanden
 
 - Die [fachliche Spezifikation](SPEC.md) enthält die abgestimmten Anforderungen und [Abnahmekriterien](SPEC.md#17-fachliche-abnahmekriterien).
-- `cargo run --locked` startet die Desktop-App mit vorausgefüllter Beispieladresse. «Historie laden» zeigt zwei Start-Outputs am festen Stichtag. Pro Klick untersucht die [Engine](DECISIONS.md#lokale-rückverfolgung) einen Layer und ergänzt Vorgänger und Kanten. Auswahl, Verschieben und Zoomen sind verfügbar. Offene Inputs sind am Knoten erkennbar und lassen sich gezielt erneut untersuchen.
+- `cargo run --locked` startet die Desktop-App mit der [voreingestellten Esplora-API und leerem Adressfeld](SPEC.md#14-datenanbieter). Nach dem Wechsel auf Offline-Beispieldaten zeigt «Historie laden» zwei Start-Outputs am festen Beispielstichtag. Pro Klick untersucht die [Engine](DECISIONS.md#lokale-rückverfolgung) einen Layer und ergänzt Vorgänger und Kanten. Auswahl, Verschieben und Zoomen sind verfügbar. Offene Inputs sind am Knoten erkennbar und lassen sich gezielt erneut untersuchen.
 - Die [Desktop-Arbeitsfläche](DECISIONS.md#graphansicht) zeigt den nächsten Layer direkt an und bietet [schwebende Bedienelemente für den Graphenausschnitt](SPEC.md#62-interaktionsmöglichkeiten). Output-Details bleiben auf breiten Fenstern neben dem Graphen und sind in schmalen Fenstern auf Abruf verfügbar.
 - Die [Offline-Adresseingabe](DECISIONS.md#analyseablauf-und-desktop-start) zeigt den Abdeckungsstatus getrennt von Eingabefehlern. Vorläufige Outputs sind sichtbar und auswählbar. Die Rückverfolgung setzt bestätigte Abdeckung voraus.
 - «Historie laden» startet nach gültiger Eingabe einen [neuen Lauf](SPEC.md#9-einzelne-analyseläufe) und setzt den Graphen samt Auswahl und Zoom zurück. Der Esplora-Adapter meldet geprüfte Seiten und gefundene Ausgangs-Outputs. Nach einem Abbruch bleiben geprüfte Teilergebnisse des neuen Laufs als vorläufiger Layer 0 sichtbar und auswählbar.
@@ -13,9 +13,9 @@ Stand vom 15. Dezember 2026.
 - Eine eingegebene Mainnet-Adresse lässt sich fensterlos validieren und ihre [Adresshistorie am festen Stichtag](DECISIONS.md#adresshistorie-und-esplora-transport) mit dem simulierten Esplora-Transport ermitteln und an die Engine übergeben.
 - Die [Esplora-Input-Quelle](DECISIONS.md#esplora-input-auflösung) kann fensterlos einen Layer am festen Stichtag untersuchen und laufende Abrufe abbrechen.
 - Für die Adresshistorie steht ein [abbrechbarer HTTP(S)-Transport](DECISIONS.md#adresshistorie-und-esplora-transport) für eine konfigurierbare Esplora-API bereit.
-- Der [Desktop-Worker](DECISIONS.md#analyseablauf-und-desktop-start) bezieht Höhe und Hash des Stichtagsblocks für jeden neuen Lauf aus der injizierten Quelle und lädt danach Layer 0. Der reguläre Start verwendet das Offline-Beispiel.
+- Der [Desktop-Worker](DECISIONS.md#analyseablauf-und-desktop-start) bezieht Höhe und Hash des Stichtagsblocks für jeden neuen Lauf aus der injizierten Quelle und lädt danach Layer 0.
 - Der [Layer-Worker](DECISIONS.md#anbieterbindung-pro-lauf) bindet die Input-Quelle an den Stichtag des laufenden Analysestands.
-- In den [Einstellungen](DECISIONS.md#anbieterbindung-pro-lauf) stehen «Offline-Beispieldaten» und «Eigener Esplora-Anbieter» mit editierbarer API-Basis-URL zur Wahl. Stichtag, Historie und Rückverfolgung verwenden den zu Beginn gewählten Anbieter des Laufs.
+- Die [Einstellungen](DECISIONS.md#anbieterbindung-pro-lauf) zeigen die zentral definierten [Datenanbieter](DECISIONS.md#analyseablauf-und-desktop-start). Stichtag, Historie und Rückverfolgung verwenden den zu Beginn gewählten Anbieter des Laufs.
 - Die [Output-Details](DECISIONS.md#externe-explorer-links) öffnen Transaktionen und zugehörige Blöcke im eingestellten Blockchain-Explorer. mempool.space ist als Standard auswählbar. Bei bekannten doppelten TXIDs steht der Blocklink zur Verfügung.
 - Der [Datenschutzhinweis für Online-Anbieter](DECISIONS.md#datenschutzhinweis-vor-dem-online-lauf) erscheint vor dem ersten Abruf am jeweiligen Endpunkt. Beim Abbrechen bleibt die bisherige Analyse erhalten.
 - Bei Esplora-Layer-Schritten zeigt die App zusätzlich zum Output-Zähler den [laufenden Abruf](DECISIONS.md#analyseablauf-und-desktop-start) an.
@@ -29,6 +29,7 @@ Stand vom 15. Dezember 2026.
 
 ## Implementierung und Prüfungen
 
+- Ein [semantischer GUI-Test](../src/desktop/tests.rs) prüft den Blockstream-Start mit leerem Adressfeld, das Abbrechen der Anbieterauswahl und das Ausfüllen der Beispieladresse beim Übernehmen. In der gestarteten App unter Xvfb wurden die Einstellungen und das Laden der beiden Beispiel-Outputs bei 500 × 360 Pixeln geprüft.
 - Die [vorgeschriebenen Cargo-Prüfungen](../AGENTS.md#arbeitsablauf) waren mit Rust 1.100.1 erfolgreich. Fensterlose [Engine-Tests](../tests/ancestry.rs) prüfen Layer-Schritte, gemeinsame Vorfahren, historische Output-Identität, Coinbase, offene Inputs und kürzere Pfade nach erneuter Auflösung und exakte Pfadanzahlen über 2⁶⁴. Die [Beispieltests](../src/example.rs) prüfen Referenzen, eindeutige Ausgaben, Coinbase-Reife, Ausgabeskripte, Gebühren und die Pfadstatistiken des [Referenzgraphs](SPEC.md#17-fachliche-abnahmekriterien). [Analyse-Tests](../tests/analysis.rs) prüfen die Sperre bei vorläufiger Historie und die Rückverfolgung über eine injizierte Quelle.
 - [Offline-Integrationstests](../tests/esplora_history.rs) prüfen die Adressvalidierung, Skriptableitung und getrennte Quellenfehler sowie die Übergabe von Layer 0, Seitennavigation, Unterbrechungen, Abdeckung, Kettenwachstum oberhalb des Stichtags und doppelte historische TXIDs mit dokumentationsgetreuen Esplora-Antworten.
 - [Offline-Integrationstests zur Input-Quelle](../tests/esplora_history/inputs.rs) prüfen Layer-Schritte über denselben Block bis zur Coinbase, Treffer oberhalb des Stichtags, unbestätigte oder widersprüchliche Treffer sowie Mehrdeutigkeit und Fortsetzung nach Abbruch. Für den [Cache der Blockpositionen](DECISIONS.md#esplora-input-auflösung) prüfen sie einen Blocklistenabruf für zwei Vorgänger desselben Blocks, den frischen Abruf im neuen Lauf und die Wiederholung nach HTTP 429 oder Abbruch.
@@ -68,4 +69,3 @@ Am 15. Dezember 2026 lief die Desktop-App unter Xvfb mit [Blockstreams Mainnet-A
 ## Nächste Schritte
 
 - Für umfangreichere Läufe die Bedienbarkeit grösserer Graphen und die [Abrufgrenzen von Blockstream](DECISIONS.md#adresshistorie-und-esplora-transport) prüfen. Das Verhalten bei [historischen TXID-Duplikaten auf einer Seitengrenze](DECISIONS.md#esplora-input-auflösung) ist ein eigener Prüffall.
-- Den gewählten öffentlichen Dienst als vorkonfigurierten Anbieter im [Desktop-Start](DECISIONS.md#analyseablauf-und-desktop-start) anbieten. Über die eigene Esplora-URL ist der Dienst bereits nutzbar.

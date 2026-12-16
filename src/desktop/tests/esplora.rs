@@ -113,13 +113,12 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
                     reply(stream, response(path));
                 },
                 |second_url| {
-                    let mut app = build_app_with_providers(
-                        crate::example_provider(),
-                        [
-                            esplora_provider("Anbieter A", first_url),
-                            esplora_provider("Anbieter B", second_url),
-                        ],
-                    );
+                    let mut app = build_app_with_providers([
+                        DataProvider::offline_example(),
+                        esplora_provider("Anbieter A", first_url),
+                        esplora_provider("Anbieter B", second_url),
+                    ]);
+                    select_provider(&mut app, DataProvider::OFFLINE_LABEL);
                     app.set_size(vec2(500.0, 360.0));
                     app.run();
                     super::load_history(&mut app);
@@ -432,7 +431,8 @@ fn custom_url_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
                     reply(stream, response(path));
                 },
                 |second_url| {
-                    let mut app = build_app_with_provider(crate::example_provider());
+                    let mut app = app_harness(|context| crate::create_app(context).unwrap());
+                    select_provider(&mut app, DataProvider::OFFLINE_LABEL);
                     app.set_size(vec2(500.0, 360.0));
                     app.run();
                     edit_custom_url(&mut app, "ftp://example.test/api");
@@ -443,11 +443,14 @@ fn custom_url_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
                         .rect();
                     let apply = app.get_by_label(settings::APPLY).rect();
                     let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(500.0, 360.0));
-                    assert!(viewport.contains_rect(error.union(apply)));
+                    assert!(
+                        viewport.contains_rect(error.union(apply)),
+                        "error {error:?}, apply {apply:?}"
+                    );
                     assert!(error.bottom() < apply.top());
                     app.key_press(egui::Key::Escape);
                     app.run();
-                    app.get_by_label(crate::OFFLINE_PROVIDER);
+                    app.get_by_label(DataProvider::OFFLINE_LABEL);
                     assert!(app.query_by_label(settings::API_URL).is_none());
 
                     apply_custom_url(&mut app, first_url);
@@ -513,7 +516,7 @@ fn edit_custom_url(app: &mut Harness<'_, ExplorerApp>, endpoint: &str) {
     app.get_by_role_and_label(Role::Button, settings::TITLE)
         .click();
     app.run();
-    app.get_by_role_and_label(Role::RadioButton, settings::CUSTOM_PROVIDER)
+    app.get_by_role_and_label(Role::RadioButton, DataProvider::CUSTOM_LABEL)
         .click();
     app.run();
     app.get_by_role_and_label(Role::TextInput, settings::API_URL)
@@ -547,25 +550,14 @@ fn confirm_custom_url(
 }
 
 fn esplora_app(base_url: &str) -> Harness<'static, ExplorerApp> {
-    build_app_with_provider(esplora_provider("Esplora", base_url))
-}
-
-fn select_provider(app: &mut Harness<'_, ExplorerApp>, provider: &str) {
-    app.get_by_role_and_label(Role::Button, settings::TITLE)
+    let mut app = build_app_with_providers([esplora_provider("Esplora", base_url)]);
+    select_provider(&mut app, "Esplora");
+    app.get_by_role_and_label(Role::TextInput, "Mainnet-Adresse")
         .click();
     app.run();
-    app.get_by_role_and_label(Role::RadioButton, provider)
-        .click();
+    app.event(egui::Event::Text(example::ADDRESS.to_owned()));
     app.run();
-    assert_eq!(
-        app.get_by_role_and_label(Role::RadioButton, provider)
-            .accesskit_node()
-            .toggled(),
-        Some(egui::accesskit::Toggled::True)
-    );
-    app.get_by_role_and_label(Role::Button, settings::APPLY)
-        .click();
-    app.run();
+    app
 }
 
 fn esplora_provider(label: &str, base_url: &str) -> DataProvider {

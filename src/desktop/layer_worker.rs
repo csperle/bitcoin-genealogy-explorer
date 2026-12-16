@@ -83,8 +83,7 @@ impl LayerWorker {
                     };
                     let result = catch_unwind(AssertUnwindSafe(|| {
                         if source.is_none() {
-                            let mut inputs = provider.inputs.lock().expect("provider inputs lock");
-                            source = inputs(analysis.cutoff()).ok();
+                            source = provider.input_source(analysis.cutoff()).ok();
                         }
                         let Some(source) = source.as_deref_mut() else {
                             return LayerEvent::SourceUnavailable;

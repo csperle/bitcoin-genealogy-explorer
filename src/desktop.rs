@@ -4,14 +4,14 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::TryRecvError,
 };
-use std::time::Duration;
 
 use bitcoin_genealogy_explorer::{
-    Analysis, AnalysisHistorySource, AnalysisStart, AnalysisStartProgress, ChainCutoff,
-    HistoryIssue, HistoryProgress, HistoryStatus, MainnetAddressError, Source,
-    esplora::{Esplora, EsploraInputSource, HttpTransport},
+    Analysis, AnalysisStart, AnalysisStartProgress, ChainCutoff, HistoryIssue, HistoryProgress,
+    HistoryStatus, MainnetAddressError,
 };
 use eframe::egui;
+
+use crate::data_provider::DataProvider;
 
 mod analysis_statistics;
 mod analysis_view;
@@ -66,53 +66,6 @@ fn load_icon_texture(
     )
 }
 
-type InputSourceFactory = dyn FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> + Send;
-
-pub(crate) struct DataProvider {
-    label: String,
-    online_endpoint: Option<String>,
-    example_data: bool,
-    history: Mutex<Box<dyn AnalysisHistorySource + Send>>,
-    inputs: Mutex<Box<InputSourceFactory>>,
-}
-
-impl DataProvider {
-    pub(crate) fn new(
-        label: impl Into<String>,
-        online_endpoint: Option<String>,
-        history: impl AnalysisHistorySource + Send + 'static,
-        inputs: impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> + Send + 'static,
-    ) -> Self {
-        Self {
-            label: label.into(),
-            online_endpoint,
-            example_data: false,
-            history: Mutex::new(Box::new(history)),
-            inputs: Mutex::new(Box::new(inputs)),
-        }
-    }
-
-    pub(crate) fn with_example_data(mut self) -> Self {
-        self.example_data = true;
-        self
-    }
-
-    fn esplora(label: &str, endpoint: &str) -> std::io::Result<Self> {
-        const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-        let transport = HttpTransport::new(endpoint.trim(), REQUEST_TIMEOUT)?;
-        let endpoint = transport.base_url().trim_end_matches('/').to_owned();
-        Ok(Self::new(
-            label,
-            Some(endpoint.clone()),
-            Esplora::new(transport),
-            move |cutoff| {
-                let transport = HttpTransport::new(&endpoint, REQUEST_TIMEOUT)?;
-                Ok(Box::new(EsploraInputSource::new(transport, cutoff)))
-            },
-        ))
-    }
-}
-
 enum HistoryLoad {
     Idle,
     Running {
@@ -159,7 +112,6 @@ pub(crate) struct ExplorerApp {
 impl ExplorerApp {
     pub(crate) fn new(
         context: &egui::Context,
-        initial_address: &str,
         provider: DataProvider,
         additional_providers: impl IntoIterator<Item = DataProvider>,
     ) -> Self {
@@ -179,7 +131,7 @@ impl ExplorerApp {
         };
         let provider = Arc::new(provider);
         Self {
-            address: initial_address.to_owned(),
+            address: String::new(),
             providers: std::iter::once(Arc::clone(&provider))
                 .chain(additional_providers.into_iter().map(Arc::new))
                 .collect(),
@@ -224,8 +176,7 @@ impl ExplorerApp {
         self.address_error = None;
         let provider = Arc::clone(&self.configured_provider);
         if provider
-            .online_endpoint
-            .as_ref()
+            .online_endpoint()
             .is_some_and(|endpoint| !self.acknowledged_endpoints.contains(endpoint))
         {
             self.pending_start = Some((request, provider));
@@ -238,16 +189,13 @@ impl ExplorerApp {
         let Some((_, provider)) = &self.pending_start else {
             return;
         };
-        let endpoint = provider
-            .online_endpoint
-            .as_deref()
-            .expect("online provider");
-        if let Some(confirmed) = privacy_notice::show(ui, &provider.label, endpoint)
+        let endpoint = provider.online_endpoint().expect("online provider");
+        if let Some(confirmed) = privacy_notice::show(ui, provider.label(), endpoint)
             && let Some((request, provider)) = self.pending_start.take()
         {
             if confirmed {
                 self.acknowledged_endpoints
-                    .extend(provider.online_endpoint.clone());
+                    .extend(provider.online_endpoint().map(str::to_owned));
                 self.start_history(request, provider);
             }
             ui.ctx().request_repaint();
@@ -262,7 +210,7 @@ impl ExplorerApp {
         let endpoint = self
             .custom_provider
             .as_ref()
-            .and_then(|provider| provider.online_endpoint.as_deref());
+            .and_then(|provider| provider.online_endpoint());
         self.settings = Some(settings::Dialog::new(preset, endpoint, self.block_explorer));
     }
 
@@ -274,7 +222,14 @@ impl ExplorerApp {
             settings::Action::KeepOpen => return,
             settings::Action::Cancel => {}
             settings::Action::ApplyPreset(index, explorer) => {
-                self.configured_provider = Arc::clone(&self.providers[index]);
+                let provider = &self.providers[index];
+                if !Arc::ptr_eq(provider, &self.configured_provider)
+                    && let Some(address) = provider.example_address()
+                {
+                    self.address = address.to_owned();
+                    self.address_error = None;
+                }
+                self.configured_provider = Arc::clone(provider);
                 self.block_explorer = explorer;
             }
             settings::Action::ApplyCustom(provider, explorer) => {
@@ -567,10 +522,10 @@ impl ExplorerApp {
         match cutoff {
             Some(block) => format!(
                 "{}  ·  Stichtag: Block {}",
-                provider.label,
+                provider.label(),
                 output_format::number(block.height)
             ),
-            None => provider.label.clone(),
+            None => provider.label().to_owned(),
         }
     }
 }
@@ -612,7 +567,10 @@ impl eframe::App for ExplorerApp {
 
                 if let Some(analysis) = &self.analysis {
                     let explorer = self.run_provider.as_ref().and_then(|provider| {
-                        (!provider.example_data).then_some(self.block_explorer)
+                        provider
+                            .example_address()
+                            .is_none()
+                            .then_some(self.block_explorer)
                     });
                     let requested_layer = analysis_view::show(
                         ui,

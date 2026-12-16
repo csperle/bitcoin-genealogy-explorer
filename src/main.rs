@@ -1,18 +1,19 @@
 use eframe::egui;
 
+mod data_provider;
 mod desktop;
 mod example;
 
-use desktop::{DataProvider, ExplorerApp};
-use example::ExampleSource;
+use data_provider::DataProvider;
+use desktop::ExplorerApp;
 
-const OFFLINE_PROVIDER: &str = "Offline-Beispieldaten";
-
-fn example_provider() -> DataProvider {
-    DataProvider::new(OFFLINE_PROVIDER, None, ExampleSource::default(), |_| {
-        Ok(Box::new(ExampleSource::default()))
-    })
-    .with_example_data()
+fn create_app(context: &egui::Context) -> std::io::Result<ExplorerApp> {
+    let (default_provider, additional_providers) = DataProvider::presets()?;
+    Ok(ExplorerApp::new(
+        context,
+        default_provider,
+        additional_providers,
+    ))
 }
 
 fn main() -> eframe::Result {
@@ -27,10 +28,6 @@ fn main() -> eframe::Result {
                 .with_min_inner_size([500.0, 360.0]),
             ..Default::default()
         },
-        Box::new(|creation| {
-            let app =
-                ExplorerApp::new(&creation.egui_ctx, example::ADDRESS, example_provider(), []);
-            Ok(Box::new(app))
-        }),
+        Box::new(|creation| Ok(Box::new(create_app(&creation.egui_ctx)?))),
     )
 }

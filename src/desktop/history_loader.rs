@@ -43,7 +43,7 @@ impl HistoryLoader {
                 } in pending
                 {
                     let Ok(analysis) = catch_unwind(AssertUnwindSafe(|| {
-                        let mut history = provider.history.lock().expect("provider history lock");
+                        let mut history = provider.history();
                         request.load_cancellable(&mut **history, &cancelled, |progress| {
                             if updates.send(HistoryEvent::Progress(progress)).is_ok() {
                                 context.request_repaint();

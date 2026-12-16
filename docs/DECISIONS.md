@@ -42,7 +42,7 @@ Beim Blockstream-Test am 15. Dezember 2026 lieferten die blockbezogenen Coinbase
 
 ## Analyseablauf und Desktop-Start
 
-Der [Desktop-Einstieg](../src/main.rs) übergibt der [Desktop-App](../src/desktop.rs) den voreingestellten Anbieter, allfällige weitere Anbieter und die Startadresse. Der [lokale Adapter](../src/example.rs) liefert den festen Beispielstichtag, die Historie und die Input-Auflösung aus demselben Datensatz. Für andere gültige Adressen ist die Abdeckung im Offline-Beispiel nicht überprüfbar.
+Der [Desktop-Einstieg](../src/main.rs) übernimmt die Auswahl der [Datenanbieter](SPEC.md#14-datenanbieter) aus [`DataProvider`](../src/data_provider.rs). Der Typ kapselt Anzeigenamen, URLs und die Einrichtung der Quellen. Voreingestellte und eigene Esplora-Anbieter verwenden dieselbe Transportkonfiguration. Der [lokale Datensatz](../src/example.rs) liefert den Beispielstichtag, die Historie und die Input-Auflösung. Seine Beispieladresse dient der [Desktop-App](../src/desktop.rs) beim Anbieterwechsel zugleich als Kennzeichen für synthetische Daten. Für andere gültige Adressen ist die Abdeckung im Offline-Beispiel nicht überprüfbar.
 
 Der [fensterlose Analyseablauf](../src/analysis.rs) hält die Adresse, den Stichtag, den zeitlichen Bezugspunkt für das Output-Alter, den Historienstatus und den Graphen. Er stellt auch vorläufige Outputs lesend bereit und prüft bei jedem Layer-Befehl die Freigabe. Graph und Quellen werden über Bibliothekstypen und die vorhandenen Quellenschnittstellen verwendet. [Vollständigkeit der Adresshistorie](SPEC.md#121-vollständigkeit-der-adresshistorie)
 

@@ -9,7 +9,8 @@ use std::{
 };
 
 use bitcoin_genealogy_explorer::{
-    AddressHistory, AddressHistorySource, HistoricalTransaction, OpenReason, OutPoint, Output,
+    AddressHistory, AddressHistorySource, AnalysisHistorySource, HistoricalTransaction, OpenReason,
+    OutPoint, Output, Source,
 };
 use egui::{Role, vec2};
 
@@ -69,32 +70,53 @@ fn build_app_with_cutoff(
     history: impl AnalysisHistorySource + Send + 'static,
     ancestry: impl FnMut(ChainCutoff) -> std::io::Result<Box<dyn Source>> + Send + 'static,
 ) -> Harness<'static, ExplorerApp> {
-    build_app_with_provider(DataProvider::new(
-        crate::OFFLINE_PROVIDER,
-        None,
-        history,
-        ancestry,
-    ))
-}
-
-fn build_app_with_provider(provider: DataProvider) -> Harness<'static, ExplorerApp> {
-    build_app_with_providers(provider, [])
+    let provider = DataProvider::new(DataProvider::OFFLINE_LABEL, None, history, ancestry)
+        .with_example_address(example::ADDRESS);
+    let mut app = build_app_with_providers([provider]);
+    select_provider(&mut app, DataProvider::OFFLINE_LABEL);
+    app
 }
 
 fn build_app_with_providers(
-    provider: DataProvider,
     additional_providers: impl IntoIterator<Item = DataProvider>,
+) -> Harness<'static, ExplorerApp> {
+    app_harness(|context| {
+        ExplorerApp::new(
+            context,
+            DataProvider::blockstream().unwrap(),
+            additional_providers,
+        )
+    })
+}
+
+fn app_harness(
+    create: impl FnOnce(&egui::Context) -> ExplorerApp,
 ) -> Harness<'static, ExplorerApp> {
     Harness::builder()
         .with_size(vec2(850.0, 620.0))
-        .build_eframe(|creation| {
-            ExplorerApp::new(
-                &creation.egui_ctx,
-                example::ADDRESS,
-                provider,
-                additional_providers,
-            )
-        })
+        .build_eframe(|creation| create(&creation.egui_ctx))
+}
+
+fn select_provider(app: &mut Harness<'_, ExplorerApp>, provider: &str) {
+    app.get_by_role_and_label(Role::Button, settings::TITLE)
+        .click();
+    app.run();
+    app.get_by_role_and_label(Role::RadioButton, provider)
+        .scroll_to_me();
+    app.run();
+    app.get_by_role_and_label(Role::RadioButton, provider)
+        .click();
+    app.run();
+    assert_eq!(
+        app.get_by_role_and_label(Role::RadioButton, provider)
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::True),
+        "{provider} should be selected"
+    );
+    app.get_by_role_and_label(Role::Button, settings::APPLY)
+        .click();
+    app.run();
 }
 
 fn example_inputs(_cutoff: ChainCutoff) -> std::io::Result<Box<dyn Source>> {
@@ -644,9 +666,56 @@ fn shows_verified_history_progress_and_keeps_cancelled_partial_outputs() {
 }
 
 fn example_harness() -> Harness<'static, ExplorerApp> {
-    let mut app = build_app_with_provider(crate::example_provider());
+    let mut app = app_harness(|context| crate::create_app(context).unwrap());
+    select_provider(&mut app, DataProvider::OFFLINE_LABEL);
     load_history(&mut app);
     app
+}
+
+#[test]
+fn starts_with_blockstream_and_fills_the_address_when_switching_to_example_data() {
+    let mut app = app_harness(|context| crate::create_app(context).unwrap());
+    let endpoint = "https://blockstream.info/api";
+    app.get_by_label("Blockstream");
+    assert!(app.state().address.is_empty());
+    assert!(app.state().analysis.is_none());
+    assert!(matches!(app.state().history_load, HistoryLoad::Idle));
+
+    app.get_by_role_and_label(Role::Button, settings::TITLE)
+        .click();
+    app.run();
+    assert_eq!(
+        app.get_by_role_and_label(Role::RadioButton, "Blockstream")
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+    app.get_by_label(endpoint);
+    app.get_by_role_and_label(Role::RadioButton, DataProvider::OFFLINE_LABEL)
+        .click();
+    app.run();
+    assert!(app.state().address.is_empty());
+    app.get_by_role_and_label(Role::Button, "Abbrechen").click();
+    app.run();
+    assert!(app.state().address.is_empty());
+
+    submit_history(&mut app);
+    app.run();
+    app.get_by_label("Ungültige Bitcoin-Adresse.");
+    select_provider(&mut app, DataProvider::OFFLINE_LABEL);
+    assert_eq!(app.state().address, example::ADDRESS);
+    assert!(app.query_by_label("Ungültige Bitcoin-Adresse.").is_none());
+    assert!(app.state().analysis.is_none());
+    load_history(&mut app);
+    app.get_by_label(ROOT_A);
+    app.get_by_label(ROOT_B);
+
+    select_provider(&mut app, "Blockstream");
+    submit_history(&mut app);
+    app.run();
+    app.get_by_label(privacy_notice::TITLE);
+    app.get_by_label(endpoint);
+    assert!(matches!(app.state().history_load, HistoryLoad::Idle));
 }
 
 #[test]
@@ -663,13 +732,13 @@ fn shows_offline_provider_and_settings_at_supported_window_sizes() {
         app.run();
 
         let provider = app
-            .get_by_role_and_label(Role::RadioButton, crate::OFFLINE_PROVIDER)
+            .get_by_role_and_label(Role::RadioButton, DataProvider::OFFLINE_LABEL)
             .rect();
         let done = app.get_by_role_and_label(Role::Button, settings::APPLY);
         assert!(provider.bottom() < done.rect().top());
         let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
         assert!(viewport.contains_rect(provider.union(done.rect())));
-        app.get_by_role_and_label(Role::RadioButton, settings::CUSTOM_PROVIDER);
+        app.get_by_role_and_label(Role::RadioButton, DataProvider::CUSTOM_LABEL);
         assert!(app.query_by_label(settings::API_URL).is_none());
         let explorer = app.get_by_role_and_label(Role::ComboBox, settings::BLOCK_EXPLORER);
         assert_eq!(

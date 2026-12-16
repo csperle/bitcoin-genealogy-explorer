@@ -427,7 +427,9 @@ Die Anwendung soll auf eine vollständige Rückverfolgung ausgelegt sein, auch w
 
 Der Benutzer kann den Datenanbieter in den Einstellungen ändern. Beim Start eines neuen Online-Analyselaufs übernimmt die Anwendung die aktuelle Einstellung. Alle Abfragen des Laufs gehen an diesen Anbieter, auch wenn der Benutzer die Einstellung während des Laufs ändert oder eine unterbrochene Untersuchung fortsetzt.
 
-Die Einstellungen bieten die eingebauten Offline-Beispieldaten und einen eigenen Esplora-Anbieter an. Für den eigenen Anbieter gibt der Benutzer die HTTP(S)-Basis-URL der API ein. Die App prüft das Format beim Übernehmen und verwendet die Auswahl für neue Läufe derselben Sitzung. Ein ungültiger Eintrag lässt die bisherige Einstellung bestehen.
+Beim Programmstart ist Blockstream mit der Esplora-API `https://blockstream.info/api/` ausgewählt und das Adressfeld ist leer. In den Einstellungen stehen zusätzlich die eingebauten Offline-Beispieldaten und ein eigener Esplora-Anbieter zur Wahl. Beim Wechsel auf Offline-Beispieldaten füllt «Übernehmen» das Adressfeld mit der Beispieladresse. Der Benutzer startet die Analyse über «Historie laden».
+
+Für den eigenen Anbieter gibt der Benutzer die HTTP(S)-Basis-URL der API ein. Die App prüft das Format beim Übernehmen und verwendet die Auswahl für neue Läufe derselben Sitzung. Ein ungültiger Eintrag lässt die bisherige Einstellung bestehen.
 
 «Blockchain-Explorer» ist eine eigene Auswahl in den Einstellungen. mempool.space ist der Standard und der einzige angebotene Explorer. Die Auswahl gilt nach «Übernehmen» für [Explorer-Links](#62-interaktionsmöglichkeiten) der laufenden Programmsitzung, auch im bereits geöffneten Lauf.
 
@@ -508,7 +510,8 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Ein Quellenabruf für einen Input liefert einen Treffer oberhalb der Stichtagshöhe oder ohne Bestätigung | Der Input bleibt offen. Der Treffer erzeugt weder Knoten noch Kante |
 | Neuer Lauf für dieselbe oder eine andere Adresse | Beim Start verschwindet der bisherige Graph samt Auswahl und Ansichtsposition. Der neue Lauf erhält seinen eigenen Stichtagsblock und Altersbezugspunkt und ermittelt Layer 0 neu |
 | Der Abruf für einen neuen Lauf schlägt fehl oder wird abgebrochen | Die Ansicht zeigt den Fehler oder Abbruch und die gegebenenfalls bereits ermittelten Outputs des neuen Laufs |
-| Anwendung nach einer Analyse schliessen und erneut öffnen | Eine Analyse startet erst nach Benutzereingabe und beginnt mit der Ermittlung von Layer 0 |
+| Anwendung starten oder nach einer Analyse erneut öffnen | Blockstream ist in den Einstellungen ausgewählt, das Adressfeld ist leer und es läuft keine Analyse |
+| In den Einstellungen auf Offline-Beispieldaten wechseln | «Übernehmen» füllt das Adressfeld mit der Beispieladresse. «Historie laden» zeigt die Ausgangs-Outputs des Referenzgraphs |
 | Fortsetzen einer unterbrochenen Untersuchung im selben Lauf | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
 | Blockierter Esplora-Abruf in einem Layer-Schritt | Die jeweils laufende Phase ist sichtbar und der Output-Zähler bleibt bis zum Ende des Bearbeitungsversuchs gleich. Nach Abbruch und Fortsetzen ergibt sich derselbe Graph wie im ununterbrochenen Lauf |
 | Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen. Die Coinbase des Offline-Referenzgraphs erscheint nach dem zweiten Layer-Schritt einmal unter 2024 und einmal in der Epoche ab Block 840’000 |
