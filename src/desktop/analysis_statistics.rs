@@ -3,6 +3,7 @@ use chrono::{DateTime, Utc};
 use eframe::egui::{self, Align, Color32, Layout, Rect, RichText, Sense, pos2, vec2};
 
 use super::{
+    display_time::DisplayTimeZone,
     layer_worker::LayerTrace,
     output_format::{UNKNOWN, age_at, btc, number},
     theme,
@@ -14,7 +15,13 @@ pub(super) fn toggle(ui: &mut egui::Ui, open: &mut bool) {
     }
 }
 
-pub(super) fn show_modal(ui: &egui::Ui, analysis: &Analysis, trace: &LayerTrace, open: &mut bool) {
+pub(super) fn show_modal(
+    ui: &egui::Ui,
+    analysis: &Analysis,
+    trace: &LayerTrace,
+    open: &mut bool,
+    time_zone: &DisplayTimeZone,
+) {
     let screen = ui.ctx().content_rect();
     let modal = egui::Modal::new(ui.scope_id().with("analysis_statistics"))
         .frame(theme::panel(theme::SURFACE))
@@ -22,7 +29,7 @@ pub(super) fn show_modal(ui: &egui::Ui, analysis: &Analysis, trace: &LayerTrace,
             contents.set_style(ui.style().clone());
             contents.set_width((screen.width() - 52.0).min(410.0));
             contents.set_max_height(screen.height() - 58.0);
-            show(contents, analysis, trace, true)
+            show(contents, analysis, trace, true, time_zone)
         });
     *open = !(modal.inner || modal.should_close());
 }
@@ -32,6 +39,7 @@ pub(super) fn show(
     analysis: &Analysis,
     trace: &LayerTrace,
     dismissible: bool,
+    time_zone: &DisplayTimeZone,
 ) -> bool {
     let closed = ui
         .horizontal(|ui| {
@@ -161,13 +169,13 @@ pub(super) fn show(
             );
 
             theme::detail_section(ui, "Coinbase-Herkunft", false, |ui| {
-                show_coinbase(ui, analysis)
+                show_coinbase(ui, analysis, time_zone)
             });
         });
     closed
 }
 
-fn show_coinbase(ui: &mut egui::Ui, analysis: &Analysis) {
+fn show_coinbase(ui: &mut egui::Ui, analysis: &Analysis, time_zone: &DisplayTimeZone) {
     let statistics = analysis.statistics();
     let total = statistics.coinbase_transactions;
     row(ui, "Coinbase-Transaktionen", &number(total), None);
@@ -193,8 +201,20 @@ fn show_coinbase(ui: &mut egui::Ui, analysis: &Analysis) {
             .inner_margin(8)
             .show(ui, |ui| {
                 ui.columns(2, |columns| {
-                    dated_origin(&mut columns[0], "Älteste Coinbase", oldest, reference);
-                    dated_origin(&mut columns[1], "Jüngste Coinbase", youngest, reference);
+                    dated_origin(
+                        &mut columns[0],
+                        "Älteste Coinbase",
+                        oldest,
+                        reference,
+                        time_zone,
+                    );
+                    dated_origin(
+                        &mut columns[1],
+                        "Jüngste Coinbase",
+                        youngest,
+                        reference,
+                        time_zone,
+                    );
                 });
             });
     }
@@ -225,12 +245,19 @@ fn show_coinbase(ui: &mut egui::Ui, analysis: &Analysis) {
     }
 }
 
-fn dated_origin(ui: &mut egui::Ui, label: &str, origin: DatedCoinbase, reference: DateTime<Utc>) {
+fn dated_origin(
+    ui: &mut egui::Ui,
+    label: &str,
+    origin: DatedCoinbase,
+    reference: DateTime<Utc>,
+    time_zone: &DisplayTimeZone,
+) {
     let time = DateTime::from_timestamp(i64::from(origin.block_time), 0)
         .expect("every u32 Unix timestamp has a UTC date");
     ui.weak(label);
-    ui.strong(time.format("%d.%m.%Y").to_string());
-    ui.label(time.format("%H:%M:%S UTC").to_string());
+    let (date, clock_time) = time_zone.date_and_time(origin.block_time);
+    ui.strong(date);
+    ui.label(clock_time);
     ui.weak(format!("Block {}", number(origin.block_height)));
     ui.label(age_at(time, reference));
 }

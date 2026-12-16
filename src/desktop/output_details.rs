@@ -2,7 +2,7 @@ use bitcoin_genealogy_explorer::{Analysis, Inspection, Node, OpenReason, PathSta
 use eframe::egui::{self, RichText};
 
 use super::{
-    BlockExplorer,
+    DisplayOptions,
     graph_layout::EdgeCounts,
     output_format::{self, UNKNOWN, number, quantity},
     theme::{self, detail_section},
@@ -14,7 +14,7 @@ pub(super) fn show(
     selected: Option<(&Node, EdgeCounts)>,
     paths: Option<&PathStatistics>,
     dismissible: bool,
-    explorer: Option<BlockExplorer>,
+    display: DisplayOptions<'_>,
 ) -> bool {
     let closed = ui
         .horizontal(|ui| {
@@ -37,7 +37,7 @@ pub(super) fn show(
             .min_scrolled_height(0.0)
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                show_details(ui, analysis, node, edges, paths, explorer)
+                show_details(ui, analysis, node, edges, paths, display)
             });
     } else {
         ui.weak("Wähle einen Output im Graphen aus.");
@@ -51,7 +51,7 @@ fn show_details(
     node: &Node,
     edges: EdgeCounts,
     paths: Option<&PathStatistics>,
-    explorer: Option<BlockExplorer>,
+    display: DisplayOptions<'_>,
 ) {
     ui.spacing_mut().item_spacing.y = 2.0;
     ui.spacing_mut().interact_size.y = 24.0;
@@ -60,7 +60,7 @@ fn show_details(
         show_output(ui, analysis, node, edges)
     });
     detail_section(ui, "Transaktion und Block", false, |ui| {
-        show_transaction(ui, analysis, node, explorer)
+        show_transaction(ui, analysis, node, display)
     });
     detail_section(ui, "Untersuchungsstatus", true, |ui| {
         show_inspection(ui, node, edges)
@@ -141,12 +141,12 @@ fn show_transaction(
     ui: &mut egui::Ui,
     analysis: &Analysis,
     node: &Node,
-    explorer: Option<BlockExplorer>,
+    display: DisplayOptions<'_>,
 ) {
     let output = &node.output;
     let metadata = &output.metadata;
     copyable(ui, "Transaktions-ID", hex::encode(output.txid));
-    if let Some(explorer) = explorer {
+    if let Some(explorer) = display.explorer {
         let links = explorer.output_links(output);
         if let Some(url) = links.transaction {
             ui.hyperlink_to(format!("Transaktion in {} öffnen", explorer.label()), url);
@@ -179,8 +179,12 @@ fn show_transaction(
     field(
         ui,
         "Blockdatum und -zeit",
-        block_time
-            .map(|time| time.format("%d.%m.%Y · %H:%M:%S UTC").to_string())
+        metadata
+            .block_time
+            .map(|seconds| {
+                let (date, time) = display.time_zone.date_and_time(seconds);
+                format!("{date} · {time}")
+            })
             .unwrap_or_else(|| UNKNOWN.to_owned()),
     );
     field(

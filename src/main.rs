@@ -6,10 +6,14 @@ mod example;
 mod preferences;
 
 use data_provider::ProviderCatalog;
-use desktop::ExplorerApp;
+use desktop::{DisplayTimeZone, ExplorerApp};
 
 fn create_app(context: &egui::Context) -> std::io::Result<ExplorerApp> {
-    Ok(ExplorerApp::new(context, ProviderCatalog::built_in()?))
+    Ok(ExplorerApp::new(
+        context,
+        ProviderCatalog::built_in()?,
+        DisplayTimeZone::system(),
+    ))
 }
 
 fn main() -> eframe::Result {

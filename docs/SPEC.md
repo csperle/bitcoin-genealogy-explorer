@@ -423,6 +423,10 @@ Daraus ergeben sich folgende Anforderungen:
 
 Die Anwendung soll auf eine vollständige Rückverfolgung ausgelegt sein, auch wenn diese aufgrund der öffentlichen Datenquelle nicht bei jeder Adresse praktisch erreichbar ist.
 
+### 13.1 Anzeige der Systemzeitzone
+
+Die Desktop-App ermittelt beim Start die Systemzeitzone. Sie zeigt Blockdaten und Uhrzeiten im Graphen, in den Output-Details und in der Coinbase-Statistik in dieser Zeitzone an. Uhrzeiten erscheinen im 24-Stunden-Format `HH:MM`. Bei der Umrechnung berücksichtigt die App Sommer- und Winterzeit am jeweiligen Zeitstempel. Die Einstellungen zeigen die verwendete Zeitzone schreibgeschützt an. Kann die Systemzeitzone nicht ermittelt werden, verwendet die Anzeige UTC und kennzeichnet die Ersatzzeitzone in den Einstellungen. Für die Coinbase-Jahresverteilung gelten die [UTC-Jahresgrenzen](#82-coinbase-herkunft).
+
 ## 14. Datenanbieter
 
 Der Benutzer kann den Datenanbieter in den Einstellungen ändern. Beim Start eines neuen Online-Analyselaufs übernimmt die Anwendung die aktuelle Einstellung. Alle Abfragen des Laufs gehen an diesen Anbieter, auch wenn der Benutzer die Einstellung während des Laufs ändert oder eine unterbrochene Untersuchung fortsetzt.
@@ -516,6 +520,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Fortsetzen einer unterbrochenen Untersuchung im selben Lauf | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
 | Blockierter Esplora-Abruf in einem Layer-Schritt | Die jeweils laufende Phase ist sichtbar und der Output-Zähler bleibt bis zum Ende des Bearbeitungsversuchs gleich. Nach Abbruch und Fortsetzen ergibt sich derselbe Graph wie im ununterbrochenen Lauf |
 | Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen. Die Coinbase des Offline-Referenzgraphs erscheint nach dem zweiten Layer-Schritt einmal unter 2024 und einmal in der Epoche ab Block 840’000 |
+| Systemzeitzone `Pacific/Honolulu` | Die Einstellungen zeigen die Zeitzone schreibgeschützt. Der Graph zeigt das Coinbase-Blockdatum 19.04.2024. In den Output-Details und in der Statistik erscheint dazu die Uhrzeit `14:09` |
 | Coinbase-Extremwerte bei fehlenden oder nicht mit der Blockhöhe ansteigenden Zeitstempeln | Die zeitlichen Extremwerte verwenden die bekannten Blockzeiten. Alle erreichten Coinbase-Vorkommen gehen in die Blockhöhengrenzen ein. Im Offline-Referenzgraph stimmen nach dem zweiten Layer-Schritt beide zeitlichen Extremwerte überein und beide Blockhöhengrenzen zeigen 840’000 |
 | Vollständige Rückverfolgung | Alle Endpunkte des ermittelten Graphen sind Coinbase-Outputs, sämtliche Nicht-Coinbase-Knoten sind untersucht und alle Input-Referenzen sind aufgelöst |
 | Wechsel des Datenanbieters in den Einstellungen während eines Laufs | Der aktuelle Lauf verwendet seinen bisherigen Anbieter auch beim Fortsetzen. Der nächste neu gestartete Online-Lauf verwendet den neu eingestellten Anbieter innerhalb derselben Programmsitzung |

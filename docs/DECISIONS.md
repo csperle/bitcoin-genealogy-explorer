@@ -58,6 +58,10 @@ Die [Esplora-Input-Quelle](../src/esplora/ancestry_source.rs) meldet die Abrufph
 
 Die App hält `AppSettings` für die laufende Sitzung. Weitere Optionen können den typisierten Einstellungen hinzugefügt werden. Wenn Einstellungen über Neustarts erhalten bleiben sollen, kann der Desktop-Einstieg sie aus einem versionierten Speicherformat laden und die App sie nach erfolgreicher Übernahme speichern. Das Speicherformat verwendet stabile Kennungen und Standardwerte für später hinzugefügte Felder. Der Dialog arbeitet weiterhin mit Einstellungswerten, während der Katalog die gewählte Anbieterinstanz bereitstellt.
 
+### Systemzeitzone der Anzeige
+
+Für die [lokale Anzeige der Blockzeiten](SPEC.md#131-anzeige-der-systemzeitzone) liest der Desktop-Einstiegspunkt mit Jiff die Linux-Systemzeitzone und übergibt sie als Wert an die Oberfläche. Jiff verwendet die Systemdaten für zeitspezifische UTC-Versätze. Die Umrechnung bleibt auf die Desktop-Darstellung beschränkt, sodass fachliche Zeitstempel, Altersdauern und Jahressummen auf derselben Basis berechnet werden.
+
 ### Anbieterbindung pro Lauf
 
 Beim eigenen Esplora-Anbieter validiert der HTTP-Transport die API-Basis-URL bei der Einrichtung. Er akzeptiert HTTP(S)-URLs ohne Zugangsdaten, Query oder Fragment. Die normalisierte URL bindet Historien- und Input-Quelle an denselben Endpunkt und dient als Schlüssel für die Datenschutzbestätigung. Der Anwendungskopf zeigt für einen begonnenen Lauf weiterhin dessen Anbieter und, sobald er feststeht, den Stichtag.

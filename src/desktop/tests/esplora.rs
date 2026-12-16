@@ -551,6 +551,7 @@ fn configures_a_custom_provider_only_on_apply_and_remembers_its_url() {
                     DataProvider::custom_esplora(endpoint)
                 },
             ),
+            DisplayTimeZone::named("UTC"),
         )
     });
     let endpoint = "https://example.test/api";

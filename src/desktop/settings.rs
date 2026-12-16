@@ -11,6 +11,7 @@ pub(super) const TITLE: &str = "Einstellungen";
 pub(super) const APPLY: &str = "Übernehmen";
 pub(super) const API_URL: &str = "API-Basis-URL";
 pub(super) const BLOCK_EXPLORER: &str = "Blockchain-Explorer";
+pub(super) const TIME_ZONE: &str = "Zeitzone";
 const INVALID_URL: &str =
     "Gib eine vollständige HTTP- oder HTTPS-URL ohne Zugangsdaten, Query oder Fragment ein.";
 
@@ -44,18 +45,26 @@ impl Dialog {
         self.error = Some(error);
     }
 
-    pub(super) fn show(&mut self, ui: &egui::Ui) -> Action {
+    pub(super) fn show(&mut self, ui: &egui::Ui, time_zone: &str) -> Action {
         let modal = egui::Modal::new(ui.scope_id().with("settings"))
-            .frame(theme::panel(theme::SURFACE).inner_margin(16))
+            .frame(theme::panel(theme::SURFACE).inner_margin(egui::Margin::symmetric(16, 8)))
             .backdrop_color(egui::Color32::from_black_alpha(150))
             .show(ui.ctx(), |contents| {
                 contents.set_style(ui.style().clone());
                 contents.set_width((ui.ctx().content_rect().width() - 72.0).min(396.0));
                 contents.spacing_mut().item_spacing.y = 4.0;
-                contents.heading(RichText::new(TITLE).size(20.0).strong());
-                contents.add_space(6.0);
+                contents.horizontal(|ui| {
+                    ui.heading(RichText::new(TITLE).size(20.0).strong());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add(egui::Label::new(format!("{TIME_ZONE} · {time_zone}")).truncate())
+                            .on_hover_text(time_zone);
+                    });
+                });
+                contents.add_space(4.0);
 
-                theme::panel(theme::CANVAS).show(contents, |ui| {
+                let panel =
+                    theme::panel(theme::CANVAS).inner_margin(egui::Margin::symmetric(12, 8));
+                panel.show(contents, |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.label(RichText::new("Datenanbieter").strong());
                     ui.weak("Die Auswahl gilt ab dem nächsten Analyselauf.");
@@ -140,7 +149,7 @@ impl Dialog {
                     });
                 });
 
-                contents.add_space(8.0);
+                contents.add_space(4.0);
                 contents
                     .with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let apply = ui.add(theme::primary(APPLY)).clicked();

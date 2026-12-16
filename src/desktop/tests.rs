@@ -94,6 +94,7 @@ fn build_app_with_providers(
                 additional_providers,
                 DataProvider::custom_esplora,
             ),
+            DisplayTimeZone::named("UTC"),
         )
     })
 }
@@ -715,10 +716,51 @@ fn shows_verified_history_progress_and_keeps_cancelled_partial_outputs() {
 }
 
 fn example_harness() -> Harness<'static, ExplorerApp> {
-    let mut app = app_harness(|context| crate::create_app(context).unwrap());
+    example_harness_in("UTC")
+}
+
+fn example_harness_in(zone: &str) -> Harness<'static, ExplorerApp> {
+    let mut app = app_harness(|context| {
+        ExplorerApp::new(
+            context,
+            ProviderCatalog::built_in().unwrap(),
+            DisplayTimeZone::named(zone),
+        )
+    });
     select_provider(&mut app, DataProvider::OFFLINE_LABEL);
     load_history(&mut app);
     app
+}
+
+#[test]
+fn displays_system_zone_and_local_block_times_across_the_desktop() {
+    let mut app = example_harness_in("Pacific/Honolulu");
+    app.set_size(DEFAULT_WINDOW_SIZE.into());
+    app.run();
+    app.get_by_role_and_label(Role::Button, settings::TITLE)
+        .click();
+    app.run();
+    app.get_by_role_and_label(Role::Label, "Zeitzone · Pacific/Honolulu");
+    app.key_press(egui::Key::Escape);
+    app.run();
+
+    trace_layer(&mut app, FIRST_LAYER);
+    trace_layer(&mut app, SECOND_LAYER);
+    assert!(paints(&app, "Block 840’000 · 19.04.2024"));
+    app.get_by_label(COINBASE).click();
+    app.run();
+    app.get_by_label("Transaktion und Block").click();
+    app.run();
+    app.get_by_label("19.04.2024 · 14:09");
+
+    app.get_by_role_and_label(Role::Button, "Statistik").click();
+    app.run();
+    app.get_by_label("Coinbase-Herkunft").click();
+    app.run();
+    assert_summary(&app, "Älteste Coinbase", "19.04.2024");
+    assert_summary(&app, "Jüngste Coinbase", "19.04.2024");
+    assert_eq!(app.query_all_by_label("14:09").count(), 2);
+    app.get_by_label("Transaktionen nach UTC-Jahr");
 }
 
 #[test]

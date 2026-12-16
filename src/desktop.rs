@@ -19,6 +19,7 @@ use crate::{
 mod analysis_statistics;
 mod analysis_view;
 mod block_explorer;
+mod display_time;
 mod graph_layer_filter;
 mod graph_layout;
 mod graph_minimap;
@@ -36,6 +37,7 @@ mod theme;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use display_time::DisplayTimeZone;
 use graph_view::GraphView;
 use history_loader::{HistoryEvent, HistoryJob, HistoryLoader};
 use layer_worker::{LayerCommand, LayerEvent, LayerRequest, LayerTrace, LayerWorker};
@@ -107,6 +109,7 @@ pub(crate) struct ExplorerApp {
     providers: ProviderCatalog,
     configured_provider: Arc<DataProvider>,
     preferences: AppSettings,
+    time_zone: DisplayTimeZone,
     settings_dialog: Option<settings::Dialog>,
     run_provider: Option<Arc<DataProvider>>,
     acknowledged_endpoints: HashSet<String>,
@@ -124,8 +127,18 @@ pub(crate) struct ExplorerApp {
     layer_trace: LayerTrace,
 }
 
+#[derive(Clone, Copy)]
+struct DisplayOptions<'a> {
+    explorer: Option<BlockExplorer>,
+    time_zone: &'a DisplayTimeZone,
+}
+
 impl ExplorerApp {
-    pub(crate) fn new(context: &egui::Context, providers: ProviderCatalog) -> Self {
+    pub(crate) fn new(
+        context: &egui::Context,
+        providers: ProviderCatalog,
+        time_zone: DisplayTimeZone,
+    ) -> Self {
         let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/title-icon.png"))
             .expect("embedded title icon must be a valid PNG");
         let history_loader = HistoryLoader::new(context.clone()).ok();
@@ -146,6 +159,7 @@ impl ExplorerApp {
             providers,
             configured_provider,
             preferences: AppSettings::new(default_selection),
+            time_zone,
             settings_dialog: None,
             run_provider: None,
             acknowledged_endpoints: HashSet::new(),
@@ -255,7 +269,7 @@ impl ExplorerApp {
         let Some(dialog) = &mut self.settings_dialog else {
             return;
         };
-        match dialog.show(ui) {
+        match dialog.show(ui, self.time_zone.label()) {
             settings::Action::KeepOpen => return,
             settings::Action::Cancel => {}
             settings::Action::Apply(draft) => {
@@ -642,7 +656,10 @@ impl eframe::App for ExplorerApp {
                         &mut self.graph_view,
                         &self.layer_trace,
                         &mut self.statistics_open,
-                        explorer,
+                        DisplayOptions {
+                            explorer,
+                            time_zone: &self.time_zone,
+                        },
                     );
                     if let Some(layer) = requested_layer {
                         self.trace_layer(layer);

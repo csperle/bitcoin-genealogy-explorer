@@ -6,9 +6,9 @@ use eframe::egui::{
 use bitcoin_genealogy_explorer::{Analysis, Ancestry, Inspection, Node, PathStatistics};
 
 use super::{
-    BlockExplorer, analysis_statistics, graph_layer_filter::GraphLayerFilter,
-    graph_layout::GraphLayout, graph_minimap::GraphMinimap, graph_search::GraphSearch,
-    output_details, output_format, theme,
+    DisplayOptions, analysis_statistics, display_time::DisplayTimeZone,
+    graph_layer_filter::GraphLayerFilter, graph_layout::GraphLayout, graph_minimap::GraphMinimap,
+    graph_search::GraphSearch, output_details, output_format, theme,
 };
 
 const NODE_SIZE: Vec2 = vec2(174.0, 82.0);
@@ -69,7 +69,7 @@ impl GraphView {
         ui: &mut egui::Ui,
         analysis: &Analysis,
         dismissible: bool,
-        explorer: Option<BlockExplorer>,
+        display: DisplayOptions<'_>,
     ) -> bool {
         let selected = self.selected.map(|index| {
             (
@@ -83,7 +83,7 @@ impl GraphView {
             selected,
             self.path_statistics.as_ref(),
             dismissible,
-            explorer,
+            display,
         )
     }
 
@@ -192,7 +192,7 @@ impl GraphView {
         analysis: &Analysis,
         compact: bool,
         target: Option<usize>,
-        explorer: Option<BlockExplorer>,
+        display: DisplayOptions<'_>,
     ) {
         let graph = analysis.graph();
         let previous_camera = self.camera;
@@ -263,7 +263,7 @@ impl GraphView {
             self.select(graph, index);
             self.camera.pan += plot.center() - self.node_rect(index, canvas).center();
         }
-        self.paint_graph(ui, &painter, canvas, graph);
+        self.paint_graph(ui, &painter, canvas, graph, display.time_zone);
         if let Some(minimap) = minimap {
             let visible = Rect::from_min_max(
                 self.camera.graph_position(plot.min, canvas),
@@ -306,7 +306,7 @@ impl GraphView {
                     ui.set_style(style);
                     ui.set_width(350.0);
                     ui.set_max_height((ui.ctx().content_rect().height() - 70.0).max(180.0));
-                    self.show_details(ui, analysis, true, explorer)
+                    self.show_details(ui, analysis, true, display)
                 });
             self.details_open = !(modal.inner || modal.should_close());
         } else if !compact {
@@ -416,6 +416,7 @@ impl GraphView {
         painter: &Painter,
         canvas: Rect,
         graph: &Ancestry,
+        time_zone: &DisplayTimeZone,
     ) {
         painter.rect_filled(canvas, 8.0, theme::CANVAS);
         painter.rect_stroke(
@@ -630,7 +631,7 @@ impl GraphView {
                     if open { theme::ACCENT } else { accent },
                 );
                 if detail {
-                    let [amount, block] = node_metadata(node);
+                    let [amount, block] = node_metadata(node, time_zone);
                     let amount_offset = if node.is_root { 13.0 } else { 3.0 };
                     for (offset, text, color) in [
                         (0.0, root_role, theme::MUTED),
@@ -849,7 +850,7 @@ fn node_status(node: &Node) -> &'static str {
     }
 }
 
-fn node_metadata(node: &Node) -> [String; 2] {
+fn node_metadata(node: &Node, time_zone: &DisplayTimeZone) -> [String; 2] {
     let output = &node.output;
     let amount = output
         .metadata
@@ -858,8 +859,10 @@ fn node_metadata(node: &Node) -> [String; 2] {
         .unwrap_or_else(|| "Betrag unbekannt".to_owned());
     let mut block = format!("Block {}", output_format::number(output.block_height));
     if output.coinbase {
-        let date = output_format::block_time(output)
-            .map(|time| time.format("%d.%m.%Y").to_string())
+        let date = output
+            .metadata
+            .block_time
+            .map(|seconds| time_zone.date(seconds))
             .unwrap_or_else(|| "Datum offen".to_owned());
         block.push_str(&format!(" · {date}"));
     }
