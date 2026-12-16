@@ -741,7 +741,7 @@ fn paints_input_counts_below_nodes_before_and_after_tracing() {
         assert!(paints_below(&app, node.rect(), "2 Inputs"));
         assert_eq!(
             node.accesskit_node().description().as_deref(),
-            Some("2 Inputs")
+            Some("20.04.2024 16:59\n2 Inputs")
         );
     }
 
@@ -753,7 +753,7 @@ fn paints_input_counts_below_nodes_before_and_after_tracing() {
     assert!(paints_below(&app, node.rect(), "1 Input"));
     assert_eq!(
         node.accesskit_node().description().as_deref(),
-        Some("1 Input")
+        Some("20.04.2024 16:49\n1 Input")
     );
     assert!(app.query_by_label(COINBASE).is_none());
 
@@ -806,7 +806,7 @@ fn shows_an_unknown_input_count_until_input_references_are_available() {
     assert!(paints_below(&app, node.rect(), "? Inputs"));
     assert_eq!(
         node.accesskit_node().description().as_deref(),
-        Some("Input-Anzahl unbekannt")
+        Some("20.04.2024 16:59\nInput-Anzahl unbekannt")
     );
     trace_layer(&mut app, FIRST_LAYER);
     assert!(paints(&app, "2 Inputs"));
@@ -827,7 +827,8 @@ fn displays_system_zone_and_local_block_times_across_the_desktop() {
 
     trace_layer(&mut app, FIRST_LAYER);
     trace_layer(&mut app, SECOND_LAYER);
-    assert!(paints(&app, "Block 840’000 · 19.04.2024"));
+    assert!(paints(&app, "Output #0 · 19.04.2024 14:09"));
+    assert!(paints(&app, "Output #1 · 20.04.2024 06:59"));
     app.get_by_label(COINBASE).click();
     app.run();
     app.get_by_label("Transaktion und Block").click();
@@ -2275,6 +2276,8 @@ fn output_details_expose_sections_counts_and_known_paths() {
 #[test]
 fn node_labels_show_metadata_at_readable_zoom() {
     let mut app = example_harness();
+    let root_caption = "Output #1 · 20.04.2024 16:59";
+    assert!(paints(&app, root_caption));
     trace_layer(&mut app, FIRST_LAYER);
     trace_layer(&mut app, SECOND_LAYER);
 
@@ -2283,14 +2286,35 @@ fn node_labels_show_metadata_at_readable_zoom() {
     assert!(paints(&app, "1,5 BTC"));
     assert!(paints(&app, "Block 840’101"));
     assert!(paints(&app, "3,125 BTC"));
-    assert!(paints(&app, "Block 840’000 · 20.04.2024"));
+    assert!(paints(&app, "Block 840’000"));
     assert!(!paints(&app, "Gemeinsamer Vorfahr"));
-    assert!(paints(&app, "Output #0 · Coinbase"));
+    assert!(paints(&app, root_caption));
+    assert!(paints(&app, "Output #0 · 20.04.2024 00:09"));
 
     app.get_by_role_and_label(Role::Button, "Verkleinern")
         .click();
     app.run();
     assert!(paints(&app, "bc1zzyg3…jg4mh7"));
     assert!(paints(&app, "Skript 51"));
+    assert!(paints(&app, root_caption));
     assert!(!paints(&app, "3,125 BTC"));
+}
+
+#[test]
+fn node_labels_fit_long_indices_and_mark_missing_block_times() {
+    struct HistoryWithVariedOutputs;
+
+    impl AddressHistorySource for HistoryWithVariedOutputs {
+        fn history(&mut self, script: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+            let mut history = ExampleSource::default().history(script, cutoff);
+            history.outputs[0].id.index = 10_000;
+            history.outputs[1].metadata.block_time = None;
+            history
+        }
+    }
+
+    let mut app = build_app(HistoryWithVariedOutputs, example_inputs);
+    load_history(&mut app);
+    assert!(paints(&app, "Output #10’000 · 20.04.2024 16:59"));
+    assert!(paints(&app, "Output #1 · Zeit unbekannt"));
 }

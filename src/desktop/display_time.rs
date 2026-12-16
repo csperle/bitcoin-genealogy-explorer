@@ -39,10 +39,6 @@ impl DisplayTimeZone {
         &self.label
     }
 
-    pub(super) fn date(&self, seconds: u32) -> String {
-        self.local_time(seconds).strftime(DATE_FORMAT).to_string()
-    }
-
     pub(super) fn date_and_time(&self, seconds: u32) -> (String, String) {
         let local = self.local_time(seconds);
         (

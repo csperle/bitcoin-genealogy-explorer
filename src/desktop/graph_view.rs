@@ -588,15 +588,26 @@ impl GraphView {
                 StrokeKind::Inside,
             );
             let scale = self.camera.zoom;
-            let open =
-                !node.inspection.is_complete() && !matches!(node.inspection, Inspection::Pending);
-            graph_painter.circle_filled(
-                rect.left_center() + vec2(12.0 * scale, 0.0),
-                3.0 * scale,
-                if open { theme::ACCENT } else { accent },
-            );
+            let marker = rect.left_center() + vec2(12.0 * scale, 0.0);
+            let marker_color = match &node.inspection {
+                Inspection::Unavailable | Inspection::Inconsistent => theme::ERROR,
+                Inspection::Inputs(_) if !node.inspection.is_complete() => theme::ACCENT,
+                _ => accent,
+            };
+            if matches!(node.inspection, Inspection::Pending) {
+                graph_painter.circle_stroke(marker, 3.0 * scale, Stroke::new(scale, marker_color));
+            } else {
+                graph_painter.circle_filled(marker, 3.0 * scale, marker_color);
+            }
             let root_role = node.is_root.then_some("Ausgangs-Output");
-            let caption = format!("{index_label} · {}", node_status(node));
+            let block_time = node.output.metadata.block_time.map_or_else(
+                || "Zeit unbekannt".to_owned(),
+                |seconds| {
+                    let (date, time) = time_zone.date_and_time(seconds);
+                    format!("{date} {time}")
+                },
+            );
+            let caption = format!("{index_label} · {block_time}");
             let input_count = input_count_label(node);
             let detail = scale >= 0.9;
             let tooltip = (!detail).then(|| {
@@ -611,16 +622,15 @@ impl GraphView {
                 .collect::<Vec<_>>()
                 .join("\n")
             });
-            if !node.output.coinbase {
-                ui.ctx().accesskit_node_builder(hit.id, |builder| {
+            ui.ctx().accesskit_node_builder(hit.id, |builder| {
+                let description = tooltip.as_deref().unwrap_or(&block_time);
+                if node.output.coinbase {
+                    builder.set_description(description);
+                } else {
                     let count = input_count.as_deref().unwrap_or("Input-Anzahl unbekannt");
-                    if let Some(tooltip) = &tooltip {
-                        builder.set_description(format!("{tooltip}\n{count}"));
-                    } else {
-                        builder.set_description(count);
-                    }
-                });
-            }
+                    builder.set_description(format!("{description}\n{count}"));
+                }
+            });
             if let Some(tooltip) = tooltip {
                 hit.on_hover_text(tooltip);
             }
@@ -636,15 +646,31 @@ impl GraphView {
                     theme::TEXT,
                 );
                 let caption_offset = if detail { -13.0 } else { 10.0 };
-                text_painter.text(
-                    text_start + vec2(0.0, caption_offset * scale),
-                    Align2::LEFT_CENTER,
-                    caption,
-                    FontId::proportional(11.0 * scale),
-                    if open { theme::ACCENT } else { accent },
+                let caption_anchor = text_start + vec2(0.0, caption_offset * scale);
+                let caption_size = 11.0 * scale;
+                let caption_width = rect.right() - 4.0 * scale - caption_anchor.x;
+                let mut caption_galley = text_painter.layout_no_wrap(
+                    caption.clone(),
+                    FontId::proportional(caption_size),
+                    accent,
+                );
+                if caption_galley.size().x > caption_width {
+                    let fitted_size = caption_size * caption_width / caption_galley.size().x;
+                    caption_galley = text_painter.layout_no_wrap(
+                        caption,
+                        FontId::proportional(fitted_size),
+                        accent,
+                    );
+                }
+                text_painter.galley(
+                    Align2::LEFT_CENTER
+                        .anchor_size(caption_anchor, caption_galley.size())
+                        .min,
+                    caption_galley,
+                    accent,
                 );
                 if detail {
-                    let [amount, block] = node_metadata(node, time_zone);
+                    let [amount, block] = node_metadata(node);
                     let amount_offset = if node.is_root { 13.0 } else { 3.0 };
                     for (offset, text, color) in [
                         (0.0, root_role, theme::MUTED),
@@ -890,16 +916,6 @@ fn output_index(node: &Node) -> String {
     format!("Output #{}", output_format::number(node.output.id.index))
 }
 
-fn node_status(node: &Node) -> &'static str {
-    match &node.inspection {
-        Inspection::Pending => "Offen",
-        Inspection::Coinbase => "Coinbase",
-        Inspection::Unavailable | Inspection::Inconsistent => "Daten fehlen",
-        Inspection::Inputs(_) if node.inspection.is_complete() => "Untersucht",
-        Inspection::Inputs(_) => "Inputs offen",
-    }
-}
-
 fn input_count_label(node: &Node) -> Option<String> {
     node.inputs()
         .map(<[_]>::len)
@@ -907,22 +923,14 @@ fn input_count_label(node: &Node) -> Option<String> {
         .map(|count| output_format::quantity(count, "Input", "Inputs"))
 }
 
-fn node_metadata(node: &Node, time_zone: &DisplayTimeZone) -> [String; 2] {
+fn node_metadata(node: &Node) -> [String; 2] {
     let output = &node.output;
     let amount = output
         .metadata
         .value_sat
         .map(output_format::btc)
         .unwrap_or_else(|| "Betrag unbekannt".to_owned());
-    let mut block = format!("Block {}", output_format::number(output.block_height));
-    if output.coinbase {
-        let date = output
-            .metadata
-            .block_time
-            .map(|seconds| time_zone.date(seconds))
-            .unwrap_or_else(|| "Datum offen".to_owned());
-        block.push_str(&format!(" · {date}"));
-    }
+    let block = format!("Block {}", output_format::number(output.block_height));
     [amount, block]
 }
 
