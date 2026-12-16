@@ -31,8 +31,8 @@ const FIRST_LAYER: &str = "Layer 0 untersuchen";
 const SECOND_LAYER: &str = "Layer 1 untersuchen";
 const GROUP_TRANSACTIONS: &str = "Nach Transaktion gruppieren";
 
-const ROOT_A: &str = "bc1zzyg3…jg4mh7 · Output #0 · Block 840’101 · Position 1";
-const ROOT_B: &str = "bc1zzyg3…jg4mh7 · Output #1 · Block 840’101 · Position 1";
+const ROOT_A: &str = "bc1p0xlx…zk5jj0 · Output #0 · Block 840’101 · Position 1";
+const ROOT_B: &str = "bc1p0xlx…zk5jj0 · Output #1 · Block 840’101 · Position 1";
 const PREDECESSOR_A: &str = "bc1qft5p…2gp3gp · Output #0 · Block 840’100 · Position 1";
 const PREDECESSOR_B: &str = "Skript 51 · Output #1 · Block 840’100 · Position 1";
 const COINBASE: &str = "bc1qft5p…2gp3gp · Output #0 · Block 840’000 · Position 0";
@@ -266,7 +266,8 @@ impl AddressHistorySource for HistoryFixture {
         assert_eq!(cutoff, example::CUTOFF);
         assert_eq!(
             script_pubkey,
-            hex::decode(format!("5220{}", "11".repeat(32))).unwrap()
+            hex::decode("512079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+                .unwrap()
         );
         let outputs = if self.with_outputs {
             example::graph()
@@ -1926,8 +1927,8 @@ fn minimap_follows_the_camera_and_centers_an_offscreen_output() {
         }
     }
 
-    const CENTER: &str = "bc1zzyg3…jg4mh7 · Output #3 · Block 840’101 · Position 1";
-    const LAST: &str = "bc1zzyg3…jg4mh7 · Output #6 · Block 840’101 · Position 1";
+    const CENTER: &str = "bc1p0xlx…zk5jj0 · Output #3 · Block 840’101 · Position 1";
+    const LAST: &str = "bc1p0xlx…zk5jj0 · Output #6 · Block 840’101 · Position 1";
     const MINIMAP: &str = "Graphübersicht";
     let mut app = build_app(WideHistory, example_inputs);
     load_history(&mut app);
@@ -2103,6 +2104,7 @@ fn narrow_workspace_opens_output_details_on_demand() {
     app.get_by_label("Details").click();
     app.run();
     app.get_by_label("Output #0  ·  Layer 0");
+    assert_summary(&app, "bc1p0xlx…zk5jj0", "Taproot (P2TR)");
     let title = app.get_by_label("Output-Details").rect();
     let close = app.get_by_role_and_label(Role::Button, "Schliessen").rect();
     assert!(close.left() > title.right() && title.y_range().contains(close.center().y));
@@ -2224,6 +2226,7 @@ fn output_details_expose_sections_counts_and_known_paths() {
     app.run();
     app.get_by_role_and_label(Role::Button, ROOT_A).click();
     app.run();
+    assert_summary(&app, "bc1p0xlx…zk5jj0", "Taproot (P2TR)");
     app.get_by_label("Ausgabestatus am Stichtag (Block 840’101)");
     app.get_by_label("Ausgabestatus unbekannt");
     for layer in [FIRST_LAYER, SECOND_LAYER] {
@@ -2257,6 +2260,7 @@ fn output_details_expose_sections_counts_and_known_paths() {
     app.get_by_role_and_label(Role::Button, PREDECESSOR_A)
         .click();
     app.run();
+    assert_summary(&app, "bc1qft5p…2gp3gp", "Native SegWit (P2WSH)");
     assert_row_value(&app, "Tatsächliche Transaktions-Inputs", "1");
     assert_row_value(&app, "Kanten zu Vorgänger-Outputs", "1");
     assert_row_value(&app, "Anliegende Graphkanten gesamt", "3");
@@ -2271,6 +2275,13 @@ fn output_details_expose_sections_counts_and_known_paths() {
     assert_row_value(&app, "Kürzester Pfad", "2 Schritte");
     assert_row_value(&app, "Längster Pfad", "2 Schritte");
     assert_row_value(&app, "Erreichende Ausgangsknoten", "2");
+    app.get_by_role_and_label(Role::Button, PREDECESSOR_B)
+        .click();
+    app.run();
+    app.get_by_label("Skript 51");
+    assert!(app.query_by_label("Unbekannter Typ").is_none());
+    assert!(app.query_by_label("Taproot (P2TR)").is_none());
+    assert!(app.query_by_label("Native SegWit (P2WSH)").is_none());
 }
 
 #[test]
@@ -2281,7 +2292,7 @@ fn node_labels_show_metadata_at_readable_zoom() {
     trace_layer(&mut app, FIRST_LAYER);
     trace_layer(&mut app, SECOND_LAYER);
 
-    assert!(paints(&app, "bc1zzyg3…jg4mh7"));
+    assert!(paints(&app, "bc1p0xlx…zk5jj0"));
     assert!(paints(&app, "Skript 51"));
     assert!(paints(&app, "1,5 BTC"));
     assert!(paints(&app, "Block 840’101"));
@@ -2294,7 +2305,7 @@ fn node_labels_show_metadata_at_readable_zoom() {
     app.get_by_role_and_label(Role::Button, "Verkleinern")
         .click();
     app.run();
-    assert!(paints(&app, "bc1zzyg3…jg4mh7"));
+    assert!(paints(&app, "bc1p0xlx…zk5jj0"));
     assert!(paints(&app, "Skript 51"));
     assert!(paints(&app, root_caption));
     assert!(!paints(&app, "3,125 BTC"));

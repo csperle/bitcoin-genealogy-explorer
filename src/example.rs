@@ -10,7 +10,7 @@ use bitcoin_genealogy_explorer::{
     OutputMetadata, Source,
 };
 
-pub(crate) const ADDRESS: &str = "bc1zzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygsjg4mh7";
+pub(crate) const ADDRESS: &str = "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0";
 const COINBASE_HEIGHT: u32 = 840_000;
 const COINBASE_TIME: u32 = 1_713_571_767;
 pub(crate) const CUTOFF: ChainCutoff = ChainCutoff {
@@ -323,6 +323,7 @@ mod tests {
         assert_eq!(split.output.len(), 2);
         assert_eq!(roots.output.len(), 2);
         assert_eq!(roots.output[0].script_pubkey, roots.output[1].script_pubkey);
+        assert!(roots.output[0].script_pubkey.is_p2tr());
 
         let mut spent = HashSet::new();
         for (slot, transaction) in source.transactions.iter().enumerate().skip(1) {

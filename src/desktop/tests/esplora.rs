@@ -3,8 +3,10 @@ use std::{
     io::{ErrorKind, Read},
 };
 
+use bitcoin::{Address, Network};
 use bitcoin_genealogy_explorer::esplora::{Esplora, EsploraInputSource, HttpTransport};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::super::privacy_notice;
 use super::*;
@@ -690,12 +692,18 @@ fn edges(graph: &bitcoin_genealogy_explorer::Ancestry) -> Vec<(u8, u8)> {
 }
 
 fn fixture() -> HashMap<String, Vec<u8>> {
-    let script_hash = "d6e232ee36e1356d2b73afe9d4e19fc2bf63e47114e49fead5a0ca5f52675d02";
+    let target_script = example::ADDRESS
+        .parse::<Address<_>>()
+        .unwrap()
+        .require_network(Network::Bitcoin)
+        .unwrap()
+        .script_pubkey();
+    let script_hash = hex::encode(Sha256::digest(target_script.as_bytes()));
     let [coinbase, mut payment]: [Value; 2] = serde_json::from_str(include_str!(
         "../../../tests/fixtures/esplora/transactions.json"
     ))
     .unwrap();
-    let target = &coinbase["vout"][0];
+    let target = json!({"scriptpubkey": hex::encode(target_script.as_bytes()), "value": 1000});
     let funding_output = json!({"scriptpubkey": "51", "value": 1000});
     payment["vin"][0]["prevout"] = funding_output.clone();
     let mut first_payment = payment.clone();

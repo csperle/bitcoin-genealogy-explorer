@@ -80,6 +80,8 @@ Die [Analyseansicht](../src/desktop/analysis_view.rs) zeigt den Historienstatus 
 
 Die [Pfadstatistik](../src/paths.rs) zählt die bekannten Pfade zum ausgewählten Output in Transaktionsreihenfolge. Sie hält je erreichendem Ausgangs-Output Anzahl, kürzeste und längste Distanz fest. Auswahl und Graphänderungen aktualisieren die Werte. [Pfadanalysen](SPEC.md#83-pfadanalysen)
 
+Die [Adresstypanzeige](SPEC.md#7-informationen-zu-einzelnen-knoten) verwendet den von rust-bitcoin erkannten Typ der aus dem Output-Skript abgeleiteten Adresse. P2SH enthält den Hash des Einlöseskripts. Ob dieses Skript Nested SegWit verwendet, bleibt anhand der Adresse offen. [BIP 16](https://bips.dev/16/)
+
 Das Layout ermittelt die insgesamt anliegenden und die ausgehenden Graphkanten. Die Gruppierungsrahmen folgen aufeinanderfolgenden Output-Knoten eines historischen Transaktionsvorkommens in derselben Zeile. Die Option ist anfangs ausgeschaltet. Beim Umschalten behalten Knoten ihre Position und ihre Auswahlschaltfläche. [Visuelle Unterscheidung](SPEC.md#61-visuelle-unterscheidung)
 
 Die Fensterbreite bestimmt, ob der Detailbereich neben dem Graphen oder als Dialog erscheint. Neben dem Graphen wächst der Detailbereich mit dem verfügbaren Platz auf bis zu 400 logische Pixel. Beim Einpassen berücksichtigt die Kamera die gesamten Graphabmessungen und hält den Bereich der schwebenden Schaltflächen frei. Eine ungültige Adresse bleibt im Eingabefeld und die bisher geladene Analyse bleibt mit ihrer Adresse sichtbar. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten) · [Bedienbarkeit](SPEC.md#13-performance-und-benutzerfreundlichkeit)

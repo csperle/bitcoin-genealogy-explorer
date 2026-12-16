@@ -1,3 +1,4 @@
+use bitcoin::AddressType;
 use bitcoin_genealogy_explorer::{Analysis, Inspection, Node, OpenReason, PathStatistics};
 use eframe::egui::{self, RichText};
 
@@ -92,6 +93,18 @@ fn show_summary(ui: &mut egui::Ui, node: &Node, shared: bool) {
                     .size(16.0)
                     .strong(),
             );
+            if let Some(address) = output.metadata.address() {
+                let kind = match address.address_type() {
+                    Some(AddressType::P2pkh) => "Legacy (P2PKH)",
+                    Some(AddressType::P2sh) => "P2SH",
+                    Some(AddressType::P2wpkh) => "Native SegWit (P2WPKH)",
+                    Some(AddressType::P2wsh) => "Native SegWit (P2WSH)",
+                    Some(AddressType::P2tr) => "Taproot (P2TR)",
+                    Some(AddressType::P2a) => "Pay-to-Anchor (P2A)",
+                    _ => "Unbekannter Typ",
+                };
+                ui.weak(kind);
+            }
             let role = output_format::node_role(node, shared);
             if !role.is_empty() {
                 ui.weak(role);

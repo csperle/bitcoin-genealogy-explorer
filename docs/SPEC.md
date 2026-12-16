@@ -240,6 +240,8 @@ Fehlende Informationen dürfen nicht durch Vermutungen ersetzt werden.
 
 Die Übersicht oben zeigt die Output-Kennung, den Layer, gegebenenfalls die Rolle im Graphen und den Betrag in BTC und Satoshis. Weitere Angaben stehen in den aufklappbaren Bereichen «Output-Eigenschaften», «Transaktion und Block», «Untersuchungsstatus», «Abstammungspfade» und «Technische Details». «Untersucht» kennzeichnet die abgeschlossene Rückverfolgung der Inputs. Ein Balken zeigt den Anteil der aufgelösten Inputs an den bekannten Input-Referenzen des Outputs. Zahlen verwenden Schweizer Tausendertrennzeichen und passende Einzahl- oder Mehrzahlformen.
 
+In der Übersicht steht der Adresstyp in einer eigenen Zeile direkt unter der verkürzten Adresse. Die Anzeige unterscheidet Legacy (P2PKH), P2SH, Native SegWit (P2WPKH oder P2WSH), Taproot (P2TR) und Pay-to-Anchor (P2A). Adressen mit unbekanntem Typ erhalten den Zusatz «Unbekannter Typ». Bei Outputs ohne zuordenbare Adresse erscheint die Skriptkennung allein.
+
 ### 7.1 Ausgabestatus
 
 Die Anzeige bezieht sich auf den Blockchain-Stichtag und hat in der ersten Version zwei Zustände.
@@ -433,7 +435,7 @@ Die Desktop-App ermittelt beim Start die Systemzeitzone. Sie zeigt Blockdaten un
 
 Der Benutzer kann den Datenanbieter in den Einstellungen ändern. Beim Start eines neuen Online-Analyselaufs übernimmt die Anwendung die aktuelle Einstellung. Alle Abfragen des Laufs gehen an diesen Anbieter, auch wenn der Benutzer die Einstellung während des Laufs ändert oder eine unterbrochene Untersuchung fortsetzt.
 
-Beim Programmstart ist Blockstream mit der Esplora-API `https://blockstream.info/api/` ausgewählt und das Adressfeld ist leer. In den Einstellungen stehen zusätzlich die eingebauten Offline-Beispieldaten und ein eigener Esplora-Anbieter zur Wahl. Beim Wechsel auf Offline-Beispieldaten füllt «Übernehmen» das Adressfeld mit der Beispieladresse. Der Benutzer startet einen [Analyselauf](#9-einzelne-analyseläufe) mit der gewählten Quelle.
+Beim Programmstart ist Blockstream mit der Esplora-API `https://blockstream.info/api/` ausgewählt und das Adressfeld ist leer. In den Einstellungen stehen zusätzlich die eingebauten Offline-Beispieldaten und ein eigener Esplora-Anbieter zur Wahl. Beim Wechsel auf Offline-Beispieldaten füllt «Übernehmen» das Adressfeld mit einer Taproot-Beispieladresse. Der Benutzer startet einen [Analyselauf](#9-einzelne-analyseläufe) mit der gewählten Quelle.
 
 Für den eigenen Anbieter gibt der Benutzer die HTTP(S)-Basis-URL der API ein. Die App prüft das Format beim Übernehmen und verwendet die Auswahl für neue Läufe derselben Sitzung. Ein ungültiger Eintrag lässt die bisherige Einstellung bestehen.
 
@@ -506,6 +508,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Coinbase erreicht | Entsprechender Suchpfad endet |
 | CoinJoin-Transaktion oder Wechselgeld-Output | Alle Inputs der erzeugenden Transaktion werden nach derselben Regel zurückverfolgt |
 | Output mit Multisignatur, historischer Pay-to-Public-Key-Ausgabe oder unbekanntem Skripttyp | Die Rückverfolgung verwendet alle Inputs. Fehlt eine eindeutige Adresse, zeigt die Anwendung das Ausgabeskript |
+| Auswahl eines Outputs im Graphen | Die Übersicht in den [Output-Details](#7-informationen-zu-einzelnen-knoten) zeigt den Adresstyp unter der verkürzten Adresse, sofern eine Adresse zuordenbar ist |
 | Unbestätigte Transaktion | Wird nicht berücksichtigt |
 | Historisch doppelte Transaktions-ID | Historische Outputs bleiben anhand von Block-Hash, Transaktionsposition und Output-Index unterscheidbar. Kann die Quelle das ausgegebene Vorkommen nicht eindeutig belegen, bleibt der Input sichtbar als «mehrdeutig» offen |
 | Explorer kann die ausgewählte doppelte TXID nicht eindeutig öffnen | Die Anwendung öffnet den Block des ausgewählten Vorkommens. Falls auch dieser nicht eindeutig geöffnet werden kann, zeigt sie die Einschränkung an. Eine Verknüpfung zum anderen Vorkommen erscheint in keinem der beiden Fälle |
@@ -519,7 +522,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Neuer Lauf bei sichtbaren Analyseergebnissen | Klick und Eingabetaste öffnen nach gültiger Eingabe die Warnung. Abbrechen oder Escape erhält den bisherigen Analysestand samt Auswahl und Ansichtsposition. Nach Bestätigung und einem gegebenenfalls erforderlichen Datenschutzhinweis startet der neue Lauf |
 | Der Abruf für einen neuen Lauf schlägt fehl oder wird abgebrochen | Die Ansicht zeigt den Fehler oder Abbruch und die gegebenenfalls bereits ermittelten Outputs des neuen Laufs |
 | Anwendung starten oder nach einer Analyse erneut öffnen | Blockstream ist in den Einstellungen ausgewählt, das Adressfeld ist leer und es läuft keine Analyse |
-| In den Einstellungen auf Offline-Beispieldaten wechseln | «Übernehmen» füllt das Adressfeld mit der Beispieladresse. Nach dem Analysestart erscheinen die Ausgangs-Outputs des Referenzgraphs |
+| In den Einstellungen auf Offline-Beispieldaten wechseln | «Übernehmen» füllt das Adressfeld mit der Taproot-Beispieladresse. Nach dem Analysestart erscheinen die Ausgangs-Outputs des Referenzgraphs |
 | Fortsetzen einer unterbrochenen Untersuchung im selben Lauf | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
 | Blockierter Esplora-Abruf in einem Layer-Schritt | Die jeweils laufende Phase ist sichtbar und der Output-Zähler bleibt bis zum Ende des Bearbeitungsversuchs gleich. Nach Abbruch und Fortsetzen ergibt sich derselbe Graph wie im ununterbrochenen Lauf |
 | Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen. Die Coinbase des Offline-Referenzgraphs erscheint nach dem zweiten Layer-Schritt einmal unter 2024 und einmal in der Epoche ab Block 840’000 |
