@@ -137,6 +137,15 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
                     let offline = Arc::clone(app.state().analysis.as_ref().unwrap());
                     select_provider(&mut app, "Anbieter A");
                     assert!(first_paths.lock().unwrap().is_empty());
+                    super::request_history(&mut app);
+                    app.run();
+                    app.get_by_label(super::restart_notice::WARNING);
+                    assert!(app.query_by_label(privacy_notice::TITLE).is_none());
+                    assert!(first_paths.lock().unwrap().is_empty());
+                    app.get_by_role_and_label(Role::Button, "Abbrechen").click();
+                    app.run();
+                    assert!(app.query_by_label(super::restart_notice::WARNING).is_none());
+                    assert!(first_paths.lock().unwrap().is_empty());
                     submit_history(&mut app);
                     app.run();
                     let title = app.get_by_label(privacy_notice::TITLE).rect();

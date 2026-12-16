@@ -167,7 +167,7 @@ fn workspace(
                     empty(
                         ui,
                         "Adresshistorie offen",
-                        "Starte mit «Historie laden» eine neue Analyse.",
+                        "Versuche es mit «Neue Analyse starten» erneut.",
                     );
                 }
                 if compact && *statistics_open {

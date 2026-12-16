@@ -29,6 +29,7 @@ mod layer_worker;
 mod output_details;
 mod output_format;
 mod privacy_notice;
+mod restart_notice;
 mod settings;
 mod theme;
 
@@ -41,7 +42,8 @@ use layer_worker::{LayerCommand, LayerEvent, LayerRequest, LayerTrace, LayerWork
 
 pub(crate) const APP_TITLE: &str = "Bitcoin Genealogy Explorer";
 pub(crate) const DEFAULT_WINDOW_SIZE: [f32; 2] = [1242.0, 720.0];
-const LOAD_HISTORY: &str = "Historie laden";
+const START_ANALYSIS: &str = "Analyse starten";
+const RESTART_ANALYSIS: &str = "Neue Analyse starten";
 const CUTOFF_LOADING: &str = "Stichtag wird ermittelt …";
 const HISTORY_LOADING: &str = "Historie wird geladen …";
 const CANCEL_HISTORY: &str = "Abbrechen";
@@ -89,6 +91,18 @@ impl HistoryLoad {
     }
 }
 
+#[derive(Clone, Copy)]
+enum StartConfirmation {
+    ReplaceAnalysis,
+    OnlinePrivacy,
+}
+
+struct PendingStart {
+    request: AnalysisStart,
+    provider: Arc<DataProvider>,
+    confirmation: StartConfirmation,
+}
+
 pub(crate) struct ExplorerApp {
     providers: ProviderCatalog,
     configured_provider: Arc<DataProvider>,
@@ -96,7 +110,7 @@ pub(crate) struct ExplorerApp {
     settings_dialog: Option<settings::Dialog>,
     run_provider: Option<Arc<DataProvider>>,
     acknowledged_endpoints: HashSet<String>,
-    pending_start: Option<(AnalysisStart, Arc<DataProvider>)>,
+    pending_start: Option<PendingStart>,
     title_icon: egui::TextureHandle,
     welcome_icon: egui::TextureHandle,
     address: String,
@@ -169,28 +183,62 @@ impl ExplorerApp {
         };
         self.address_error = None;
         let provider = Arc::clone(&self.configured_provider);
+        if self.analysis.is_some() {
+            self.pending_start = Some(PendingStart {
+                request,
+                provider,
+                confirmation: StartConfirmation::ReplaceAnalysis,
+            });
+        } else {
+            self.start_with_privacy_notice(request, provider);
+        }
+    }
+
+    fn start_with_privacy_notice(&mut self, request: AnalysisStart, provider: Arc<DataProvider>) {
         if provider
             .online_endpoint()
             .is_some_and(|endpoint| !self.acknowledged_endpoints.contains(endpoint))
         {
-            self.pending_start = Some((request, provider));
+            self.pending_start = Some(PendingStart {
+                request,
+                provider,
+                confirmation: StartConfirmation::OnlinePrivacy,
+            });
         } else {
             self.start_history(request, provider);
         }
     }
 
-    fn show_privacy_notice(&mut self, ui: &egui::Ui) {
-        let Some((_, provider)) = &self.pending_start else {
+    fn show_start_confirmation(&mut self, ui: &egui::Ui) {
+        let Some(pending) = &self.pending_start else {
             return;
         };
-        let endpoint = provider.online_endpoint().expect("online provider");
-        if let Some(confirmed) = privacy_notice::show(ui, provider.label(), endpoint)
-            && let Some((request, provider)) = self.pending_start.take()
+        let decision = match pending.confirmation {
+            StartConfirmation::ReplaceAnalysis => restart_notice::show(ui),
+            StartConfirmation::OnlinePrivacy => privacy_notice::show(
+                ui,
+                pending.provider.label(),
+                pending.provider.online_endpoint().expect("online provider"),
+            ),
+        };
+        if let Some(confirmed) = decision
+            && let Some(PendingStart {
+                request,
+                provider,
+                confirmation,
+            }) = self.pending_start.take()
         {
             if confirmed {
-                self.acknowledged_endpoints
-                    .extend(provider.online_endpoint().map(str::to_owned));
-                self.start_history(request, provider);
+                match confirmation {
+                    StartConfirmation::ReplaceAnalysis => {
+                        self.start_with_privacy_notice(request, provider);
+                    }
+                    StartConfirmation::OnlinePrivacy => {
+                        self.acknowledged_endpoints
+                            .extend(provider.online_endpoint().map(str::to_owned));
+                        self.start_history(request, provider);
+                    }
+                }
             }
             ui.ctx().request_repaint();
         }
@@ -378,12 +426,17 @@ impl ExplorerApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let label = ui.label(egui::RichText::new("Mainnet-Adresse").strong());
+                let start_label = if self.run_provider.is_some() {
+                    RESTART_ANALYSIS
+                } else {
+                    START_ANALYSIS
+                };
                 let submitted = ui
                     .horizontal(|ui| {
                         let text_width = ui
                             .painter()
                             .layout_no_wrap(
-                                LOAD_HISTORY.to_owned(),
+                                start_label.to_owned(),
                                 egui::TextStyle::Button.resolve(ui.style()),
                                 theme::TEXT,
                             )
@@ -408,7 +461,7 @@ impl ExplorerApp {
                         ui.add_enabled_ui(self.can_load_history(), |ui| {
                             ui.add_sized(
                                 [button_width, ui.spacing().interact_size.y],
-                                theme::primary(LOAD_HISTORY),
+                                theme::primary(start_label),
                             )
                         })
                         .inner
@@ -605,7 +658,7 @@ impl eframe::App for ExplorerApp {
                     self.welcome(ui);
                 }
                 self.show_settings(ui);
-                self.show_privacy_notice(ui);
+                self.show_start_confirmation(ui);
             });
     }
 }

@@ -322,7 +322,7 @@ Es dürfen keine prozentualen oder absoluten Bitcoin-Beträge einzelnen Coinbase
 
 ## 9. Einzelne Analyseläufe
 
-Der Benutzer kann innerhalb einer Programmsitzung nacheinander eigenständige Analysen für dieselbe oder für andere Adressen starten. Sobald nach erfolgreicher Adressvalidierung ein neuer Lauf startet, verwirft die Anwendung den bisherigen Graphen samt Auswahl und Ansichtsposition. Die Ansicht zeigt den Aufbau des neuen Graphen von Layer 0 an. Bei einem Abbruch oder Fehler zeigt sie den Zustand und die bereits ermittelten Ergebnisse des neuen Laufs.
+Der Benutzer kann innerhalb einer Programmsitzung nacheinander eigenständige Analysen für dieselbe oder für andere Adressen starten. Die Schaltfläche heisst vor dem ersten Lauf «Analyse starten» und danach «Neue Analyse starten». Sind bereits Ergebnisse sichtbar, weist die Anwendung nach erfolgreicher Adressvalidierung auf deren Verlust hin und verlangt eine Bestätigung. Bricht der Benutzer den Dialog ab, behält er den bisherigen Analysestand samt Ansicht. Erst beim tatsächlichen Start verwirft die Anwendung den bisherigen Graphen samt Auswahl und Ansichtsposition. Die Ansicht zeigt den Aufbau des neuen Graphen von Layer 0 an. Bei einem Abbruch oder Fehler des gestarteten Laufs zeigt sie dessen Zustand und die bereits ermittelten Ergebnisse.
 
 Die Anwendung führt keine Sammlung früherer Analysen und speichert Analysen beim Beenden nicht.
 
@@ -385,7 +385,7 @@ Ein Nicht-Coinbase-Knoten ist vollständig untersucht, sobald alle Inputs seiner
 
 ### 12.1 Vollständigkeit der Adresshistorie
 
-Die Anwendung ermittelt die Adresshistorie am festen [Blockchain-Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit) vollständig im Rahmen der Möglichkeiten der verwendeten Datenquelle und prüft die Abfrageergebnisse auf Konsistenz. Erkennt sie Lücken oder Widersprüche, die den Abdeckungsnachweis verhindern, weist sie die Vollständigkeit als nicht überprüfbar aus. Jeder erneute Abruf über «Historie laden» startet einen [neuen Analyselauf](#9-einzelne-analyseläufe) mit dem dann neuesten von der Datenquelle gemeldeten Stichtagsblock.
+Die Anwendung ermittelt die Adresshistorie am festen [Blockchain-Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit) vollständig im Rahmen der Möglichkeiten der verwendeten Datenquelle und prüft die Abfrageergebnisse auf Konsistenz. Erkennt sie Lücken oder Widersprüche, die den Abdeckungsnachweis verhindern, weist sie die Vollständigkeit als nicht überprüfbar aus. Jeder erneute Abruf erfolgt in einem [neuen Analyselauf](#9-einzelne-analyseläufe) mit dem dann neuesten von der Datenquelle gemeldeten Stichtagsblock.
 
 Die Anwendung unterscheidet den laufenden oder unterbrochenen Abruf von folgenden Ergebnissen zur Abdeckung am Stichtag:
 
@@ -427,7 +427,7 @@ Die Anwendung soll auf eine vollständige Rückverfolgung ausgelegt sein, auch w
 
 Der Benutzer kann den Datenanbieter in den Einstellungen ändern. Beim Start eines neuen Online-Analyselaufs übernimmt die Anwendung die aktuelle Einstellung. Alle Abfragen des Laufs gehen an diesen Anbieter, auch wenn der Benutzer die Einstellung während des Laufs ändert oder eine unterbrochene Untersuchung fortsetzt.
 
-Beim Programmstart ist Blockstream mit der Esplora-API `https://blockstream.info/api/` ausgewählt und das Adressfeld ist leer. In den Einstellungen stehen zusätzlich die eingebauten Offline-Beispieldaten und ein eigener Esplora-Anbieter zur Wahl. Beim Wechsel auf Offline-Beispieldaten füllt «Übernehmen» das Adressfeld mit der Beispieladresse. Der Benutzer startet die Analyse über «Historie laden».
+Beim Programmstart ist Blockstream mit der Esplora-API `https://blockstream.info/api/` ausgewählt und das Adressfeld ist leer. In den Einstellungen stehen zusätzlich die eingebauten Offline-Beispieldaten und ein eigener Esplora-Anbieter zur Wahl. Beim Wechsel auf Offline-Beispieldaten füllt «Übernehmen» das Adressfeld mit der Beispieladresse. Der Benutzer startet einen [Analyselauf](#9-einzelne-analyseläufe) mit der gewählten Quelle.
 
 Für den eigenen Anbieter gibt der Benutzer die HTTP(S)-Basis-URL der API ein. Die App prüft das Format beim Übernehmen und verwendet die Auswahl für neue Läufe derselben Sitzung. Ein ungültiger Eintrag lässt die bisherige Einstellung bestehen.
 
@@ -472,7 +472,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Formal gültige Mainnet-Witness-Adresse mit unbekanntem Skripttyp | Suche anhand des exakten Ausgabeskripts. Eine Beschränkung der Quelle erscheint getrennt von der Adressvalidierung |
 | Adresse ohne Transaktionshistorie | Leere Analyse bei vollständig ermittelter oder unabhängig verifizierter Historie |
 | Leere oder lückenhafte Antwort mit nicht überprüfbarer Abdeckung | Adresshistorie bleibt nicht überprüfbar. Die reguläre Rückverfolgung bleibt gesperrt |
-| Widersprüchliche Ergebnisse bei der Ermittlung der Adresshistorie | Die Anwendung weist die Vollständigkeit als nicht überprüfbar aus. «Historie laden» ermittelt die Abdeckung in einem neuen Lauf mit dem dann neuesten von der Datenquelle gemeldeten Stichtagsblock |
+| Widersprüchliche Ergebnisse bei der Ermittlung der Adresshistorie | Die Anwendung weist die Vollständigkeit als nicht überprüfbar aus. Ein neuer Lauf ermittelt die Abdeckung mit dem dann neuesten von der Datenquelle gemeldeten Stichtagsblock |
 | Unterbrochene Ermittlung von Layer 0 mit Teilerfolgen | Bereits ermittelte Ausgangs-Outputs des aktuellen Laufs bleiben darstellbar. Die reguläre Rückverfolgung startet erst nach vollständiger Ermittlung gemäss Abschnitt 12.1 |
 | Gemäss Quelle vollständige Historie mit abgeschlossenen Pfaden | Beide Vollständigkeitsangaben sind sichtbar. Im Prototyp ist der Abschluss mit ausgewiesenen Quelleneinschränkungen auch ohne unabhängige Verifikation möglich |
 | Unabhängig verifizierte Historie bei offenen Abstammungspfaden | Die Verifikation ist sichtbar. Die Pfade und die Analyse bleiben unvollständig |
@@ -509,9 +509,10 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Die Kette wächst nach Festlegung des Stichtags | Die Abfrage blättert bei Bedarf über Seiten mit neueren Treffern hinweg. Layer 0 enthält die passenden Outputs bis einschliesslich der Stichtagshöhe. Spätere Zahlungseingänge werden bei einem neuen Lauf mit entsprechend neuerem Stichtag berücksichtigt |
 | Ein Quellenabruf für einen Input liefert einen Treffer oberhalb der Stichtagshöhe oder ohne Bestätigung | Der Input bleibt offen. Der Treffer erzeugt weder Knoten noch Kante |
 | Neuer Lauf für dieselbe oder eine andere Adresse | Beim Start verschwindet der bisherige Graph samt Auswahl und Ansichtsposition. Der neue Lauf erhält seinen eigenen Stichtagsblock und Altersbezugspunkt und ermittelt Layer 0 neu |
+| Neuer Lauf bei sichtbaren Analyseergebnissen | Klick und Eingabetaste öffnen nach gültiger Eingabe die Warnung. Abbrechen oder Escape erhält den bisherigen Analysestand samt Auswahl und Ansichtsposition. Nach Bestätigung und einem gegebenenfalls erforderlichen Datenschutzhinweis startet der neue Lauf |
 | Der Abruf für einen neuen Lauf schlägt fehl oder wird abgebrochen | Die Ansicht zeigt den Fehler oder Abbruch und die gegebenenfalls bereits ermittelten Outputs des neuen Laufs |
 | Anwendung starten oder nach einer Analyse erneut öffnen | Blockstream ist in den Einstellungen ausgewählt, das Adressfeld ist leer und es läuft keine Analyse |
-| In den Einstellungen auf Offline-Beispieldaten wechseln | «Übernehmen» füllt das Adressfeld mit der Beispieladresse. «Historie laden» zeigt die Ausgangs-Outputs des Referenzgraphs |
+| In den Einstellungen auf Offline-Beispieldaten wechseln | «Übernehmen» füllt das Adressfeld mit der Beispieladresse. Nach dem Analysestart erscheinen die Ausgangs-Outputs des Referenzgraphs |
 | Fortsetzen einer unterbrochenen Untersuchung im selben Lauf | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
 | Blockierter Esplora-Abruf in einem Layer-Schritt | Die jeweils laufende Phase ist sichtbar und der Output-Zähler bleibt bis zum Ende des Bearbeitungsversuchs gleich. Nach Abbruch und Fortsetzen ergibt sich derselbe Graph wie im ununterbrochenen Lauf |
 | Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen. Die Coinbase des Offline-Referenzgraphs erscheint nach dem zweiten Layer-Schritt einmal unter 2024 und einmal in der Epoche ab Block 840’000 |

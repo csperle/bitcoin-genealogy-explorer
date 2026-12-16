@@ -145,9 +145,23 @@ fn single_source(
 
 const WORKER_TIMEOUT: Duration = Duration::from_secs(5);
 
-fn submit_history(app: &mut Harness<'_, ExplorerApp>) {
-    app.get_by_label(LOAD_HISTORY).click();
+fn request_history(app: &mut Harness<'_, ExplorerApp>) {
+    let button = if app.state().run_provider.is_some() {
+        RESTART_ANALYSIS
+    } else {
+        START_ANALYSIS
+    };
+    app.get_by_role_and_label(Role::Button, button).click();
     app.step();
+}
+
+fn submit_history(app: &mut Harness<'_, ExplorerApp>) {
+    request_history(app);
+    app.run();
+    if let Some(confirm) = app.query_by_label(restart_notice::CONTINUE) {
+        confirm.click();
+        app.step();
+    }
 }
 
 fn wait_for_history(app: &mut Harness<'_, ExplorerApp>) {
@@ -458,7 +472,7 @@ fn reports_no_historical_hits_only_for_confirmed_coverage() {
     app.get_by_label(
         "Vollständigkeit der Historie nicht überprüfbar. Keine Daten aus der Quelle verfügbar.",
     );
-    app.get_by_label("Starte mit «Historie laden» eine neue Analyse.");
+    app.get_by_label("Versuche es mit «Neue Analyse starten» erneut.");
     assert!(app.query_by_label("Keine historischen Treffer.").is_none());
     assert!(app.query_by_label(FIRST_LAYER).is_none());
     app.get_by_role_and_label(Role::Button, "Statistik").click();
@@ -494,8 +508,10 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     let (started, requests) = mpsc::channel();
     let (respond, response) = mpsc::channel();
     let mut app = build_app(ControlledHistory { started, response }, example_inputs);
+    assert!(app.query_by_label(RESTART_ANALYSIS).is_none());
     let submitted_at = SystemTime::now();
     submit_history(&mut app);
+    assert!(app.query_by_label(restart_notice::WARNING).is_none());
     let (script, cutoff) = requests.recv_timeout(WORKER_TIMEOUT).unwrap();
     assert_eq!(cutoff, example::CUTOFF);
     let before_response = SystemTime::now();
@@ -505,6 +521,7 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     finish_history(&mut app);
     let initial_start = analysis(app.state()).started_at();
     assert!((submitted_at..=before_response).contains(&initial_start));
+    assert!(app.query_by_label(START_ANALYSIS).is_none());
 
     let root = app.get_by_role_and_label(Role::Button, ROOT_A);
     let initial_rect = root.rect();
@@ -514,12 +531,35 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     app.get_by_role_and_label(Role::Button, "Vergrössern")
         .click();
     app.run();
-    assert!(
-        app.get_by_role_and_label(Role::Button, ROOT_A)
-            .rect()
-            .width()
-            > initial_rect.width()
+    let zoomed_rect = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
+    assert!(zoomed_rect.width() > initial_rect.width());
+
+    app.get_by_role_and_label(Role::TextInput, "Mainnet-Adresse")
+        .click();
+    app.run();
+    app.key_press(egui::Key::Enter);
+    app.run();
+    app.get_by_label(restart_notice::WARNING);
+    assert!(requests.try_recv().is_err());
+    assert_eq!(analysis(app.state()).started_at(), initial_start);
+    app.get_by_role_and_label(Role::Button, "Abbrechen").click();
+    app.run();
+    assert!(app.query_by_label(restart_notice::WARNING).is_none());
+    app.get_by_label("Output #0  ·  Layer 0");
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, ROOT_A).rect(),
+        zoomed_rect
     );
+
+    request_history(&mut app);
+    app.run();
+    app.get_by_label(restart_notice::WARNING);
+    app.key_press(egui::Key::Escape);
+    app.run();
+    assert!(app.query_by_label(restart_notice::WARNING).is_none());
+    assert_eq!(analysis(app.state()).started_at(), initial_start);
+    assert!(!app.state().history_load.is_running());
+    assert!(requests.try_recv().is_err());
 
     let restarted_at = SystemTime::now();
     submit_history(&mut app);
@@ -1919,6 +1959,7 @@ fn invalid_address_preserves_the_loaded_analysis() {
     app.key_press(egui::Key::Enter);
     app.run();
     app.get_by_label("Ungültige Bitcoin-Adresse.");
+    assert!(app.query_by_label(restart_notice::WARNING).is_none());
     app.get_by_label("Angezeigte Analyse");
     app.get_by_label("Output #0  ·  Layer 0");
     assert_eq!(analysis(app.state()).address(), example::ADDRESS);
