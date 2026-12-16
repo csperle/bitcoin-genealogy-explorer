@@ -23,8 +23,8 @@ Lies vor Produktänderungen die Spezifikation und den Umsetzungsstand. Pflege je
 
 - Engine-first nach dem Vorbild von ArtCraft. Trenne Fachlogik, Datenmodell, Befehle und Persistenz von der GUI. Die Desktop-App verwendet die Engine, die sich ohne Fenster testen lassen muss.
 - Nutze klare Typen, kleine Module und bei Bedarf Cargo-Workspaces. Vermeide unnötiges `unsafe`, globale Zustände, blockierende UI-Operationen und unnötige Abstraktionen. Unterstütze Undo/Redo, falls fachlich sinnvoll.
-- Ziehe sinnvolle Schnittstellen zwischen den Modulen / Services ein, so dass Implementierungen ausgetauscht werden könnten.
-- Der Abhängigkeiten-Graph zwischen den Modulen / Services sollte sauber und gerichtet sein. Falls notwendig verwende Dependency Injection, um das zu erreichen. Die Kommunikation der Module / in sich gekapselter Bestandteile sollte über Schnittstellen gekapselt werden.
+- Kapsle die Kommunikation zwischen Modulen, Komponenten und Services hinter klaren Schnittstellen, die austauschbare Implementierungen erlauben. Über diese Schnittstellen werden ausschliesslich Value-Objekte als Daten ausgetauscht.
+- Halte den Abhängigkeitsgraphen gerichtet und frei von Zyklen. Verwende bei Bedarf Dependency Injection und verdrahte die Implementierungen am Einstiegspunkt der Anwendung.
 
 ## Arbeitsablauf
 
@@ -32,7 +32,18 @@ Lies vor Produktänderungen die Spezifikation und den Umsetzungsstand. Pflege je
 2. Kleine, testbare, in sich gekapselte Änderungen implementieren. Neue Funktionen und Fehlerkorrekturen mit Tests absichern.
 3. Nach Änderungen `cargo fmt --all`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` und `cargo build --workspace` ausführen. Optional `cargo nextest run`, `cargo audit`, `cargo deny check`.
 4. Bei UI-Änderungen die echte App starten, relevante Abläufe bedienen, Screenshots prüfen und Fehler selbstständig korrigieren. Tests wiederholen, bis Akzeptanzkriterien erfüllt sind.
-5. Änderungen zur Prüfung im Arbeitsbaum belassen. Einen Commit erst erstellen, wenn der Benutzer ausdrücklich darum bittet.
+5. Bei grösseren Änderungen vor dem Abschluss das [Architekturreview](#architekturreview) durchführen.
+6. Änderungen zur Prüfung im Arbeitsbaum belassen. Einen Commit erst erstellen, wenn der Benutzer ausdrücklich darum bittet.
+
+### Architekturreview
+
+Eine Änderung gilt als grösser, wenn sie mindestens eines dieser Kriterien erfüllt:
+
+- Sie führt ein Modul, eine Komponente, einen Service oder einen Adapter ein, entfernt ihn oder verschiebt seine Verantwortung.
+- Sie ändert eine Schnittstelle zwischen Komponenten, die darüber ausgetauschten Typen oder die Verdrahtung von Abhängigkeiten.
+- Sie ändert einen fachlichen Ablauf über mehrere Komponenten hinweg, etwa zwischen GUI, Engine und Datenanbieter.
+
+Nach Umsetzung und Prüfungen muss der Hauptagent bei jeder solchen Änderung den Subagenten [`architecture_reviewer`](.codex/agents/architecture_reviewer.toml) starten. Übergib das Änderungsziel und den Umfang des zu prüfenden Diffs. Warte vor der Abschlussantwort auf das Ergebnis, berücksichtige die Befunde und fasse sie samt Umgang damit zusammen. Wenn infolge des Reviews erneut Modulgrenzen, Schnittstellen oder Abhängigkeiten geändert werden, lass den überarbeiteten Diff nochmals prüfen. Falls die benannte Rolle nicht verfügbar ist, delegiere die Prüfung an einen allgemeinen Subagenten mit den Anweisungen aus der verlinkten Datei. Ist keine Delegation möglich, weise im Abschluss auf das ausstehende Architekturreview hin.
 
 ## GUI-Tests
 
