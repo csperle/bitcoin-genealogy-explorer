@@ -1,6 +1,6 @@
 # Umsetzungsstand
 
-Stand vom 16. Dezember 2026.
+Stand vom 17. Dezember 2026.
 
 ## Vorhanden
 
@@ -8,7 +8,7 @@ Stand vom 16. Dezember 2026.
 - `cargo run --locked` startet die Desktop-App mit der [voreingestellten Esplora-API und leerem Adressfeld](SPEC.md#14-datenanbieter). Nach dem Wechsel auf Offline-Beispieldaten zeigt der Analysestart zwei Start-Outputs am festen Beispielstichtag. Pro Klick untersucht die [Engine](DECISIONS.md#lokale-rückverfolgung) einen Layer und ergänzt Vorgänger und Kanten. Auswahl, Verschieben und Zoomen sind verfügbar. Offene Inputs sind am Knoten erkennbar und lassen sich gezielt erneut untersuchen.
 - Die [Desktop-Arbeitsfläche](DECISIONS.md#graphansicht) zeigt den nächsten Layer direkt an und bietet [schwebende Bedienelemente für den Graphenausschnitt](SPEC.md#62-interaktionsmöglichkeiten). Output-Details bleiben auf breiten Fenstern neben dem Graphen und sind in schmalen Fenstern auf Abruf verfügbar.
 - Die [Offline-Adresseingabe](DECISIONS.md#analyseablauf-und-desktop-start) zeigt den Abdeckungsstatus getrennt von Eingabefehlern. Vorläufige Outputs sind sichtbar und auswählbar. Die Rückverfolgung setzt bestätigte Abdeckung voraus.
-- Der [Analysestart](SPEC.md#9-einzelne-analyseläufe) unterscheidet zwischen dem ersten und weiteren Läufen. Bei sichtbaren Ergebnissen zeigt der Warnhinweis «Abbrechen» und hebt «Verwerfen und neu starten» in Rot hervor. Der Esplora-Adapter meldet geprüfte Seiten und gefundene Ausgangs-Outputs. Nach einem Abbruch bleiben geprüfte Teilergebnisse des neuen Laufs als vorläufiger Layer 0 sichtbar und auswählbar.
+- Der [Analysestart](SPEC.md#9-einzelne-analyseläufe) unterscheidet zwischen dem ersten und weiteren Läufen. Bei sichtbaren Ergebnissen zeigt der Warnhinweis «Abbrechen» und hebt «Verwerfen und neu starten» in Rot hervor. Die [Fortschrittsanzeige beim Laden der Adresshistorie](SPEC.md#13-performance-und-benutzerfreundlichkeit) ist umgesetzt. Nach einem Abbruch bleiben geprüfte Teilergebnisse des neuen Laufs als vorläufiger Layer 0 sichtbar und auswählbar.
 - «Layer untersuchen» läuft im [Hintergrund](DECISIONS.md#analyseablauf-und-desktop-start) und zeigt den [Fortschritt für den aktuellen Layer-Schritt](SPEC.md#13-performance-und-benutzerfreundlichkeit). Der Abbruch erreicht auch laufende Input-Abrufe. Bereits aufgelöste Inputs bleiben beim [Fortsetzen](SPEC.md#5-ablauf-einer-analyse) erhalten.
 - Eine eingegebene Mainnet-Adresse lässt sich fensterlos validieren und ihre [Adresshistorie am festen Stichtag](DECISIONS.md#adresshistorie-und-esplora-transport) mit dem simulierten Esplora-Transport ermitteln und an die Engine übergeben.
 - Die [Esplora-Input-Quelle](DECISIONS.md#esplora-input-auflösung) kann fensterlos einen Layer am festen Stichtag untersuchen und laufende Abrufe abbrechen.

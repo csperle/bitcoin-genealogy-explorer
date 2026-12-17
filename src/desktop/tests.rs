@@ -692,7 +692,8 @@ fn shows_verified_history_progress_and_keeps_cancelled_partial_outputs() {
     submit_history(&mut app);
     progress.recv_timeout(WORKER_TIMEOUT).unwrap();
     app.run();
-    app.get_by_label("Geprüfte Seiten: 1 · Gefundene Ausgangs-Outputs: 1");
+    app.get_by_label("Gefundene Ausgangs-Outputs: 1");
+    assert!(app.query_by_label("Geprüfte Seiten: 1").is_none());
     app.get_by_role_and_label(Role::Button, CANCEL_HISTORY)
         .click();
     app.run();

@@ -511,8 +511,7 @@ impl ExplorerApp {
                             }
                             if let Some(progress) = progress {
                                 ui.weak(format!(
-                                    "Geprüfte Seiten: {} · Gefundene Ausgangs-Outputs: {}",
-                                    output_format::number(progress.verified_pages),
+                                    "Gefundene Ausgangs-Outputs: {}",
                                     output_format::number(progress.starting_outputs),
                                 ));
                             }

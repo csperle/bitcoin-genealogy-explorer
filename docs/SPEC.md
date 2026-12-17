@@ -414,6 +414,7 @@ Die Anwendung muss berücksichtigen, dass sich bei der historischen Rückverfolg
 Daraus ergeben sich folgende Anforderungen:
 
 - Die Benutzeroberfläche bleibt während laufender Untersuchungen bedienbar.
+- Beim Laden der Adresshistorie zeigt die Fortschrittsanzeige die Anzahl der bisher gefundenen Ausgangs-Outputs.
 - Der Benutzer erhält eine nachvollziehbare Fortschrittsanzeige. Bei einem Layer-Schritt zeigt sie die Anzahl bearbeiteter Outputs bezogen auf die zu Beginn offenen Outputs dieses Layers. Sie weist aus, wie viele der bearbeiteten Outputs weiterhin offen sind. Ein während der Bearbeitung unterbrochener Output zählt zu den bearbeiteten und weiterhin offenen Outputs.
 - Wenn die Input-Quelle Abrufphasen meldet, zeigt die Anwendung die aktuelle Phase während der Untersuchung an. Der Output-Zähler rückt erst nach dem Bearbeitungsversuch weiter. Bei Abbruch oder Abschluss verschwindet die Abrufphase.
 - Laufende Untersuchungen können unterbrochen werden.
