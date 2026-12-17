@@ -9,7 +9,7 @@ use crate::{
     AddressHistory, AddressHistorySource, ChainCutoff, HistoricalTransaction,
     HistoryIssue as Issue, HistoryProgress,
     HistoryStatus::{CompleteAccordingToSource, Unverifiable},
-    Output, OutputId,
+    OutPoint, Output, OutputId, SpendStatus, has_ambiguous_mainnet_txid,
 };
 
 use super::{
@@ -26,10 +26,10 @@ impl<T: Transport> Client<'_, T> {
         script: &[u8],
         history: &mut AddressHistory,
         report_progress: &mut dyn FnMut(HistoryProgress),
+        scan: &mut Scan,
     ) -> ReadResult<()> {
         let cutoff = history.cutoff;
         let script_hash: Hash = Sha256::digest(script).into();
-        let mut scan = Scan::default();
 
         let expected = self.totals(script_hash)?;
         let mut transactions = self.transaction_page(script_hash, None)?;
@@ -38,8 +38,9 @@ impl<T: Transport> Client<'_, T> {
         let first_page_totals = self.totals(script_hash)?;
         let mut verified_pages = 0;
         loop {
-            let page = self.check_page(&transactions, script, cutoff, &mut scan)?;
+            let page = self.check_page(&transactions, script, cutoff, scan)?;
             self.check_cancelled()?;
+            scan.record_page_spends(page.spends, page.incomplete_spend_data);
             history.outputs.extend(page.outputs);
             verified_pages += 1;
             report_progress(HistoryProgress {
@@ -93,6 +94,23 @@ impl<T: Transport> Client<'_, T> {
 
             let matches = transaction.matching_outputs(script)?;
             scan.totals.record(transaction, &matches)?;
+            if height <= cutoff.height {
+                for reference in transaction.spend_references(script) {
+                    match reference {
+                        Ok((previous, value)) => page.spends.push((
+                            previous,
+                            Spend {
+                                height,
+                                block: hash,
+                                txid,
+                                value,
+                                position: None,
+                            },
+                        )),
+                        Err(_) => page.incomplete_spend_data = true,
+                    }
+                }
+            }
             if height <= cutoff.height && !matches.is_empty() {
                 let position = self.transaction_position(hash, txid, scan)?;
                 let coinbase = transaction.is_coinbase();
@@ -118,9 +136,6 @@ impl<T: Transport> Client<'_, T> {
             let txid = parse_hash(&transactions[PAGE_SIZE - 1].txid)?;
             page.ambiguous_cursor |= scan.duplicate_txids.contains(&txid);
             page.next_cursor = Some(txid);
-            // Only the oldest block on this page can continue on the next one.
-            let last_hash = scan.last_block.map(|(_, hash)| hash);
-            scan.positions.retain(|hash, _| Some(*hash) == last_hash);
         }
         Ok(page)
     }
@@ -155,8 +170,17 @@ impl<T: Transport> AddressHistorySource for Esplora<T> {
             status: CompleteAccordingToSource,
         };
         let mut client = Client::new(&mut self.transport, cancelled);
-        if let Err(status) = client.read_history(script_pubkey, &mut history, report_progress) {
+        let mut scan = Scan::default();
+        if let Err(status) =
+            client.read_history(script_pubkey, &mut history, report_progress, &mut scan)
+        {
             history.status = status;
+        }
+        for (previous, spend) in std::mem::take(&mut scan.pending_spends) {
+            scan.record_spend(previous, spend);
+        }
+        for output in &mut history.outputs {
+            output.metadata.history_spend_status = scan.spend_status(output, history.status);
         }
         history
     }
@@ -171,11 +195,95 @@ struct Scan {
     cursors: HashSet<Hash>,
     positions: HashMap<Hash, HashMap<Hash, u32>>,
     totals: Totals,
+    spends: HashMap<OutPoint, Option<Spend>>,
+    pending_spends: Vec<(OutPoint, Spend)>,
+    incomplete_spend_data: bool,
+}
+
+impl Scan {
+    fn record_page_spends(&mut self, spends: Vec<(OutPoint, Spend)>, incomplete: bool) {
+        self.incomplete_spend_data |= incomplete;
+        let last_block = self.last_block.map(|(_, hash)| hash);
+        let pending_block = self.pending_spends.first().map(|(_, spend)| spend.block);
+        let pending = if pending_block != last_block
+            || last_block.is_some_and(|block| self.positions.contains_key(&block))
+        {
+            std::mem::take(&mut self.pending_spends)
+        } else {
+            Vec::new()
+        };
+        for (previous, mut spend) in pending.into_iter().chain(spends) {
+            if let Some(positions) = self.positions.get(&spend.block) {
+                spend.position = positions.get(&spend.txid).copied();
+            } else if Some(spend.block) == last_block {
+                // A funding transaction from this block may appear on the next page.
+                self.pending_spends.push((previous, spend));
+                continue;
+            }
+            self.record_spend(previous, spend);
+        }
+        self.positions.retain(|hash, _| Some(*hash) == last_block);
+    }
+
+    fn record_spend(&mut self, previous: OutPoint, spend: Spend) {
+        self.spends
+            .entry(previous)
+            .and_modify(|entry| *entry = None)
+            .or_insert(Some(spend));
+    }
+
+    fn spend_status(&self, output: &Output, history_status: crate::HistoryStatus) -> SpendStatus {
+        if self.duplicate_txids.contains(&output.txid)
+            || has_ambiguous_mainnet_txid(output.coinbase, output.block_height)
+        {
+            return SpendStatus::Unknown;
+        }
+        let previous = OutPoint {
+            txid: output.txid,
+            index: output.id.index,
+        };
+        match self.spends.get(&previous) {
+            Some(Some(spend))
+                if spend.follows(output)
+                    && spend.value.is_some()
+                    && spend.value == output.metadata.value_sat =>
+            {
+                SpendStatus::Spent
+            }
+            None if history_status == CompleteAccordingToSource && !self.incomplete_spend_data => {
+                SpendStatus::Unspent
+            }
+            _ => SpendStatus::Unknown,
+        }
+    }
+}
+
+struct Spend {
+    height: u32,
+    block: Hash,
+    txid: Hash,
+    value: Option<u64>,
+    position: Option<u32>,
+}
+
+impl Spend {
+    fn follows(&self, output: &Output) -> bool {
+        if self.height == output.block_height {
+            self.block == output.id.transaction.block_hash
+                && self
+                    .position
+                    .is_some_and(|position| position > output.id.transaction.position)
+        } else {
+            self.height > output.block_height
+        }
+    }
 }
 
 #[derive(Default)]
 struct Page {
     outputs: Vec<Output>,
+    spends: Vec<(OutPoint, Spend)>,
+    incomplete_spend_data: bool,
     next_cursor: Option<Hash>,
     ambiguous_cursor: bool,
 }

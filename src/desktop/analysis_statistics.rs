@@ -100,6 +100,37 @@ pub(super) fn show(
             });
 
             ui.separator();
+            row(
+                ui,
+                "Anzahl Ausgangs-Outputs",
+                &number(statistics.root_outputs),
+                None,
+            );
+            if statistics.root_outputs > 0 {
+                let counts = statistics.root_spend_counts;
+                row(ui, "Davon ausgegeben", &number(counts.spent), None);
+                row(
+                    ui,
+                    "Noch verfügbar (UXTOs)",
+                    &statistics
+                        .unspent_sat
+                        .map_or_else(|| UNKNOWN.to_owned(), btc),
+                    None,
+                );
+                if counts.unknown > 0 {
+                    row(ui, "Ausgabestatus unbekannt", &number(counts.unknown), None);
+                }
+                if counts.spent > 0 && counts.unspent > 0 {
+                    row(
+                        ui,
+                        "Ausgabestatus am Stichtag",
+                        "Teilweise ausgegeben",
+                        None,
+                    );
+                }
+            }
+
+            ui.separator();
             ui.strong("Untersuchungsstand");
             if statistics.outputs > 0 {
                 let (rect, _) =
@@ -141,12 +172,6 @@ pub(super) fn show(
 
             ui.separator();
             ui.strong("Graph");
-            row(
-                ui,
-                "Ausgangs-Outputs",
-                &number(statistics.root_outputs),
-                None,
-            );
             row(
                 ui,
                 "Historische Zahlungseingänge",

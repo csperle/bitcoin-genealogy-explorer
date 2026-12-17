@@ -307,7 +307,9 @@ fn cancel_and_retry(send_partial_body: bool) {
                 let nodes = analysis.graph().nodes();
                 assert_eq!(nodes.len(), 2);
                 for (node, output) in nodes.iter().zip(&expected.outputs) {
-                    assert_eq!(&node.output, output);
+                    let mut provisional = output.clone();
+                    provisional.metadata.history_spend_status = super::SpendStatus::Unknown;
+                    assert_eq!(node.output, provisional);
                     assert_eq!(node.layer, 0);
                     assert!(node.is_root);
                 }

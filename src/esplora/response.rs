@@ -63,6 +63,7 @@ impl Transaction {
             block_time: self.status.block_time,
             input_count: Some(self.vin.len()),
             output_count: Some(self.vout.len()),
+            ..OutputMetadata::default()
         }
     }
 
@@ -78,18 +79,24 @@ impl Transaction {
 
     pub(super) fn outpoints(&self) -> ReadResult<Vec<OutPoint>> {
         self.check_shape()?;
+        self.vin.iter().map(TxInput::outpoint).collect()
+    }
+
+    pub(super) fn spend_references<'a>(
+        &'a self,
+        script: &'a [u8],
+    ) -> impl Iterator<Item = ReadResult<(OutPoint, Option<u64>)>> + 'a {
         self.vin
             .iter()
+            .filter(|input| !input.is_coinbase)
             .map(|input| {
-                let (Some(txid), Some(index)) = (&input.txid, input.vout) else {
-                    return Err(Unverifiable(Issue::InvalidResponse));
+                let outpoint = input.outpoint()?;
+                let matching_value = match &input.prevout {
+                    Some(previous) if previous.pays_to(script)? => Some(previous.value),
+                    _ => None,
                 };
-                Ok(OutPoint {
-                    txid: parse_hash(txid)?,
-                    index,
-                })
+                Ok((outpoint, matching_value))
             })
-            .collect()
     }
 
     pub(super) fn matching_outputs(&self, script: &[u8]) -> ReadResult<Vec<u32>> {
@@ -119,6 +126,18 @@ struct TxInput {
     txid: Option<String>,
     vout: Option<u32>,
     prevout: Option<TxOutput>,
+}
+
+impl TxInput {
+    fn outpoint(&self) -> ReadResult<OutPoint> {
+        let (Some(txid), Some(index)) = (&self.txid, self.vout) else {
+            return Err(Unverifiable(Issue::InvalidResponse));
+        };
+        Ok(OutPoint {
+            txid: parse_hash(txid)?,
+            index,
+        })
+    }
 }
 
 #[derive(Deserialize)]

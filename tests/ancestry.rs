@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bitcoin_genealogy_explorer::{
     Ancestry, CoinbaseSummary, DatedCoinbase, HistoricalTransaction, Inspection, LayerProgress,
-    OpenReason, OutPoint, Output, OutputId, Source,
+    OpenReason, OutPoint, Output, OutputId, Source, SpendStatus,
 };
 
 #[derive(Default)]
@@ -543,6 +543,37 @@ fn statistics_distinguish_coinbase_siblings_and_missing_root_values() {
     sibling.metadata.value_sat = Some(1);
     let both_values = Ancestry::new([first, sibling]).statistics();
     assert_eq!(both_values.received_sat, Some(u128::from(u64::MAX) + 1));
+}
+
+#[test]
+fn sums_only_unspent_roots_and_preserves_unknown_amounts() {
+    let mut first = output(1, 1, 0);
+    first.metadata.history_spend_status = SpendStatus::Unspent;
+    first.metadata.value_sat = Some(1_000);
+    let mut second = output(2, 1, 0);
+    second.metadata.history_spend_status = SpendStatus::Unspent;
+    second.metadata.value_sat = Some(2_001);
+    let mut spent = output(3, 1, 0);
+    spent.metadata.history_spend_status = SpendStatus::Spent;
+    spent.metadata.value_sat = Some(5_000);
+    let unknown = output(4, 1, 0);
+
+    let mut source = LocalSource::default();
+    source.link(&second, std::slice::from_ref(&first));
+    let mut graph = Ancestry::new([first.clone(), second.clone(), spent, unknown]);
+    let statistics = graph.statistics();
+    assert_eq!(statistics.unspent_sat, Some(3_001));
+    assert_eq!(statistics.received_sat, None);
+    assert_eq!(statistics.root_spend_counts.unknown, 1);
+    graph.trace_layer(0, &mut source);
+    assert_eq!(graph.statistics().unspent_sat, Some(2_001));
+
+    second.metadata.value_sat = None;
+    assert_eq!(
+        Ancestry::new([first, second]).statistics().unspent_sat,
+        None
+    );
+    assert_eq!(Ancestry::new([]).statistics().unspent_sat, Some(0));
 }
 
 #[test]

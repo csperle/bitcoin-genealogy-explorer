@@ -1,5 +1,7 @@
 use bitcoin::AddressType;
-use bitcoin_genealogy_explorer::{Analysis, Inspection, Node, OpenReason, PathStatistics};
+use bitcoin_genealogy_explorer::{
+    Analysis, Inspection, Node, OpenReason, PathStatistics, SpendStatus,
+};
 use eframe::egui::{self, RichText};
 
 use super::{
@@ -58,7 +60,7 @@ fn show_details(
     ui.spacing_mut().interact_size.y = 24.0;
     show_summary(ui, node, paths.is_some_and(|paths| paths.roots.len() > 1));
     detail_section(ui, "Output-Eigenschaften", true, |ui| {
-        show_output(ui, analysis, node, edges)
+        show_output(ui, analysis, node)
     });
     detail_section(ui, "Transaktion und Block", false, |ui| {
         show_transaction(ui, analysis, node, display)
@@ -128,7 +130,7 @@ fn show_summary(ui: &mut egui::Ui, node: &Node, shared: bool) {
     ui.add_space(4.0);
 }
 
-fn show_output(ui: &mut egui::Ui, analysis: &Analysis, node: &Node, edges: EdgeCounts) {
+fn show_output(ui: &mut egui::Ui, analysis: &Analysis, node: &Node) {
     let output = &node.output;
     let metadata = &output.metadata;
     field(ui, "Coinbase", if output.coinbase { "Ja" } else { "Nein" });
@@ -138,7 +140,9 @@ fn show_output(ui: &mut egui::Ui, analysis: &Analysis, node: &Node, edges: EdgeC
             "Ausgabestatus am Stichtag (Block {})",
             number(analysis.cutoff().height)
         ),
-        if edges.from_spenders > 0 {
+        if node.is_root {
+            output_format::spend_status_label(node.spend_status)
+        } else if node.spend_status == SpendStatus::Spent {
             "Ausgabe belegt"
         } else {
             "Ausgabestatus unbekannt"

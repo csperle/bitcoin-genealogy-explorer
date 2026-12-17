@@ -10,7 +10,7 @@ use std::{
 
 use bitcoin_genealogy_explorer::{
     AddressHistory, AddressHistorySource, AnalysisHistorySource, HistoricalTransaction, OpenReason,
-    OutPoint, Output, Source,
+    OutPoint, Output, Source, SpendStatus,
 };
 use egui::{Role, vec2};
 
@@ -743,7 +743,7 @@ fn paints_input_counts_below_nodes_before_and_after_tracing() {
         assert!(paints_below(&app, node.rect(), "2 Inputs"));
         assert_eq!(
             node.accesskit_node().description().as_deref(),
-            Some("20.04.2024 16:59\n2 Inputs")
+            Some("20.04.2024 16:59\nAusgangs-Output · unspent\n2 Inputs")
         );
     }
 
@@ -808,7 +808,7 @@ fn shows_an_unknown_input_count_until_input_references_are_available() {
     assert!(paints_below(&app, node.rect(), "? Inputs"));
     assert_eq!(
         node.accesskit_node().description().as_deref(),
-        Some("20.04.2024 16:59\nInput-Anzahl unbekannt")
+        Some("20.04.2024 16:59\nAusgangs-Output · unspent\nInput-Anzahl unbekannt")
     );
     trace_layer(&mut app, FIRST_LAYER);
     assert!(paints(&app, "2 Inputs"));
@@ -977,6 +977,47 @@ fn assert_summary(app: &Harness<'_, ExplorerApp>, label: &str, value: &str) {
         }),
         "expected {value} below {label}"
     );
+}
+
+#[test]
+fn shows_mixed_spend_statuses_before_tracing() {
+    struct MixedSpendHistory;
+
+    impl AddressHistorySource for MixedSpendHistory {
+        fn history(&mut self, script: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+            let mut history = ExampleSource::default().history(script, cutoff);
+            history.outputs[0].metadata.history_spend_status = SpendStatus::Spent;
+            history.outputs[1].metadata.value_sat = Some(312_510_000);
+            history
+        }
+    }
+
+    let mut app = build_app(MixedSpendHistory, example_inputs);
+    app.set_size(vec2(DEFAULT_WINDOW_SIZE[0], 850.0));
+    app.run();
+    load_history(&mut app);
+    for (root, status) in [(ROOT_A, "spent"), (ROOT_B, "unspent")] {
+        let node = app.get_by_role_and_label(Role::Button, root);
+        assert!(
+            node.accesskit_node()
+                .description()
+                .is_some_and(|description| description
+                    .lines()
+                    .any(|line| line == format!("Ausgangs-Output · {status}")))
+        );
+    }
+    app.get_by_role_and_label(Role::Button, ROOT_A).click();
+    app.run();
+    assert_row_value(&app, "Ausgabestatus am Stichtag (Block 840’101)", "spent");
+    app.get_by_role_and_label(Role::Button, ROOT_B).click();
+    app.run();
+    assert_row_value(&app, "Ausgabestatus am Stichtag (Block 840’101)", "unspent");
+    app.get_by_role_and_label(Role::Button, "Statistik").click();
+    app.run();
+    assert_row_value(&app, "Ausgabestatus am Stichtag", "Teilweise ausgegeben");
+    assert_row_value(&app, "Davon ausgegeben", "1");
+    assert_row_value(&app, "Noch verfügbar (UXTOs)", "3,1251 BTC");
+    assert!(app.query_by_label("Ausgabestatus unbekannt").is_none());
 }
 
 #[test]
@@ -2229,7 +2270,7 @@ fn output_details_expose_sections_counts_and_known_paths() {
     app.run();
     assert_summary(&app, "bc1p0xlx…zk5jj0", "Taproot (P2TR)");
     app.get_by_label("Ausgabestatus am Stichtag (Block 840’101)");
-    app.get_by_label("Ausgabestatus unbekannt");
+    app.get_by_label("unspent");
     for layer in [FIRST_LAYER, SECOND_LAYER] {
         trace_layer(&mut app, layer);
     }
@@ -2245,7 +2286,7 @@ fn output_details_expose_sections_counts_and_known_paths() {
         app.get_by_label(section);
     }
     app.get_by_label("Untersucht");
-    app.get_by_label("Ausgabestatus unbekannt");
+    app.get_by_label("unspent");
     assert_row_value(&app, "Bekannte Pfade", "1");
     assert_row_value(&app, "Kürzester Pfad", "0 Schritte");
     let copy = app.get_by_role_and_label(Role::Button, "Bitcoin-Adresse kopieren");

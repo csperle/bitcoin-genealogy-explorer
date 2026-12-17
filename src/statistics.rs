@@ -3,14 +3,17 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use bitcoin::blockdata::constants::SUBSIDY_HALVING_INTERVAL;
 use chrono::{DateTime, Datelike};
 
-use crate::{Ancestry, Inspection, Output};
+use crate::{Ancestry, Inspection, Output, SpendStatus};
 
 /// Counts for the outputs and input references currently known to the analysis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GraphStatistics {
     pub root_outputs: usize,
+    pub root_spend_counts: RootSpendCounts,
     /// The sum for the known starting outputs, if each has a known value.
     pub received_sat: Option<u128>,
+    /// The sum for starting outputs known to be unspent, if each has a known value.
+    pub unspent_sat: Option<u128>,
     pub outputs: usize,
     pub transactions: usize,
     pub addresses: usize,
@@ -25,6 +28,13 @@ pub struct GraphStatistics {
     pub coinbase_transactions: usize,
     pub coinbase_blocks: usize,
     pub deepest_layer: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RootSpendCounts {
+    pub spent: usize,
+    pub unspent: usize,
+    pub unknown: usize,
 }
 
 /// Distributions of the known coinbase transaction occurrences.
@@ -56,7 +66,9 @@ impl Ancestry {
     pub fn statistics(&self) -> GraphStatistics {
         let mut statistics = GraphStatistics {
             root_outputs: 0,
+            root_spend_counts: RootSpendCounts::default(),
             received_sat: Some(0),
+            unspent_sat: Some(0),
             outputs: self.nodes().len(),
             transactions: 0,
             addresses: 0,
@@ -84,6 +96,17 @@ impl Ancestry {
             }
             if node.is_root {
                 statistics.root_outputs += 1;
+                match node.spend_status {
+                    SpendStatus::Spent => statistics.root_spend_counts.spent += 1,
+                    SpendStatus::Unspent => {
+                        statistics.root_spend_counts.unspent += 1;
+                        statistics.unspent_sat = statistics
+                            .unspent_sat
+                            .zip(output.metadata.value_sat)
+                            .map(|(sum, value)| sum + u128::from(value));
+                    }
+                    SpendStatus::Unknown => statistics.root_spend_counts.unknown += 1,
+                }
                 statistics.received_sat = statistics
                     .received_sat
                     .zip(output.metadata.value_sat)

@@ -126,6 +126,7 @@ impl ExampleSource {
                 block_time: Some(COINBASE_TIME + (block_height(slot) - COINBASE_HEIGHT) * 600),
                 input_count: Some(transaction.input.len()),
                 output_count: Some(transaction.output.len()),
+                ..OutputMetadata::default()
             },
         })
     }
@@ -183,6 +184,10 @@ impl AddressHistorySource for ExampleSource {
             && self.transactions[2].output[0].script_pubkey.as_bytes() == script_pubkey
         {
             outputs.extend((0..2).filter_map(|index| self.output(2, index)));
+            for output in &mut outputs {
+                output.metadata.history_spend_status =
+                    bitcoin_genealogy_explorer::SpendStatus::Unspent;
+            }
             HistoryStatus::CompleteAccordingToSource
         } else {
             HistoryStatus::Unverifiable(HistoryIssue::Unavailable)
@@ -217,7 +222,12 @@ mod tests {
         let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut source).unwrap();
         let roots = GraphStatistics {
             root_outputs: 2,
+            root_spend_counts: bitcoin_genealogy_explorer::RootSpendCounts {
+                unspent: 2,
+                ..Default::default()
+            },
             received_sat: Some(312_480_000),
+            unspent_sat: Some(312_480_000),
             outputs: 2,
             transactions: 1,
             addresses: 1,

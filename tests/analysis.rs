@@ -25,6 +25,7 @@ const ROOT: Output = Output {
         block_time: None,
         input_count: None,
         output_count: None,
+        history_spend_status: bitcoin_genealogy_explorer::SpendStatus::Unknown,
     },
 };
 

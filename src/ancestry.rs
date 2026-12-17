@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::Output;
+use crate::{Output, SpendStatus};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct HistoricalTransaction {
@@ -25,7 +25,7 @@ pub struct OutputId {
     pub index: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct OutPoint {
     pub txid: [u8; 32],
     pub index: u32,
@@ -153,6 +153,7 @@ pub struct Node {
     pub layer: usize,
     pub is_root: bool,
     pub inspection: Inspection,
+    pub spend_status: SpendStatus,
 }
 
 impl Node {
@@ -424,7 +425,7 @@ impl Ancestry {
         if !earlier || reference.txid != candidate.txid || reference.index != candidate.id.index {
             return Err(OpenReason::Inconsistent);
         }
-        if let Some(&index) = self.indices.get(&candidate.id) {
+        let index = if let Some(&index) = self.indices.get(&candidate.id) {
             let output = &mut self.nodes[index].output;
             if output.txid != candidate.txid
                 || output.block_height != candidate.block_height
@@ -433,10 +434,12 @@ impl Ancestry {
                 return Err(OpenReason::Inconsistent);
             }
             output.metadata.fill_missing(candidate.metadata);
-            Ok(index)
+            index
         } else {
-            Ok(self.insert(candidate, false))
-        }
+            self.insert(candidate, false)
+        };
+        self.nodes[index].spend_status = SpendStatus::Spent;
+        Ok(index)
     }
 
     fn insert(&mut self, output: Output, is_root: bool) -> usize {
@@ -450,6 +453,7 @@ impl Ancestry {
                 } else {
                     Inspection::Pending
                 },
+                spend_status: output.metadata.history_spend_status,
                 output,
             });
             index

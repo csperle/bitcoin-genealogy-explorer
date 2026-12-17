@@ -1,4 +1,4 @@
-use bitcoin_genealogy_explorer::{Node, Output};
+use bitcoin_genealogy_explorer::{Node, Output, SpendStatus};
 use chrono::{DateTime, Utc};
 
 pub(super) const UNKNOWN: &str = "Nicht verfügbar";
@@ -36,6 +36,14 @@ pub(super) fn quantity(value: usize, singular: &str, plural: &str) -> String {
 
 pub(super) fn short_txid(txid: [u8; 32]) -> String {
     format!("{}…{}", hex::encode(&txid[..2]), hex::encode(&txid[30..]))
+}
+
+pub(super) fn spend_status_label(status: SpendStatus) -> &'static str {
+    match status {
+        SpendStatus::Spent => "spent",
+        SpendStatus::Unspent => "unspent",
+        SpendStatus::Unknown => "unbekannt",
+    }
 }
 
 pub(super) fn node_role(node: &Node, shared: bool) -> String {

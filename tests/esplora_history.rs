@@ -11,7 +11,7 @@ use std::{
 use bitcoin_genealogy_explorer::esplora::{Esplora, Transport, TransportError};
 use bitcoin_genealogy_explorer::{
     AddressHistory, AddressHistorySource, ChainCutoff, HistoryIssue, HistoryProgress,
-    HistoryStatus, Inspection, MainnetAddressError, load_address_history,
+    HistoryStatus, Inspection, MainnetAddressError, SpendStatus, load_address_history,
 };
 use serde_json::{Value, json};
 
@@ -403,7 +403,11 @@ fn cancels_an_in_flight_page_and_retries_from_the_original_cutoff() {
     assert_eq!(retry.status, HistoryStatus::CompleteAccordingToSource);
     assert_eq!(retry.cutoff, CUTOFF);
     assert_eq!(retry.outputs, uninterrupted.outputs);
-    assert_eq!(partial.outputs, retry.outputs[..2]);
+    let mut provisional = retry.outputs[..2].to_vec();
+    for output in &mut provisional {
+        output.metadata.history_spend_status = SpendStatus::Unknown;
+    }
+    assert_eq!(partial.outputs, provisional);
     assert_eq!(
         retry_progress,
         [
@@ -523,6 +527,7 @@ fn keeps_equal_txids_distinct_when_each_block_occurrence_is_known() {
     let second = &graph.nodes()[2].output;
     assert_eq!(first.txid, second.txid);
     assert_ne!(first.id, second.id);
+    assert_eq!(graph.statistics().root_spend_counts.unknown, 4);
 }
 
 #[test]
@@ -542,4 +547,84 @@ fn refuses_ambiguous_txid_only_cursor_but_keeps_the_two_occurrences() {
     );
     assert_eq!(report.outputs.len(), 4);
     assert!(report.starting_graph().is_none());
+}
+
+#[test]
+fn identifies_input_only_spends_without_tracing_and_ignores_spends_above_the_cutoff() {
+    let [coinbase, spending] = transactions();
+    let mut later_spend = at_block(spending.clone(), 102);
+    later_spend["txid"] = json!(hash(3));
+    later_spend["vin"][0]["vout"] = json!(2);
+    let mut fixture = FixtureTransport::new(3, 2, 2);
+    fixture.block_txids(100, [1, 2]);
+    fixture.page(None, &[later_spend, spending, coinbase]);
+
+    let graph = fixture.load().starting_graph().unwrap();
+    assert_eq!(graph.statistics().edges, 0);
+    assert_eq!(graph.nodes()[0].spend_status, SpendStatus::Spent);
+    assert_eq!(graph.nodes()[1].spend_status, SpendStatus::Unspent);
+}
+
+#[test]
+fn checks_same_block_order_when_the_spending_transaction_and_output_span_pages() {
+    let [coinbase, spending] = transactions();
+    let mut page = full_page();
+    page[0] = spending;
+    page[0]["txid"] = json!(hash(26));
+    let mut fixture = FixtureTransport::new(26, 2, 25);
+    fixture.block_txids(100, 1..=26);
+    fixture.page(None, &page);
+    fixture.page(Some(25), &[coinbase]);
+
+    let graph = fixture.load().starting_graph().unwrap();
+    assert_eq!(graph.nodes()[0].spend_status, SpendStatus::Spent);
+    assert_eq!(graph.nodes()[1].spend_status, SpendStatus::Unspent);
+}
+
+#[test]
+fn retains_proven_spends_when_address_history_stops_mid_scan() {
+    let [_, spending] = transactions();
+    let mut page = full_page();
+    page[1] = spending;
+    let mut fixture = FixtureTransport::new(26, 2, 25);
+    fixture.block_txids(100, 1..=25);
+    fixture.page(None, &page);
+    fixture.reply(&page_path(Some(25)), Err(TransportError::Unavailable));
+
+    let history = fixture.load();
+    assert_eq!(
+        history.status,
+        HistoryStatus::Interrupted(HistoryIssue::Unavailable)
+    );
+    assert_eq!(
+        history.outputs[0].metadata.history_spend_status,
+        SpendStatus::Spent
+    );
+    assert_eq!(
+        history.outputs[1].metadata.history_spend_status,
+        SpendStatus::Unknown
+    );
+}
+
+#[test]
+fn leaves_contradictory_spends_and_unreadable_references_unknown() {
+    let [coinbase, mut spending] = transactions();
+    spending["vin"][0]["prevout"]["value"] = json!(999);
+    let mut fixture = FixtureTransport::new(2, 2, 1);
+    fixture.block_txids(100, [1, 2]);
+    fixture.page(None, &[spending.clone(), coinbase.clone()]);
+
+    let graph = fixture.clone().load().starting_graph().unwrap();
+    assert_eq!(graph.nodes()[0].spend_status, SpendStatus::Unknown);
+    assert_eq!(graph.nodes()[1].spend_status, SpendStatus::Unspent);
+
+    let mut unreadable = spending["vin"][0].clone();
+    unreadable["vout"] = Value::Null;
+    spending["vin"][0]["prevout"]["value"] = json!(1000);
+    spending["vin"].as_array_mut().unwrap().push(unreadable);
+    fixture.responses.remove(&page_path(None));
+    fixture.page(None, &[spending, coinbase]);
+    let graph = fixture.load().starting_graph().unwrap();
+    assert_eq!(graph.nodes()[0].spend_status, SpendStatus::Spent);
+    assert_eq!(graph.nodes()[1].spend_status, SpendStatus::Unknown);
 }

@@ -599,7 +599,10 @@ impl GraphView {
             } else {
                 graph_painter.circle_filled(marker, 3.0 * scale, marker_color);
             }
-            let root_role = node.is_root.then_some("Ausgangs-Output");
+            let spend_label = node
+                .is_root
+                .then(|| output_format::spend_status_label(node.spend_status));
+            let root_role = spend_label.map(|status| format!("Ausgangs-Output · {status}"));
             let block_time = node.output.metadata.block_time.map_or_else(
                 || "Zeit unbekannt".to_owned(),
                 |seconds| {
@@ -614,7 +617,7 @@ impl GraphView {
                 [
                     Some(identity.as_str()),
                     Some(caption.as_str()),
-                    root_role,
+                    root_role.as_deref(),
                     highlighted.then_some(SHARED_ANCESTOR_LABEL),
                 ]
                 .into_iter()
@@ -623,7 +626,11 @@ impl GraphView {
                 .join("\n")
             });
             ui.ctx().accesskit_node_builder(hit.id, |builder| {
-                let description = tooltip.as_deref().unwrap_or(&block_time);
+                let mut description = tooltip.clone().unwrap_or_else(|| block_time.clone());
+                if detail && let Some(role) = &root_role {
+                    description.push('\n');
+                    description.push_str(role);
+                }
                 if node.output.coinbase {
                     builder.set_description(description);
                 } else {
@@ -637,7 +644,13 @@ impl GraphView {
             if scale >= 0.65 {
                 let text_start = rect.left_center() + vec2(22.0 * scale, 0.0);
                 let text_painter = graph_painter.with_clip_rect(rect.shrink(4.0 * scale));
-                let title_offset = if detail { -28.0 } else { -8.0 };
+                let title_offset = if detail {
+                    -28.0
+                } else if node.is_root {
+                    -19.0
+                } else {
+                    -8.0
+                };
                 text_painter.text(
                     text_start + vec2(0.0, title_offset * scale),
                     Align2::LEFT_CENTER,
@@ -645,7 +658,13 @@ impl GraphView {
                     FontId::monospace(13.0 * scale),
                     theme::TEXT,
                 );
-                let caption_offset = if detail { -13.0 } else { 10.0 };
+                let caption_offset = if detail {
+                    -13.0
+                } else if node.is_root {
+                    0.0
+                } else {
+                    10.0
+                };
                 let caption_anchor = text_start + vec2(0.0, caption_offset * scale);
                 let caption_size = 11.0 * scale;
                 let caption_width = rect.right() - 4.0 * scale - caption_anchor.x;
@@ -673,7 +692,7 @@ impl GraphView {
                     let [amount, block] = node_metadata(node);
                     let amount_offset = if node.is_root { 13.0 } else { 3.0 };
                     for (offset, text, color) in [
-                        (0.0, root_role, theme::MUTED),
+                        (0.0, root_role.as_deref(), theme::MUTED),
                         (amount_offset, Some(amount.as_str()), theme::TEXT),
                         (amount_offset + 13.0, Some(block.as_str()), theme::TEXT),
                     ] {
@@ -687,6 +706,15 @@ impl GraphView {
                             );
                         }
                     }
+                }
+                if !detail && let Some(status) = spend_label {
+                    text_painter.text(
+                        text_start + vec2(0.0, 18.0 * scale),
+                        Align2::LEFT_CENTER,
+                        status,
+                        FontId::proportional(11.0 * scale),
+                        theme::MUTED,
+                    );
                 }
                 if node.output.coinbase {
                     continue;

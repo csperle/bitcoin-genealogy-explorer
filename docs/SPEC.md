@@ -244,12 +244,13 @@ In der Übersicht steht der Adresstyp in einer eigenen Zeile direkt unter der ve
 
 ### 7.1 Ausgabestatus
 
-Die Anzeige bezieht sich auf den Blockchain-Stichtag und hat in der ersten Version zwei Zustände.
+Der Ausgabestatus bezieht sich auf den [Blockchain-Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit). Für Ausgangs-Outputs erscheint er in Layer 0 und in den Output-Details.
 
-- **Ausgabe belegt**, sobald eine aufgelöste Graphkante nachweist, dass eine bis zum Stichtag bestätigte Transaktion den Output als Input verwendet hat.
-- **Ausgabestatus unbekannt**, solange ein solcher Nachweis im ermittelten Graphen fehlt.
+- **spent** bedeutet, dass eine bis zum Stichtag bestätigte Transaktion den Output nachweislich als Input verwendet hat. Der Nachweis kann aus der Adresshistorie oder einer eindeutig aufgelösten Graphkante stammen.
+- **unspent** setzt eine vollständige Adresshistorie mit auswertbaren Input-Referenzen und ohne Hinweis auf eine Ausgabe dieses Outputs voraus.
+- **unbekannt** bleibt der Status ohne ausreichenden Nachweis, etwa bei unvollständiger Historie oder mehrdeutigen historischen Referenzen.
 
-Für diese Anzeige führt die Anwendung keine zusätzlichen historischen Abfragen durch. Historische Outputs werden unabhängig davon berücksichtigt, ob eine Ausgabe belegt ist.
+Für andere Knoten zeigt die Detailansicht «Ausgabe belegt», sobald eine aufgelöste Graphkante die Ausgabe nachweist, und sonst «Ausgabestatus unbekannt». Historische Outputs werden unabhängig vom Ausgabestatus berücksichtigt.
 
 ## 8. Statistische Auswertungen
 
@@ -257,7 +258,7 @@ Die Anwendung soll neben dem Graphen eine statistische Übersicht über die bish
 
 ### 8.1 Allgemeine Kennzahlen
 
-- Anzahl historischer Ausgangs-Outputs.
+- Anzahl historischer Ausgangs-Outputs und darunter «davon ausgegeben» mit der Anzahl belegter Ausgaben. «Noch verfügbar» zeigt in einer eigenen Zeile die Summe in BTC der am Stichtag als `unspent` belegten Ausgangs-Outputs. Fehlt bei einem dieser Outputs der Betrag, ist die Summe nicht verfügbar. Fälle mit unbekanntem [Ausgabestatus](#71-ausgabestatus) werden separat gezählt, falls vorhanden. «Teilweise ausgegeben» erscheint, sobald sowohl `spent` als auch `unspent` vorkommen.
 - Gesamtbetrag der historischen Zahlungseingänge.
 - Anzahl entdeckter Transaktions-Outputs.
 - Anzahl unterschiedlicher Transaktionen.
@@ -485,8 +486,8 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Unterbrochene Ermittlung von Layer 0 mit Teilerfolgen | Bereits ermittelte Ausgangs-Outputs des aktuellen Laufs bleiben darstellbar. Die reguläre Rückverfolgung startet erst nach vollständiger Ermittlung gemäss Abschnitt 12.1 |
 | Gemäss Quelle vollständige Historie mit abgeschlossenen Pfaden | Beide Vollständigkeitsangaben sind sichtbar. Im Prototyp ist der Abschluss mit ausgewiesenen Quelleneinschränkungen auch ohne unabhängige Verifikation möglich |
 | Unabhängig verifizierte Historie bei offenen Abstammungspfaden | Die Verifikation ist sichtbar. Die Pfade und die Analyse bleiben unvollständig |
-| Adresse mit historischen Spent-Outputs | Sämtliche Outputs werden berücksichtigt |
-| Adresse mit Unspent-Outputs | Sämtliche Outputs werden berücksichtigt |
+| Historie enthält einen bestätigten Spend und einen unspent Ausgangs-Output | Beide Outputs erscheinen vor der Rückverfolgung mit ihrem Status in Layer 0 und in den Details. Die Statistik zeigt «Teilweise ausgegeben», die Anzahl ausgegebener Outputs und die noch verfügbare BTC-Summe. |
+| Ausgabe nach dem Stichtag oder unvollständige Historie | Spätere Ausgaben werden für diesen Lauf ignoriert. Bei unvollständiger Historie bleiben belegte Ausgaben sichtbar und nicht belegte Ausgaben unbekannt. |
 | Adresse mit umfangreicher Historie | Sämtliche historischen Outputs werden ermittelt |
 | Direkter Coinbase-Empfänger | Coinbase erscheint im Layer 0 |
 | Transaktion mit einem Input | Lineare Rückverfolgung |

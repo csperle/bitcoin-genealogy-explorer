@@ -16,6 +16,14 @@ pub fn has_ambiguous_mainnet_txid(coinbase: bool, block_height: u32) -> bool {
     coinbase && matches!(block_height, 91_722 | 91_812 | 91_842 | 91_880)
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpendStatus {
+    #[default]
+    Unknown,
+    Spent,
+    Unspent,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OutputMetadata {
     pub value_sat: Option<u64>,
@@ -24,6 +32,8 @@ pub struct OutputMetadata {
     pub block_time: Option<u32>,
     pub input_count: Option<usize>,
     pub output_count: Option<usize>,
+    /// Spend status established by the address history at the analysis cutoff.
+    pub history_spend_status: SpendStatus,
 }
 
 impl OutputMetadata {
