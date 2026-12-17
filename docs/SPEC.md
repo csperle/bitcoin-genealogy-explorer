@@ -238,7 +238,7 @@ Falls einem Output keine eindeutige Bitcoin-Adresse zugeordnet werden kann, soll
 
 Fehlende Informationen dürfen nicht durch Vermutungen ersetzt werden.
 
-Die Übersicht oben zeigt die Output-Kennung, den Layer, gegebenenfalls die Rolle im Graphen und den Betrag in BTC und Satoshis. Weitere Angaben stehen in den aufklappbaren Bereichen «Output-Eigenschaften», «Transaktion und Block», «Untersuchungsstatus», «Abstammungspfade» und «Technische Details». «Untersucht» kennzeichnet die abgeschlossene Rückverfolgung der Inputs. Ein Balken zeigt den Anteil der aufgelösten Inputs an den bekannten Input-Referenzen des Outputs. Zahlen verwenden Schweizer Tausendertrennzeichen und passende Einzahl- oder Mehrzahlformen.
+Die Übersicht oben zeigt die Output-Kennung, den Layer, gegebenenfalls die Rolle im Graphen und den Betrag in BTC und Satoshis. Bei bekannter Gesamtzahl der Outputs der erzeugenden Transaktion erscheint der nullbasierte Index etwa als «Output #1 von 2». Bei fehlender Gesamtzahl erscheint nur der Index. Weitere Angaben stehen in den aufklappbaren Bereichen «Output-Eigenschaften», «Transaktion und Block», «Untersuchungsstatus», «Abstammungspfade» und «Technische Details». «Untersucht» kennzeichnet die abgeschlossene Rückverfolgung der Inputs. Ein Balken zeigt den Anteil der aufgelösten Inputs an den bekannten Input-Referenzen des Outputs. Zahlen verwenden Schweizer Tausendertrennzeichen und passende Einzahl- oder Mehrzahlformen.
 
 In der Übersicht steht der Adresstyp in einer eigenen Zeile direkt unter der verkürzten Adresse. Die Anzeige unterscheidet Legacy (P2PKH), P2SH, Native SegWit (P2WPKH oder P2WSH), Taproot (P2TR) und Pay-to-Anchor (P2A). Adressen mit unbekanntem Typ erhalten den Zusatz «Unbekannter Typ». Bei Outputs ohne zuordenbare Adresse erscheint die Skriptkennung allein.
 
@@ -508,7 +508,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Coinbase erreicht | Entsprechender Suchpfad endet |
 | CoinJoin-Transaktion oder Wechselgeld-Output | Alle Inputs der erzeugenden Transaktion werden nach derselben Regel zurückverfolgt |
 | Output mit Multisignatur, historischer Pay-to-Public-Key-Ausgabe oder unbekanntem Skripttyp | Die Rückverfolgung verwendet alle Inputs. Fehlt eine eindeutige Adresse, zeigt die Anwendung das Ausgabeskript |
-| Auswahl eines Outputs im Graphen | Die Übersicht in den [Output-Details](#7-informationen-zu-einzelnen-knoten) zeigt den Adresstyp unter der verkürzten Adresse, sofern eine Adresse zuordenbar ist |
+| Auswahl eines Outputs im Graphen | Die Übersicht in den [Output-Details](#7-informationen-zu-einzelnen-knoten) zeigt den Adresstyp unter der verkürzten Adresse, sofern eine Adresse zuordenbar ist. Für den zweiten Ausgangs-Output des Offline-Referenzgraphs steht oben «Output #1 von 2» |
 | Unbestätigte Transaktion | Wird nicht berücksichtigt |
 | Historisch doppelte Transaktions-ID | Historische Outputs bleiben anhand von Block-Hash, Transaktionsposition und Output-Index unterscheidbar. Kann die Quelle das ausgegebene Vorkommen nicht eindeutig belegen, bleibt der Input sichtbar als «mehrdeutig» offen |
 | Explorer kann die ausgewählte doppelte TXID nicht eindeutig öffnen | Die Anwendung öffnet den Block des ausgewählten Vorkommens. Falls auch dieser nicht eindeutig geöffnet werden kann, zeigt sie die Einschränkung an. Eine Verknüpfung zum anderen Vorkommen erscheint in keinem der beiden Fälle |

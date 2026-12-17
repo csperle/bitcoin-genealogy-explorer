@@ -441,7 +441,7 @@ fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() 
         app.get_by_label("Vorläufiger Layer 0 · Rückverfolgung gesperrt.");
         app.get_by_role_and_label(Role::Button, ROOT_A).click();
         app.run();
-        app.get_by_label("Output #0  ·  Layer 0");
+        app.get_by_label("Output #0 von 2  ·  Layer 0");
         app.get_by_label(ROOT_B);
         assert!(app.query_by_label(FIRST_LAYER).is_none());
         assert!(app.query_by_label("Offene Layer").is_none());
@@ -529,7 +529,7 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     let initial_rect = root.rect();
     root.click();
     app.run();
-    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_label("Output #0 von 2  ·  Layer 0");
     app.get_by_role_and_label(Role::Button, "Vergrössern")
         .click();
     app.run();
@@ -547,7 +547,7 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     app.get_by_role_and_label(Role::Button, "Abbrechen").click();
     app.run();
     assert!(app.query_by_label(restart_notice::WARNING).is_none());
-    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_label("Output #0 von 2  ·  Layer 0");
     assert_eq!(
         app.get_by_role_and_label(Role::Button, ROOT_A).rect(),
         zoomed_rect
@@ -571,7 +571,7 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     app.run();
     app.get_by_label(HISTORY_LOADING);
     assert!(app.query_by_label(ROOT_A).is_none());
-    assert!(app.query_by_label("Output #0  ·  Layer 0").is_none());
+    assert!(app.query_by_label("Output #0 von 2  ·  Layer 0").is_none());
     assert!(app.query_by_label(WELCOME_TITLE).is_none());
     respond
         .send(ExampleSource::default().history(&script, cutoff))
@@ -705,7 +705,7 @@ fn shows_verified_history_progress_and_keeps_cancelled_partial_outputs() {
     app.get_by_label("Vorläufiger Layer 0 · Rückverfolgung gesperrt.");
     app.get_by_role_and_label(Role::Button, ROOT_A).click();
     app.run();
-    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_label("Output #0 von 2  ·  Layer 0");
     assert!(app.query_by_label(ROOT_B).is_none());
     assert!(app.query_by_label(FIRST_LAYER).is_none());
 
@@ -1189,7 +1189,7 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
     let initial_width = root.rect().width();
     root.click();
     app.run();
-    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_label("Output #0 von 2  ·  Layer 0");
     app.get_by_role_and_label(Role::Button, "Vergrössern")
         .click();
     app.run();
@@ -1221,7 +1221,7 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
     assert_eq!(analysis(app.state()).graph().next_layer(), Some(0));
     app.get_by_label(PREDECESSOR_A);
     assert!(app.query_by_label(PREDECESSOR_B).is_none());
-    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_label("Output #0 von 2  ·  Layer 0");
     assert_eq!(
         app.get_by_role_and_label(Role::Button, ROOT_A)
             .rect()
@@ -1394,7 +1394,7 @@ fn graph_search_finds_new_outputs_and_jumps_to_a_result_at_the_current_zoom() {
     assert_eq!(app.get_by_label("100 %").rect(), zoom);
     app.get_by_label("Details").click();
     app.run();
-    app.get_by_label("Output #0  ·  Layer 2");
+    app.get_by_label("Output #0 von 1  ·  Layer 2");
 }
 
 #[test]
@@ -1709,7 +1709,7 @@ fn tracing_layers_preserves_selection_and_visible_layout() {
 
     app.get_by_role_and_label(Role::Button, ROOT_A).click();
     app.run();
-    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_label("Output #0 von 2  ·  Layer 0");
     app.get_by_label("Transaktion und Block").click();
     app.run();
     app.get_by_label(&hex::encode(
@@ -1735,7 +1735,7 @@ fn tracing_layers_preserves_selection_and_visible_layout() {
     app.get_by_role_and_label(Role::Button, COINBASE);
     assert_eq!(app.get_by_label(PREDECESSOR_A).rect(), shared);
     assert_eq!(app.get_by_role_and_label(Role::Button, ROOT_A).rect(), root);
-    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_label("Output #0 von 2  ·  Layer 0");
     let state = analysis(app.state());
     assert!(state.graph().paths_complete());
     assert_eq!(
@@ -1992,14 +1992,14 @@ fn minimap_follows_the_camera_and_centers_an_offscreen_output() {
     assert!((last.center().x - center.x).abs() < 1.0);
     assert!(viewport(&app).center().x > initial.center().x);
     app.get_by_label("125 %");
-    app.get_by_label("Output #3  ·  Layer 0");
+    app.get_by_label("Output #3 von 7  ·  Layer 0");
 
     app.get_by_role_and_label(Role::Button, "Einpassen").click();
     app.run();
     let fitted = viewport(&app);
     assert!(fitted.contains_rect(nodes[0].union(*nodes.last().unwrap())));
     app.get_by_role_and_label(Role::Button, LAST);
-    app.get_by_label("Output #3  ·  Layer 0");
+    app.get_by_label("Output #3 von 7  ·  Layer 0");
 
     app.set_size(vec2(500.0, 360.0));
     app.run();
@@ -2067,7 +2067,7 @@ fn fit_recovers_the_graph_after_zooming_and_keeps_selected_output() {
             .size(),
         root.size()
     );
-    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_label("Output #0 von 2  ·  Layer 0");
 }
 
 #[test]
@@ -2086,7 +2086,7 @@ fn invalid_address_preserves_the_loaded_analysis() {
     app.get_by_label("Ungültige Bitcoin-Adresse.");
     assert!(app.query_by_label(restart_notice::WARNING).is_none());
     app.get_by_label("Angezeigte Analyse");
-    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_label("Output #0 von 2  ·  Layer 0");
     assert_eq!(analysis(app.state()).address(), example::ADDRESS);
 }
 
@@ -2103,7 +2103,7 @@ fn narrow_workspace_opens_output_details_on_demand() {
     assert!(app.query_by_label("Output-Details").is_none());
     app.get_by_label("Details").click();
     app.run();
-    app.get_by_label("Output #0  ·  Layer 0");
+    app.get_by_label("Output #0 von 2  ·  Layer 0");
     assert_summary(&app, "bc1p0xlx…zk5jj0", "Taproot (P2TR)");
     let title = app.get_by_label("Output-Details").rect();
     let close = app.get_by_role_and_label(Role::Button, "Schliessen").rect();
@@ -2156,13 +2156,13 @@ fn grouping_is_optional_and_preserves_independent_output_selection() {
     for (label, index) in [(ROOT_A, 0), (ROOT_B, 1)] {
         app.get_by_role_and_label(Role::Button, label).click();
         app.run();
-        app.get_by_label(&format!("Output #{index}  ·  Layer 0"));
+        app.get_by_label(&format!("Output #{index} von 2  ·  Layer 0"));
     }
     app.get_by_role_and_label(Role::Button, GROUP_TRANSACTIONS)
         .click();
     app.run();
     assert!(!paints(&app, &caption));
-    app.get_by_label("Output #1  ·  Layer 0");
+    app.get_by_label("Output #1 von 2  ·  Layer 0");
 }
 
 #[test]

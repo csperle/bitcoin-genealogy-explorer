@@ -78,13 +78,18 @@ fn show_details(
 
 fn show_summary(ui: &mut egui::Ui, node: &Node, shared: bool) {
     let output = &node.output;
+    let index = number(output.id.index);
+    let total = output
+        .metadata
+        .output_count
+        .map(|count| format!(" von {}", number(count)))
+        .unwrap_or_default();
     theme::panel(theme::BACKGROUND)
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.weak(format!(
-                "Output #{}  ·  Layer {}",
-                number(output.id.index),
+                "Output #{index}{total}  ·  Layer {}",
                 number(node.layer)
             ));
             ui.label(
