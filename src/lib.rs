@@ -7,8 +7,8 @@ mod paths;
 mod statistics;
 
 pub use address_history::{
-    AddressHistory, AddressHistorySource, ChainCutoff, HistoryIssue, HistoryProgress,
-    HistoryStatus, MainnetAddressError, load_address_history,
+    AddressHistory, AddressHistorySource, BlockListProgress, ChainCutoff, HistoryIssue,
+    HistoryProgress, HistoryStatus, MainnetAddressError, load_address_history,
 };
 pub use analysis::{
     Analysis, AnalysisHistorySource, AnalysisStart, AnalysisStartProgress, HistoryRequest,

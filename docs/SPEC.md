@@ -415,7 +415,7 @@ Die Anwendung muss berücksichtigen, dass sich bei der historischen Rückverfolg
 Daraus ergeben sich folgende Anforderungen:
 
 - Die Benutzeroberfläche bleibt während laufender Untersuchungen bedienbar.
-- Beim Laden der Adresshistorie zeigt die Fortschrittsanzeige die Anzahl der bisher gefundenen Ausgangs-Outputs.
+- Nach dem Start der Adresshistorie erscheint ein Fortschrittsbalken bei 0 %. Kurze Abrufe für Stichtag, Skriptstatistiken und Historienseiten erhalten keine eigenen Ladeanzeigen. Sobald die Anzahl benötigter Blocklisten feststeht, zeigt der Balken die geladenen Blocklisten im Verhältnis zur Gesamtzahl. Die Anzeige weist auch die bisher gefundenen Ausgangs-Outputs aus. «Abbrechen» bleibt während des gesamten Abrufs verfügbar.
 - Der Benutzer erhält eine nachvollziehbare Fortschrittsanzeige. Bei einem Layer-Schritt zeigt sie die Anzahl bearbeiteter Outputs bezogen auf die zu Beginn offenen Outputs dieses Layers. Sie weist aus, wie viele der bearbeiteten Outputs weiterhin offen sind. Ein während der Bearbeitung unterbrochener Output zählt zu den bearbeiteten und weiterhin offenen Outputs.
 - Wenn die Input-Quelle Abrufphasen meldet, zeigt die Anwendung die aktuelle Phase während der Untersuchung an. Der Output-Zähler rückt erst nach dem Bearbeitungsversuch weiter. Bei Abbruch oder Abschluss verschwindet die Abrufphase.
 - Laufende Untersuchungen können unterbrochen werden.
@@ -484,6 +484,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Leere oder lückenhafte Antwort mit nicht überprüfbarer Abdeckung | Adresshistorie bleibt nicht überprüfbar. Die reguläre Rückverfolgung bleibt gesperrt |
 | Widersprüchliche Ergebnisse bei der Ermittlung der Adresshistorie | Die Anwendung weist die Vollständigkeit als nicht überprüfbar aus. Ein neuer Lauf ermittelt die Abdeckung mit dem dann neuesten von der Datenquelle gemeldeten Stichtagsblock |
 | Unterbrochene Ermittlung von Layer 0 mit Teilerfolgen | Bereits ermittelte Ausgangs-Outputs des aktuellen Laufs bleiben darstellbar. Die reguläre Rückverfolgung startet erst nach vollständiger Ermittlung gemäss Abschnitt 12.1 |
+| Esplora-Historie über mehrere Seiten | Der [Fortschrittsbalken](#13-performance-und-benutzerfreundlichkeit) startet bei 0 % und zählt nach Abruf der Historienseiten jede benötigte Blockliste genau einmal. «Abbrechen» ist vor und während der Blockabrufe verfügbar |
 | Gemäss Quelle vollständige Historie mit abgeschlossenen Pfaden | Beide Vollständigkeitsangaben sind sichtbar. Im Prototyp ist der Abschluss mit ausgewiesenen Quelleneinschränkungen auch ohne unabhängige Verifikation möglich |
 | Unabhängig verifizierte Historie bei offenen Abstammungspfaden | Die Verifikation ist sichtbar. Die Pfade und die Analyse bleiben unvollständig |
 | Historie enthält einen bestätigten Spend und einen unspent Ausgangs-Output | Beide Outputs erscheinen vor der Rückverfolgung mit ihrem Status in Layer 0 und in den Details. Die Statistik zeigt «Teilweise ausgegeben», die Anzahl ausgegebener Outputs und die noch verfügbare BTC-Summe. |

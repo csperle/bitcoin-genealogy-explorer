@@ -46,8 +46,7 @@ pub(crate) const APP_TITLE: &str = "Bitcoin Genealogy Explorer";
 pub(crate) const DEFAULT_WINDOW_SIZE: [f32; 2] = [1242.0, 720.0];
 const START_ANALYSIS: &str = "Analyse starten";
 const RESTART_ANALYSIS: &str = "Neue Analyse starten";
-const CUTOFF_LOADING: &str = "Stichtag wird ermittelt …";
-const HISTORY_LOADING: &str = "Historie wird geladen …";
+const HISTORY_PROGRESS_LABEL: &str = "Adresshistorie";
 const CANCEL_HISTORY: &str = "Abbrechen";
 const WELCOME_TITLE: &str = "Entdecke die Herkunft von Bitcoin";
 const WELCOME_SUMMARY: &str = "Verfolge die Zahlungseingänge einer Bitcoin-Adresse im interaktiven Graphen bis zu den Coinbase-Transaktionen zurück.";
@@ -492,30 +491,10 @@ impl ExplorerApp {
                     HistoryLoad::Idle => {}
                     HistoryLoad::Running {
                         cancelled,
-                        cutoff,
                         progress,
+                        ..
                     } => {
-                        ui.horizontal_wrapped(|ui| {
-                            if cancelled.load(Ordering::Relaxed) {
-                                ui.weak("Abbruch angefordert …");
-                            } else {
-                                ui.label(if cutoff.is_some() {
-                                    HISTORY_LOADING
-                                } else {
-                                    CUTOFF_LOADING
-                                });
-                                if ui.button(CANCEL_HISTORY).clicked() {
-                                    cancelled.store(true, Ordering::Relaxed);
-                                    ui.ctx().request_repaint();
-                                }
-                            }
-                            if let Some(progress) = progress {
-                                ui.weak(format!(
-                                    "Gefundene Ausgangs-Outputs: {}",
-                                    output_format::number(progress.starting_outputs),
-                                ));
-                            }
-                        });
+                        show_history_progress(ui, cancelled, *progress);
                     }
                     HistoryLoad::CutoffFailed(status) => {
                         let message = match status {
@@ -600,6 +579,70 @@ impl ExplorerApp {
             ),
             None => provider.label().to_owned(),
         }
+    }
+}
+
+fn show_history_progress(
+    ui: &mut egui::Ui,
+    cancelled: &AtomicBool,
+    progress: Option<HistoryProgress>,
+) {
+    use output_format::number;
+
+    let (fraction, count) = progress
+        .and_then(|progress| progress.block_lists)
+        .filter(|blocks| blocks.total > 0)
+        .map_or((0.0, "0 %".to_owned()), |blocks| {
+            (
+                blocks.loaded as f32 / blocks.total as f32,
+                format!(
+                    "{} von {} Blöcken",
+                    number(blocks.loaded),
+                    number(blocks.total)
+                ),
+            )
+        });
+
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            if ui.button(CANCEL_HISTORY).clicked() && !cancelled.swap(true, Ordering::Relaxed) {
+                ui.ctx().request_repaint();
+            }
+            ui.vertical(|ui| {
+                let label = ui
+                    .horizontal_wrapped(|ui| {
+                        let label = ui.label(egui::RichText::new(HISTORY_PROGRESS_LABEL).strong());
+                        ui.weak(count);
+                        if cancelled.load(Ordering::Relaxed) {
+                            ui.weak("Abbruch angefordert …");
+                        }
+                        label
+                    })
+                    .inner;
+                ui.visuals_mut().extreme_bg_color = theme::BORDER;
+                ui.add(
+                    egui::ProgressBar::new(fraction)
+                        .desired_width(ui.available_width())
+                        .desired_height(6.0)
+                        .fill(if fraction == 0.0 {
+                            theme::BORDER
+                        } else {
+                            theme::ACCENT
+                        }),
+                )
+                .labelled_by(label.id);
+            });
+        },
+    );
+    if let Some(progress) =
+        progress.filter(|progress| progress.starting_outputs > 0 || progress.verified_pages > 0)
+    {
+        ui.weak(format!(
+            "Gefundene Ausgangs-Outputs: {}",
+            number(progress.starting_outputs),
+        ));
     }
 }
 

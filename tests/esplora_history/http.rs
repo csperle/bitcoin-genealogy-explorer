@@ -10,7 +10,8 @@ use std::{
 };
 
 use bitcoin_genealogy_explorer::{
-    AnalysisStart, AnalysisStartProgress, ChainCutoff, HistoryRequest, esplora::HttpTransport,
+    AnalysisStart, AnalysisStartProgress, BlockListProgress, ChainCutoff, HistoryRequest,
+    esplora::HttpTransport,
 };
 use serde_json::json;
 
@@ -79,8 +80,28 @@ fn reads_a_new_cutoff_for_each_analysis_start() {
                 [
                     AnalysisStartProgress::CutoffResolved(CUTOFF),
                     AnalysisStartProgress::History(HistoryProgress {
+                        verified_pages: 0,
+                        starting_outputs: 0,
+                        block_lists: Some(BlockListProgress {
+                            loaded: 0,
+                            total: 1
+                        }),
+                    }),
+                    AnalysisStartProgress::History(HistoryProgress {
+                        verified_pages: 0,
+                        starting_outputs: 2,
+                        block_lists: Some(BlockListProgress {
+                            loaded: 1,
+                            total: 1
+                        }),
+                    }),
+                    AnalysisStartProgress::History(HistoryProgress {
                         verified_pages: 1,
                         starting_outputs: 2,
+                        block_lists: Some(BlockListProgress {
+                            loaded: 1,
+                            total: 1
+                        }),
                     }),
                 ]
             );
@@ -275,10 +296,6 @@ fn cancel_and_retry(send_partial_body: bool) {
             let expected = paginated_fixture().load();
             let cancelled = AtomicBool::new(false);
             let (finished, result) = mpsc::channel();
-            let first_page = HistoryProgress {
-                verified_pages: 1,
-                starting_outputs: 2,
-            };
 
             thread::scope(|scope| {
                 scope.spawn(|| {
@@ -297,22 +314,14 @@ fn cancel_and_retry(send_partial_body: bool) {
                 release.send(()).unwrap();
                 let (analysis, progress) =
                     partial.expect("history must return before server release");
-                assert_eq!(progress, [first_page]);
+                assert!(progress.is_empty());
                 assert_eq!(analysis.cutoff(), CUTOFF);
                 assert_eq!(
                     analysis.history_status(),
                     HistoryStatus::Interrupted(HistoryIssue::Cancelled)
                 );
                 assert!(!analysis.can_trace());
-                let nodes = analysis.graph().nodes();
-                assert_eq!(nodes.len(), 2);
-                for (node, output) in nodes.iter().zip(&expected.outputs) {
-                    let mut provisional = output.clone();
-                    provisional.metadata.history_spend_status = super::SpendStatus::Unknown;
-                    assert_eq!(node.output, provisional);
-                    assert_eq!(node.layer, 0);
-                    assert!(node.is_root);
-                }
+                assert!(analysis.graph().nodes().is_empty());
             });
 
             let retry = load_address_history(ADDRESS, CUTOFF, &mut source).unwrap();
@@ -342,14 +351,17 @@ fn maps_http_response_codes_to_the_existing_history_statuses() {
         },
         |base_url| {
             let mut source = Esplora::new(HttpTransport::new(base_url, REQUEST_TIMEOUT).unwrap());
-            for expected in [
-                HistoryStatus::Unverifiable(HistoryIssue::HttpStatus(404)),
-                HistoryStatus::Interrupted(HistoryIssue::HttpStatus(429)),
-                HistoryStatus::Interrupted(HistoryIssue::HttpStatus(503)),
+            for (expected, output_count) in [
+                (
+                    HistoryStatus::Unverifiable(HistoryIssue::HttpStatus(404)),
+                    2,
+                ),
+                (HistoryStatus::Interrupted(HistoryIssue::HttpStatus(429)), 0),
+                (HistoryStatus::Interrupted(HistoryIssue::HttpStatus(503)), 0),
             ] {
                 let actual = load_address_history(ADDRESS, CUTOFF, &mut source).unwrap();
                 assert_eq!(actual.status, expected);
-                assert_eq!(actual.outputs.len(), 2);
+                assert_eq!(actual.outputs.len(), output_count);
             }
         },
     );

@@ -364,7 +364,8 @@ fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
     let before_start = SystemTime::now();
     submit_history(&mut app);
     requests.recv_timeout(WORKER_TIMEOUT).unwrap();
-    app.get_by_label(CUTOFF_LOADING);
+    app.get_by_role_and_label(Role::ProgressIndicator, HISTORY_PROGRESS_LABEL);
+    app.get_by_label("0 %");
     let cutoff_pending_at = SystemTime::now();
     respond.send(Ok(example::CUTOFF)).unwrap();
     finish_history(&mut app);
@@ -376,7 +377,8 @@ fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
     submit_history(&mut app);
     requests.recv_timeout(WORKER_TIMEOUT).unwrap();
     app.run();
-    app.get_by_label(CUTOFF_LOADING);
+    app.get_by_role_and_label(Role::ProgressIndicator, HISTORY_PROGRESS_LABEL);
+    app.get_by_label("0 %");
     assert!(app.query_by_label(old_status).is_none());
     assert!(app.query_by_label(ROOT_A).is_none());
     app.get_by_role_and_label(Role::Button, CANCEL_HISTORY)
@@ -569,7 +571,8 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     assert_eq!(same_script, script);
     assert_eq!(same_cutoff, cutoff);
     app.run();
-    app.get_by_label(HISTORY_LOADING);
+    app.get_by_role_and_label(Role::ProgressIndicator, HISTORY_PROGRESS_LABEL);
+    app.get_by_label("0 %");
     assert!(app.query_by_label(ROOT_A).is_none());
     assert!(app.query_by_label("Output #0 von 2  ·  Layer 0").is_none());
     assert!(app.query_by_label(WELCOME_TITLE).is_none());
@@ -599,15 +602,16 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     );
     assert_eq!(cutoff, example::CUTOFF);
     app.run();
-    app.get_by_label(HISTORY_LOADING);
+    app.get_by_role_and_label(Role::ProgressIndicator, HISTORY_PROGRESS_LABEL);
+    app.get_by_label("0 %");
     assert!(app.query_by_label(ROOT_A).is_none());
 
     app.get_by_role_and_label(Role::Button, CANCEL_HISTORY)
         .click();
     app.run();
     app.get_by_label("Abbruch angefordert …");
-    assert!(app.query_by_label(HISTORY_LOADING).is_none());
-    assert!(app.query_by_label(CANCEL_HISTORY).is_none());
+    app.get_by_role_and_label(Role::ProgressIndicator, HISTORY_PROGRESS_LABEL);
+    app.get_by_role_and_label(Role::Button, CANCEL_HISTORY);
     respond
         .send(ExampleSource::default().history(&script, cutoff))
         .unwrap();
@@ -669,6 +673,7 @@ fn shows_verified_history_progress_and_keeps_cancelled_partial_outputs() {
                 report_progress(HistoryProgress {
                     verified_pages: 1,
                     starting_outputs: 1,
+                    block_lists: None,
                 });
                 first_page.send(()).unwrap();
                 self.release.recv_timeout(WORKER_TIMEOUT).unwrap();

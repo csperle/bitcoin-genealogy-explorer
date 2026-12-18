@@ -53,11 +53,19 @@ impl AddressHistory {
     }
 }
 
-/// Cumulative progress after a page has been checked against the fixed cutoff.
+/// Progress in loading the block lists needed to locate the starting outputs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockListProgress {
+    pub loaded: usize,
+    pub total: usize,
+}
+
+/// Cumulative progress in verifying the history against the fixed cutoff.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HistoryProgress {
     pub verified_pages: usize,
     pub starting_outputs: usize,
+    pub block_lists: Option<BlockListProgress>,
 }
 
 /// Looks up historical payments to a validated Mainnet output script.
@@ -65,7 +73,7 @@ pub struct HistoryProgress {
 pub trait AddressHistorySource {
     fn history(&mut self, script_pubkey: &[u8], cutoff: ChainCutoff) -> AddressHistory;
 
-    /// Reports verified pages and returns any verified partial results on cancellation.
+    /// Reports progress and returns any verified partial results on cancellation.
     /// The default discards the result if cancellation occurs during a synchronous lookup.
     fn history_cancellable(
         &mut self,

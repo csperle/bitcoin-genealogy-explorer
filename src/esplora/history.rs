@@ -6,10 +6,10 @@ use std::{
 use sha2::{Digest, Sha256};
 
 use crate::{
-    AddressHistory, AddressHistorySource, ChainCutoff, HistoricalTransaction,
+    AddressHistory, AddressHistorySource, BlockListProgress, ChainCutoff, HistoricalTransaction,
     HistoryIssue as Issue, HistoryProgress,
-    HistoryStatus::{CompleteAccordingToSource, Unverifiable},
-    OutPoint, Output, OutputId, SpendStatus, has_ambiguous_mainnet_txid,
+    HistoryStatus::{CompleteAccordingToSource, Interrupted, Unverifiable},
+    OutPoint, Output, OutputId, OutputMetadata, SpendStatus, has_ambiguous_mainnet_txid,
 };
 
 use super::{
@@ -28,30 +28,81 @@ impl<T: Transport> Client<'_, T> {
         report_progress: &mut dyn FnMut(HistoryProgress),
         scan: &mut Scan,
     ) -> ReadResult<()> {
-        let cutoff = history.cutoff;
-        let script_hash: Hash = Sha256::digest(script).into();
+        let mut pages = Vec::new();
+        let coverage = self.collect_pages(script, history.cutoff, scan, &mut pages);
+        self.check_cancelled()?;
+        if matches!(
+            coverage,
+            Err(Interrupted(Issue::Cancelled | Issue::HttpStatus(429 | 503)))
+        ) {
+            return coverage;
+        }
 
+        let mut blocks = HashSet::new();
+        for page in &pages {
+            self.check_cancelled()?;
+            blocks.extend(page.funding.iter().map(|transaction| transaction.block));
+        }
+        let mut block_lists = BlockListProgress {
+            loaded: 0,
+            total: blocks.len(),
+        };
+        let mut progress = HistoryProgress {
+            verified_pages: 0,
+            starting_outputs: 0,
+            block_lists: (block_lists.total > 0).then_some(block_lists),
+        };
+        if progress.block_lists.is_some() {
+            report_progress(progress);
+        }
+
+        for page in pages {
+            self.check_cancelled()?;
+            for funding in page.funding {
+                self.check_cancelled()?;
+                let positions = match scan.positions.entry(funding.block) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => {
+                        let positions = entry.insert(self.transaction_positions(funding.block)?);
+                        block_lists.loaded += 1;
+                        progress.block_lists = Some(block_lists);
+                        positions
+                    }
+                };
+                history.outputs.extend(funding.into_outputs(positions)?);
+                progress.starting_outputs = history.outputs.len();
+                report_progress(progress);
+            }
+            scan.record_page_spends(page.last_block, page.spends, page.incomplete_spend_data);
+            progress.verified_pages += 1;
+            report_progress(progress);
+        }
+        self.check_cancelled()?;
+        coverage
+    }
+
+    fn collect_pages(
+        &mut self,
+        script: &[u8],
+        cutoff: ChainCutoff,
+        scan: &mut Scan,
+        pages: &mut Vec<Page>,
+    ) -> ReadResult<()> {
+        let script_hash: Hash = Sha256::digest(script).into();
         let expected = self.totals(script_hash)?;
         let mut transactions = self.transaction_page(script_hash, None)?;
         // Totals bracket the newest page. Later chain growth cannot add entries
         // behind its cursor under the fixed-chain assumption.
         let first_page_totals = self.totals(script_hash)?;
-        let mut verified_pages = 0;
         loop {
-            let page = self.check_page(&transactions, script, cutoff, scan)?;
-            self.check_cancelled()?;
-            scan.record_page_spends(page.spends, page.incomplete_spend_data);
-            history.outputs.extend(page.outputs);
-            verified_pages += 1;
-            report_progress(HistoryProgress {
-                verified_pages,
-                starting_outputs: history.outputs.len(),
-            });
-            self.check_cancelled()?;
-            if page.ambiguous_cursor {
+            let page = self.prepare_page(&transactions, script, cutoff, scan)?;
+            let next_cursor = page.next_cursor;
+            let ambiguous_cursor = page.ambiguous_cursor;
+            pages.push(page);
+            if ambiguous_cursor {
                 return Err(Unverifiable(Issue::AmbiguousCursor));
             }
-            let Some(next_cursor) = page.next_cursor else {
+            let Some(next_cursor) = next_cursor else {
                 break;
             };
             scan.cursors.insert(next_cursor);
@@ -64,8 +115,8 @@ impl<T: Transport> Client<'_, T> {
         Ok(())
     }
 
-    fn check_page(
-        &mut self,
+    fn prepare_page(
+        &self,
         transactions: &[Transaction],
         script: &[u8],
         cutoff: ChainCutoff,
@@ -82,6 +133,7 @@ impl<T: Transport> Client<'_, T> {
             if scan.last_block.is_some_and(|(last_height, last_hash)| {
                 height > last_height || (height == last_height && hash != last_hash)
             }) || (height == cutoff.height && hash != cutoff.hash)
+                || *scan.block_heights.entry(hash).or_insert(height) != height
                 || !scan.occurrences.insert((hash, txid))
             {
                 return Err(Unverifiable(Issue::InconsistentHistory));
@@ -112,43 +164,25 @@ impl<T: Transport> Client<'_, T> {
                 }
             }
             if height <= cutoff.height && !matches.is_empty() {
-                let position = self.transaction_position(hash, txid, scan)?;
-                let coinbase = transaction.is_coinbase();
-                if coinbase != (position == 0) {
-                    return Err(Unverifiable(Issue::InconsistentHistory));
-                }
-                page.outputs.extend(matches.into_iter().map(|index| Output {
-                    id: OutputId {
-                        transaction: HistoricalTransaction {
-                            block_hash: hash,
-                            position,
-                        },
-                        index,
-                    },
+                page.funding.push(FundingTransaction {
+                    block: hash,
                     txid,
-                    block_height: height,
-                    coinbase,
-                    metadata: transaction.output_metadata(index, script),
-                }));
+                    height,
+                    coinbase: transaction.is_coinbase(),
+                    outputs: matches
+                        .into_iter()
+                        .map(|index| (index, transaction.output_metadata(index, script)))
+                        .collect(),
+                });
             }
         }
+        page.last_block = scan.last_block.map(|(_, hash)| hash);
         if transactions.len() == PAGE_SIZE {
             let txid = parse_hash(&transactions[PAGE_SIZE - 1].txid)?;
             page.ambiguous_cursor |= scan.duplicate_txids.contains(&txid);
             page.next_cursor = Some(txid);
         }
         Ok(page)
-    }
-
-    fn transaction_position(&mut self, hash: Hash, txid: Hash, scan: &mut Scan) -> ReadResult<u32> {
-        let positions = match scan.positions.entry(hash) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => entry.insert(self.transaction_positions(hash)?),
-        };
-        positions
-            .get(&txid)
-            .copied()
-            .ok_or(Unverifiable(Issue::InconsistentHistory))
     }
 }
 
@@ -189,6 +223,7 @@ impl<T: Transport> AddressHistorySource for Esplora<T> {
 #[derive(Default)]
 struct Scan {
     last_block: Option<(u32, Hash)>,
+    block_heights: HashMap<Hash, u32>,
     occurrences: HashSet<(Hash, Hash)>,
     txids: HashSet<Hash>,
     duplicate_txids: HashSet<Hash>,
@@ -201,9 +236,13 @@ struct Scan {
 }
 
 impl Scan {
-    fn record_page_spends(&mut self, spends: Vec<(OutPoint, Spend)>, incomplete: bool) {
+    fn record_page_spends(
+        &mut self,
+        last_block: Option<Hash>,
+        spends: Vec<(OutPoint, Spend)>,
+        incomplete: bool,
+    ) {
         self.incomplete_spend_data |= incomplete;
-        let last_block = self.last_block.map(|(_, hash)| hash);
         let pending_block = self.pending_spends.first().map(|(_, spend)| spend.block);
         let pending = if pending_block != last_block
             || last_block.is_some_and(|block| self.positions.contains_key(&block))
@@ -281,11 +320,47 @@ impl Spend {
 
 #[derive(Default)]
 struct Page {
-    outputs: Vec<Output>,
+    funding: Vec<FundingTransaction>,
     spends: Vec<(OutPoint, Spend)>,
     incomplete_spend_data: bool,
     next_cursor: Option<Hash>,
     ambiguous_cursor: bool,
+    last_block: Option<Hash>,
+}
+
+struct FundingTransaction {
+    block: Hash,
+    txid: Hash,
+    height: u32,
+    coinbase: bool,
+    outputs: Vec<(u32, OutputMetadata)>,
+}
+
+impl FundingTransaction {
+    fn into_outputs(
+        self,
+        positions: &HashMap<Hash, u32>,
+    ) -> ReadResult<impl Iterator<Item = Output>> {
+        let position = positions
+            .get(&self.txid)
+            .copied()
+            .filter(|&position| self.coinbase == (position == 0))
+            .ok_or(Unverifiable(Issue::InconsistentHistory))?;
+        let transaction = HistoricalTransaction {
+            block_hash: self.block,
+            position,
+        };
+        Ok(self
+            .outputs
+            .into_iter()
+            .map(move |(index, metadata)| Output {
+                id: OutputId { transaction, index },
+                txid: self.txid,
+                block_height: self.height,
+                coinbase: self.coinbase,
+                metadata,
+            }))
+    }
 }
 
 impl Totals {

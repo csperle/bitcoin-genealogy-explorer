@@ -10,8 +10,9 @@ use std::{
 
 use bitcoin_genealogy_explorer::esplora::{Esplora, Transport, TransportError};
 use bitcoin_genealogy_explorer::{
-    AddressHistory, AddressHistorySource, ChainCutoff, HistoryIssue, HistoryProgress,
-    HistoryStatus, Inspection, MainnetAddressError, SpendStatus, load_address_history,
+    AddressHistory, AddressHistorySource, BlockListProgress, ChainCutoff, HistoryIssue,
+    HistoryProgress, HistoryStatus, Inspection, MainnetAddressError, SpendStatus,
+    load_address_history,
 };
 use serde_json::{Value, json};
 
@@ -335,6 +336,9 @@ fn cancels_an_in_flight_page_and_retries_from_the_original_cutoff() {
             cancelled: &AtomicBool,
         ) -> Result<Vec<u8>, TransportError> {
             assert!(!cancelled.load(Ordering::Relaxed), "unexpected GET {path}");
+            if path.ends_with("/txids") {
+                assert!(self.started.is_none(), "block lookup before the final page");
+            }
             if path == page_path(Some(24))
                 && let Some(started) = self.started.take()
             {
@@ -366,6 +370,10 @@ fn cancels_an_in_flight_page_and_retries_from_the_original_cutoff() {
     let first_page = HistoryProgress {
         verified_pages: 1,
         starting_outputs: 2,
+        block_lists: Some(BlockListProgress {
+            loaded: 1,
+            total: 2,
+        }),
     };
     let partial = thread::scope(|scope| {
         let worker = scope.spawn(|| {
@@ -374,7 +382,10 @@ fn cancels_an_in_flight_page_and_retries_from_the_original_cutoff() {
             })
         });
         in_flight.recv_timeout(TIMEOUT).unwrap();
-        assert_eq!(progress.recv_timeout(TIMEOUT).unwrap(), first_page);
+        assert!(matches!(
+            progress.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
         cancelled.store(true, Ordering::Relaxed);
         worker.join().unwrap()
     });
@@ -387,7 +398,7 @@ fn cancels_an_in_flight_page_and_retries_from_the_original_cutoff() {
         HistoryStatus::Interrupted(HistoryIssue::Cancelled)
     );
     assert_eq!(partial.cutoff, CUTOFF);
-    assert_eq!(partial.outputs.len(), 2);
+    assert!(partial.outputs.is_empty());
     assert!(partial.starting_graph().is_none());
 
     let mut retry_progress = Vec::new();
@@ -403,18 +414,41 @@ fn cancels_an_in_flight_page_and_retries_from_the_original_cutoff() {
     assert_eq!(retry.status, HistoryStatus::CompleteAccordingToSource);
     assert_eq!(retry.cutoff, CUTOFF);
     assert_eq!(retry.outputs, uninterrupted.outputs);
-    let mut provisional = retry.outputs[..2].to_vec();
-    for output in &mut provisional {
-        output.metadata.history_spend_status = SpendStatus::Unknown;
-    }
-    assert_eq!(partial.outputs, provisional);
     assert_eq!(
         retry_progress,
         [
+            HistoryProgress {
+                verified_pages: 0,
+                starting_outputs: 0,
+                block_lists: Some(BlockListProgress {
+                    loaded: 0,
+                    total: 2
+                }),
+            },
+            HistoryProgress {
+                verified_pages: 0,
+                starting_outputs: 2,
+                block_lists: Some(BlockListProgress {
+                    loaded: 1,
+                    total: 2
+                }),
+            },
             first_page,
             HistoryProgress {
+                starting_outputs: 25,
+                block_lists: Some(BlockListProgress {
+                    loaded: 2,
+                    total: 2
+                }),
+                ..first_page
+            },
+            HistoryProgress {
                 verified_pages: 2,
-                starting_outputs: 25
+                starting_outputs: 25,
+                block_lists: Some(BlockListProgress {
+                    loaded: 2,
+                    total: 2
+                }),
             }
         ]
     );
@@ -457,6 +491,25 @@ fn interrupted_pagination_keeps_verified_outputs_without_opening_the_graph() {
     );
     assert_eq!(report.outputs.len(), 2);
     assert!(report.starting_graph().is_none());
+}
+
+#[test]
+fn stops_before_block_lookups_when_pagination_is_throttled_or_unavailable() {
+    for status in [429, 503] {
+        let mut fixture = FixtureTransport::new(26, 2, 25);
+        fixture.page(None, &full_page());
+        fixture.reply(
+            &page_path(Some(25)),
+            Err(TransportError::HttpStatus(status)),
+        );
+
+        let report = fixture.load();
+        assert_eq!(
+            report.status,
+            HistoryStatus::Interrupted(HistoryIssue::HttpStatus(status))
+        );
+        assert!(report.outputs.is_empty());
+    }
 }
 
 #[test]
