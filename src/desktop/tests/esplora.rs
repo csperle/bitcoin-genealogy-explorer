@@ -406,41 +406,34 @@ fn resumes_an_esplora_layer_at_its_original_cutoff_after_http_cancellation() {
             load_history(&mut app);
             let original_start = analysis(app.state()).started_at();
             submit_layer(&mut app, FIRST_LAYER);
-            let progress = "0 von 1 Output bearbeitet · 0 davon offen";
-            for (path, label) in [
-                (block_path(20, "/txid/1"), "Input-Liste wird abgerufen …"),
-                (
-                    block_path(10, "/txids"),
-                    "Blockposition des Vorgängers wird geprüft …",
-                ),
-            ] {
+            let progress_text = "0 von 2 Inputs bearbeitet";
+            for path in [block_path(20, "/txid/1"), block_path(10, "/txids")] {
                 assert_eq!(phase.recv_timeout(server::WAIT).unwrap(), path);
                 app.run();
-                app.get_by_label(label);
-                app.get_by_label(progress);
+                app.get_by_role_and_label(Role::ProgressIndicator, "Layer 0 wird untersucht …");
+                app.get_by_label(progress_text);
                 release.send(()).unwrap();
             }
             blocked.recv_timeout(server::WAIT).unwrap();
             app.run();
-            let predecessor_fetch = "Vorgängertransaktion wird abgerufen …";
-            app.get_by_label(predecessor_fetch);
-            app.get_by_label(progress);
+            let bar =
+                app.get_by_role_and_label(Role::ProgressIndicator, "Layer 0 wird untersucht …");
+            assert_eq!(bar.accesskit_node().numeric_value(), Some(50.0));
+            app.get_by_label("1 von 2 Inputs bearbeitet");
             assert_eq!(analysis(app.state()).graph().edges().count(), 0);
-            let LayerTrace::Running { activity, .. } = &app.state().layer_trace else {
+            let LayerTrace::Running { progress, .. } = &app.state().layer_trace else {
                 panic!("expected a running layer");
             };
-            let activity = Arc::clone(activity);
+            let progress = Arc::clone(progress);
             app.get_by_role_and_label(Role::Button, "Abbrechen").click();
             app.step();
             finish_layer(&mut app);
-            assert!(app.query_by_label(predecessor_fetch).is_none());
-            let activity = *activity.lock().unwrap();
-            let progress = activity.progress.unwrap();
+            assert!(app.query_by_role(Role::ProgressIndicator).is_none());
+            let progress = progress.lock().unwrap().unwrap();
             assert_eq!(
                 (progress.total, progress.processed, progress.unresolved),
-                (1, 1, 1)
+                (Some(2), 2, 1)
             );
-            assert!(activity.fetch.is_none());
             let interrupted = analysis(app.state());
             assert_eq!(interrupted.cutoff(), OLD_CUTOFF);
             assert_eq!(

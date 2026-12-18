@@ -1221,8 +1221,9 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
     submit_layer(&mut app, FIRST_LAYER);
     active.recv_timeout(WORKER_TIMEOUT).unwrap();
     app.run();
-    app.get_by_label("Layer 0 wird untersucht …");
-    app.get_by_label("0 von 2 Outputs bearbeitet · 0 davon offen");
+    let bar = app.get_by_role_and_label(Role::ProgressIndicator, "Layer 0 wird untersucht …");
+    assert_eq!(bar.accesskit_node().numeric_value(), Some(25.0));
+    app.get_by_label("1 von 4 Inputs bearbeitet");
     assert!(app.query_by_label(FIRST_LAYER).is_none());
     assert_eq!(analysis(app.state()).graph().edges().count(), 0);
     app.get_by_role_and_label(Role::Button, "Statistik").click();
@@ -1246,19 +1247,19 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
         .width();
     assert!(zoomed > initial_width);
 
-    let LayerTrace::Running { activity, .. } = &app.state().layer_trace else {
+    let LayerTrace::Running { progress, .. } = &app.state().layer_trace else {
         panic!("expected a running layer");
     };
-    let activity = Arc::clone(activity);
+    let progress = Arc::clone(progress);
     app.get_by_role_and_label(Role::Button, "Abbrechen").click();
     app.step();
     finish_layer(&mut app);
     drop(release);
 
-    let progress = activity.lock().unwrap().progress.unwrap();
+    let progress = progress.lock().unwrap().unwrap();
     assert_eq!(
         (progress.total, progress.processed, progress.unresolved),
-        (2, 1, 1)
+        (Some(4), 2, 1)
     );
     assert_eq!(lookups.load(Ordering::Relaxed), 1);
     assert_eq!(
@@ -1326,13 +1327,17 @@ fn updates_layer_progress_while_the_next_output_is_loading() {
     submit_layer(&mut app, FIRST_LAYER);
     active.recv_timeout(WORKER_TIMEOUT).unwrap();
     app.run();
-    let progress = "1 von 2 Outputs bearbeitet · 1 davon offen";
+    let bar = app.get_by_role_and_label(Role::ProgressIndicator, "Layer 0 wird untersucht …");
+    assert_eq!(bar.accesskit_node().numeric_value(), Some(50.0));
+    let progress = "2 von 4 Inputs bearbeitet";
     app.get_by_label(progress);
+    app.get_by_label("2 davon offen");
     assert_eq!(analysis(app.state()).graph().edges().count(), 0);
 
     release.send(()).unwrap();
     finish_layer(&mut app);
     assert!(app.query_by_label(progress).is_none());
+    assert!(app.query_by_role(Role::ProgressIndicator).is_none());
     assert_eq!(analysis(app.state()).graph().edges().count(), 2);
     app.get_by_label(SECOND_LAYER);
 }

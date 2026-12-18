@@ -1,5 +1,5 @@
 use bitcoin_genealogy_explorer::esplora::EsploraInputSource;
-use bitcoin_genealogy_explorer::{Analysis, LayerProgress, OpenReason};
+use bitcoin_genealogy_explorer::{Analysis, LayerProgress, LayerUpdate, OpenReason};
 
 use super::*;
 
@@ -97,6 +97,67 @@ fn reuses_a_predecessor_block_list_within_each_run() {
         assert_eq!(graph.nodes()[2].output.id.transaction.position, 2);
         assert_eq!(requests, expected_requests);
     }
+}
+
+#[test]
+fn counts_each_input_when_a_shared_predecessor_is_resolved_from_cache() {
+    struct RecordsRequests<'a> {
+        fixture: FixtureTransport,
+        requests: &'a mut Vec<String>,
+    }
+
+    impl Transport for RecordsRequests<'_> {
+        fn get(&mut self, path: &str) -> Result<Vec<u8>, TransportError> {
+            self.requests.push(path.to_owned());
+            self.fixture.get(path)
+        }
+    }
+
+    let (mut fixture, previous) = ancestry_fixture(101, 101, &[(2, 0)]);
+    let mut root: Value =
+        serde_json::from_slice(&fixture.get(&transaction_path(3)).unwrap()).unwrap();
+    root["vout"] = json!([root["vout"][0], root["vout"][0]]);
+    fixture
+        .responses
+        .remove(&format!("/scripthash/{SCRIPT_HASH}"));
+    fixture.stats(1, 2, 0);
+    fixture.responses.remove(&page_path(None));
+    fixture.page(None, std::slice::from_ref(&root));
+    fixture.responses.remove(&transaction_path(3));
+    fixture.json(&transaction_path(3), &root);
+    fixture.json(&transaction_path(2), &previous);
+    let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(fixture.clone())).unwrap();
+    let mut requests = Vec::new();
+    let mut source = EsploraInputSource::new(
+        RecordsRequests {
+            fixture,
+            requests: &mut requests,
+        },
+        CUTOFF,
+    );
+    let mut updates = Vec::new();
+    assert!(
+        analysis.trace_layer_with_updates(0, &mut source, &AtomicBool::new(false), |update| {
+            if let LayerUpdate::InputProgress(progress) = update {
+                updates.push((progress.total, progress.processed, progress.unresolved));
+            }
+        })
+    );
+
+    assert_eq!(updates, [(Some(2), 0, 0), (Some(2), 1, 0), (Some(2), 2, 0)]);
+    assert_eq!(
+        analysis.graph().edges().collect::<Vec<_>>(),
+        [(0, 2), (1, 2)]
+    );
+    assert_eq!(
+        requests,
+        [
+            format!("/block/{}/txid/2", hash(101)),
+            transaction_path(3),
+            transaction_path(2),
+            format!("/block/{}/txids", hash(101)),
+        ]
+    );
 }
 
 #[test]

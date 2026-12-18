@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::atomic::AtomicBool};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::atomic::AtomicBool,
+};
 
 use crate::{
     ChainCutoff, FetchPhase, HistoricalTransaction, HistoryIssue, HistoryStatus, OpenReason,
@@ -7,11 +10,15 @@ use crate::{
 
 use super::{Hash, Transport, client::Client, response::Transaction};
 
+const RESOLVED_OUTPUT_CACHE_CAPACITY: usize = 4096;
+
 /// An Esplora ancestry source for one fixed Mainnet analysis cutoff.
 pub struct EsploraInputSource<T> {
     transport: T,
     cutoff: ChainCutoff,
     spending: Option<SpendingTransaction>,
+    resolved_outputs: HashMap<OutPoint, Output>,
+    resolved_order: VecDeque<OutPoint>,
     block_positions: Option<(Hash, HashMap<Hash, u32>)>,
 }
 
@@ -27,6 +34,8 @@ impl<T: Transport> EsploraInputSource<T> {
             transport,
             cutoff,
             spending: None,
+            resolved_outputs: HashMap::new(),
+            resolved_order: VecDeque::new(),
             block_positions: None,
         }
     }
@@ -112,6 +121,17 @@ impl<T: Transport> Source for EsploraInputSource<T> {
             return Err(OpenReason::Inconsistent);
         }
         let spending_height = spender.height;
+        if let Some(output) = self.resolved_outputs.get(&previous) {
+            return if output
+                .id
+                .transaction
+                .precedes(output.block_height, spending, spending_height)
+            {
+                Ok(output.clone())
+            } else {
+                Err(OpenReason::Inconsistent)
+            };
+        }
         let mut client = Client::new(&mut self.transport, cancelled);
         report_fetch(FetchPhase::PredecessorTransaction);
         let candidate = client.transaction(previous.txid).map_err(open_reason)?;
@@ -151,7 +171,7 @@ impl<T: Transport> Source for EsploraInputSource<T> {
         client.check_cancelled().map_err(open_reason)?;
         // Keep the list after a successful resolution so a retry can fetch questionable data again.
         self.block_positions = Some((block_hash, positions));
-        Ok(Output {
+        let output = Output {
             id: OutputId {
                 transaction,
                 index: previous.index,
@@ -160,7 +180,15 @@ impl<T: Transport> Source for EsploraInputSource<T> {
             block_height: height,
             coinbase,
             metadata: candidate.output_metadata(previous.index, &script),
-        })
+        };
+        if self.resolved_order.len() == RESOLVED_OUTPUT_CACHE_CAPACITY
+            && let Some(oldest) = self.resolved_order.pop_front()
+        {
+            self.resolved_outputs.remove(&oldest);
+        }
+        self.resolved_order.push_back(previous);
+        self.resolved_outputs.insert(previous, output.clone());
+        Ok(output)
     }
 }
 

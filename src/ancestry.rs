@@ -140,11 +140,53 @@ pub struct LayerProgress {
     pub unresolved: usize,
 }
 
+/// Progress through the open inputs of the outputs selected for a layer step.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LayerInputProgress {
+    /// Unknown until every remaining input list has a count or has failed to load.
+    pub total: Option<usize>,
+    pub processed: usize,
+    pub unresolved: usize,
+    /// Outputs whose input lists could not be loaded and whose input counts are unknown.
+    pub unavailable_outputs: usize,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayerUpdate {
-    /// Clears the fetch phase and reports counts before the first output or after an attempt.
+    /// Reports output counts before the first output or after an attempt.
     Progress(LayerProgress),
+    /// Reports the input count and each completed input attempt.
+    InputProgress(LayerInputProgress),
     Fetch(FetchPhase),
+}
+
+#[derive(Default)]
+struct InputProgressTracker {
+    known_total: usize,
+    unknown_counts: usize,
+    processed: usize,
+    unresolved: usize,
+    unavailable_outputs: usize,
+}
+
+impl InputProgressTracker {
+    fn update_count(&mut self, expected: Option<usize>, actual: usize) {
+        if let Some(expected) = expected {
+            self.known_total -= expected;
+        } else {
+            self.unknown_counts -= 1;
+        }
+        self.known_total += actual;
+    }
+
+    fn report(&self, report_update: &mut impl FnMut(LayerUpdate)) {
+        report_update(LayerUpdate::InputProgress(LayerInputProgress {
+            total: (self.unknown_counts == 0).then_some(self.known_total),
+            processed: self.processed,
+            unresolved: self.unresolved,
+            unavailable_outputs: self.unavailable_outputs,
+        }));
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -157,6 +199,19 @@ pub struct Node {
 }
 
 impl Node {
+    fn open_input_count(&self) -> Option<usize> {
+        if let Some(inputs) = self.inputs() {
+            Some(
+                inputs
+                    .iter()
+                    .filter(|input| input.predecessor.is_err())
+                    .count(),
+            )
+        } else {
+            self.output.metadata.input_count.filter(|count| *count > 0)
+        }
+    }
+
     pub fn inputs(&self) -> Option<&[Input]> {
         match &self.inspection {
             Inspection::Inputs(inputs) => Some(inputs),
@@ -303,7 +358,7 @@ impl Ancestry {
         });
     }
 
-    /// Reports completed attempts and any fetch phases exposed by the source.
+    /// Reports output and input progress and any fetch phases exposed by the source.
     pub fn trace_layer_with_updates(
         &mut self,
         layer: usize,
@@ -327,20 +382,34 @@ impl Ancestry {
             .iter()
             .enumerate()
             .filter(|(_, node)| node.layer == layer && !node.inspection.is_complete())
-            .map(|(index, _)| index)
+            .map(|(index, node)| (index, node.open_input_count()))
             .collect();
         let mut progress = LayerProgress {
             total: work.len(),
             ..LayerProgress::default()
         };
+        let mut input_progress = InputProgressTracker::default();
+        for &(_, expected) in &work {
+            if let Some(count) = expected {
+                input_progress.known_total += count;
+            } else {
+                input_progress.unknown_counts += 1;
+            }
+        }
         report_update(LayerUpdate::Progress(progress));
-        for index in work {
+        input_progress.report(&mut report_update);
+        for (index, expected) in work {
             if cancelled.load(Ordering::Relaxed) || !should_continue() {
                 break;
             }
-            self.trace_node(index, source, cancelled, |phase| {
-                report_update(LayerUpdate::Fetch(phase));
-            });
+            self.trace_node(
+                index,
+                expected,
+                source,
+                cancelled,
+                &mut input_progress,
+                &mut report_update,
+            );
             progress.processed += 1;
             progress.unresolved += usize::from(!self.nodes[index].inspection.is_complete());
             report_update(LayerUpdate::Progress(progress));
@@ -353,36 +422,54 @@ impl Ancestry {
     fn trace_node(
         &mut self,
         index: usize,
+        expected: Option<usize>,
         source: &mut (impl Source + ?Sized),
         cancelled: &AtomicBool,
-        mut report_fetch: impl FnMut(FetchPhase),
+        progress: &mut InputProgressTracker,
+        report_update: &mut impl FnMut(LayerUpdate),
     ) {
         let spending = self.nodes[index].output.id.transaction;
         let mut inputs = match &mut self.nodes[index].inspection {
             Inspection::Inputs(inputs) => std::mem::take(inputs),
-            _ => {
+            inspection => {
                 let references =
-                    source.inputs_with_fetch_progress(spending, cancelled, &mut report_fetch);
+                    source.inputs_with_fetch_progress(spending, cancelled, &mut |phase| {
+                        report_update(LayerUpdate::Fetch(phase));
+                    });
                 if cancelled.load(Ordering::Relaxed) {
-                    self.nodes[index].inspection = Inspection::Pending;
+                    *inspection = Inspection::Pending;
                     return;
                 }
                 match references {
-                    None => {
-                        self.nodes[index].inspection = Inspection::Unavailable;
+                    Some(references) if !references.is_empty() => {
+                        if expected != Some(references.len()) {
+                            progress.update_count(expected, references.len());
+                            progress.report(report_update);
+                        }
+                        references
+                            .into_iter()
+                            .map(|previous| Input {
+                                previous,
+                                predecessor: Err(OpenReason::Pending),
+                            })
+                            .collect()
+                    }
+                    missing => {
+                        *inspection = if missing.is_some() {
+                            Inspection::Inconsistent
+                        } else {
+                            Inspection::Unavailable
+                        };
+                        if let Some(count) = expected {
+                            progress.processed += count;
+                            progress.unresolved += count;
+                        } else {
+                            progress.update_count(None, 0);
+                            progress.unavailable_outputs += 1;
+                        }
+                        progress.report(report_update);
                         return;
                     }
-                    Some(references) if references.is_empty() => {
-                        self.nodes[index].inspection = Inspection::Inconsistent;
-                        return;
-                    }
-                    Some(references) => references
-                        .into_iter()
-                        .map(|previous| Input {
-                            previous,
-                            predecessor: Err(OpenReason::Pending),
-                        })
-                        .collect(),
                 }
             }
         };
@@ -391,20 +478,27 @@ impl Ancestry {
             if cancelled.load(Ordering::Relaxed) {
                 break;
             }
-            if input.predecessor.is_err() {
-                let result = source.resolve_with_fetch_progress(
-                    spending,
-                    input_index,
-                    input.previous,
-                    cancelled,
-                    &mut report_fetch,
-                );
-                if cancelled.load(Ordering::Relaxed) {
-                    input.predecessor = Err(OpenReason::Pending);
-                    break;
-                }
-                input.predecessor = result
-                    .and_then(|candidate| self.add_predecessor(index, input.previous, candidate));
+            if input.predecessor.is_ok() {
+                continue;
+            }
+            let result = source.resolve_with_fetch_progress(
+                spending,
+                input_index,
+                input.previous,
+                cancelled,
+                &mut |phase| report_update(LayerUpdate::Fetch(phase)),
+            );
+            let interrupted = cancelled.load(Ordering::Relaxed);
+            input.predecessor = if interrupted {
+                Err(OpenReason::Pending)
+            } else {
+                result.and_then(|candidate| self.add_predecessor(index, input.previous, candidate))
+            };
+            progress.processed += 1;
+            progress.unresolved += usize::from(input.predecessor.is_err());
+            progress.report(report_update);
+            if interrupted {
+                break;
             }
         }
         self.nodes[index].inspection = Inspection::Inputs(inputs);

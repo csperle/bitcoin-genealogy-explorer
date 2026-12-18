@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bitcoin_genealogy_explorer::{
     Ancestry, CoinbaseSummary, DatedCoinbase, HistoricalTransaction, Inspection, LayerProgress,
-    OpenReason, OutPoint, Output, OutputId, Source, SpendStatus,
+    LayerUpdate, OpenReason, OutPoint, Output, OutputId, Source, SpendStatus,
 };
 
 #[derive(Default)]
@@ -401,6 +401,63 @@ fn reports_progress_for_the_fixed_work_list_and_recounts_open_outputs_on_retry()
         ]
     );
     assert_eq!(graph.next_layer(), Some(1));
+}
+
+#[test]
+fn reports_each_open_input_and_handles_missing_input_counts() {
+    let mut known = output(4, 1, 0);
+    known.metadata.input_count = Some(2);
+    let unknown = output(3, 1, 0);
+    let unavailable = output(6, 1, 0);
+    let mut discovered = unknown.clone();
+    discovered.metadata.input_count = Some(1);
+    let predecessor = output(2, 1, 0);
+    let mut source = LocalSource::default();
+    source.link(&known, &[discovered, predecessor.clone()]);
+    source.set_resolution(&known, 1, Err(OpenReason::Unavailable));
+    source.link(&unknown, &[predecessor]);
+    let mut graph = Ancestry::new([known, unknown, unavailable]);
+
+    let mut updates = Vec::new();
+    graph.trace_layer_with_updates(0, &mut source, &AtomicBool::new(false), |update| {
+        if let LayerUpdate::InputProgress(progress) = update {
+            updates.push((
+                progress.total,
+                progress.processed,
+                progress.unresolved,
+                progress.unavailable_outputs,
+            ));
+        }
+    });
+    assert_eq!(
+        updates,
+        [
+            (None, 0, 0, 0),
+            (None, 1, 0, 0),
+            (None, 2, 1, 0),
+            (None, 2, 1, 0),
+            (None, 3, 1, 0),
+            (Some(3), 3, 1, 1),
+        ],
+    );
+
+    assert_eq!(graph.nodes()[1].output.metadata.input_count, Some(1));
+
+    updates.clear();
+    graph.trace_layer_with_updates(0, &mut source, &AtomicBool::new(false), |update| {
+        if let LayerUpdate::InputProgress(progress) = update {
+            updates.push((
+                progress.total,
+                progress.processed,
+                progress.unresolved,
+                progress.unavailable_outputs,
+            ));
+        }
+    });
+    assert_eq!(
+        updates,
+        [(None, 0, 0, 0), (None, 1, 1, 0), (Some(1), 1, 1, 1)]
+    );
 }
 
 #[test]

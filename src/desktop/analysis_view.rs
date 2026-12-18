@@ -1,6 +1,8 @@
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use bitcoin_genealogy_explorer::{Analysis, Ancestry, FetchPhase, HistoryIssue, HistoryStatus};
+use bitcoin_genealogy_explorer::{
+    Analysis, Ancestry, HistoryIssue, HistoryStatus, LayerInputProgress,
+};
 use eframe::egui::{self, RichText, vec2};
 
 use super::{
@@ -50,53 +52,26 @@ pub(super) fn show(
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if let LayerTrace::Running {
+                layer,
+                cancelled,
+                progress,
+            } = trace
+            {
+                let progress = *progress.lock().expect("layer progress lock");
+                show_layer_progress(ui, *layer, cancelled, progress);
+                return None;
+            }
             ui.horizontal_wrapped(|ui| {
                 if can_trace && !graph.nodes().is_empty() {
-                    let requested = match trace {
-                        LayerTrace::Idle => layer_controls(ui, graph),
-                        LayerTrace::Running {
-                            layer,
-                            cancelled,
-                            activity,
-                        } => {
-                            ui.label(format!("Layer {} wird untersucht …", number(*layer)));
-                            if cancelled.load(Ordering::Relaxed) {
-                                ui.weak("Abbruch angefordert …");
-                            } else if ui.button("Abbrechen").clicked() {
-                                cancelled.store(true, Ordering::Relaxed);
-                                ui.ctx().request_repaint();
-                            }
-                            let activity = *activity.lock().expect("layer activity lock");
-                            if let Some(progress) = activity.progress {
-                                ui.label(format!(
-                                    "{} von {} bearbeitet · {} davon offen",
-                                    number(progress.processed),
-                                    quantity(progress.total, "Output", "Outputs"),
-                                    number(progress.unresolved),
-                                ));
-                            }
-                            if !cancelled.load(Ordering::Relaxed)
-                                && let Some(phase) = activity.fetch
-                            {
-                                ui.weak(match phase {
-                                    FetchPhase::InputList => "Input-Liste wird abgerufen …",
-                                    FetchPhase::PredecessorTransaction => {
-                                        "Vorgängertransaktion wird abgerufen …"
-                                    }
-                                    FetchPhase::PredecessorBlockPosition => {
-                                        "Blockposition des Vorgängers wird geprüft …"
-                                    }
-                                });
-                            }
-                            None
-                        }
-                        LayerTrace::Unavailable => {
-                            ui.colored_label(
-                                theme::ERROR,
-                                "Die Layer-Untersuchung ist nicht verfügbar.",
-                            );
-                            None
-                        }
+                    let requested = if matches!(trace, LayerTrace::Unavailable) {
+                        ui.colored_label(
+                            theme::ERROR,
+                            "Die Layer-Untersuchung ist nicht verfügbar.",
+                        );
+                        None
+                    } else {
+                        layer_controls(ui, graph)
                     };
                     show_path_status(ui, graph);
                     ui.add_space(4.0);
@@ -127,6 +102,64 @@ pub(super) fn show(
 
     workspace(ui, analysis, view, trace, statistics_open, display);
     requested_layer
+}
+
+fn show_layer_progress(
+    ui: &mut egui::Ui,
+    layer: usize,
+    cancelled: &AtomicBool,
+    progress: Option<LayerInputProgress>,
+) {
+    let progress = progress.unwrap_or_default();
+    let fraction = progress
+        .total
+        .map(|total| progress.processed as f32 / total.max(1) as f32);
+    let count = if let Some(total) = progress.total {
+        format!(
+            "{} von {} bearbeitet",
+            number(progress.processed),
+            quantity(total, "Input", "Inputs"),
+        )
+    } else {
+        format!(
+            "{} bearbeitet · Gesamtzahl wird ermittelt",
+            quantity(progress.processed, "Input", "Inputs"),
+        )
+    };
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), ui.spacing().interact_size.y),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            if ui.button("Abbrechen").clicked() && !cancelled.swap(true, Ordering::Relaxed) {
+                ui.ctx().request_repaint();
+            }
+            ui.vertical(|ui| {
+                let label = ui
+                    .horizontal_wrapped(|ui| {
+                        let label = ui.label(
+                            RichText::new(format!("Layer {} wird untersucht …", number(layer)))
+                                .strong(),
+                        );
+                        ui.weak(count);
+                        if progress.unresolved > 0 {
+                            ui.weak(format!("{} davon offen", number(progress.unresolved)));
+                        }
+                        if progress.unavailable_outputs > 0 {
+                            ui.weak(format!(
+                                "Input-Liste fehlt für {}",
+                                quantity(progress.unavailable_outputs, "Output", "Outputs"),
+                            ));
+                        }
+                        if cancelled.load(Ordering::Relaxed) {
+                            ui.weak("Abbruch angefordert …");
+                        }
+                        label
+                    })
+                    .inner;
+                theme::progress_bar(ui, fraction).labelled_by(label.id);
+            });
+        },
+    );
 }
 
 fn workspace(

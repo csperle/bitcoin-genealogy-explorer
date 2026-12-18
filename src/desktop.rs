@@ -393,20 +393,20 @@ impl ExplorerApp {
             return;
         };
         let cancelled = Arc::new(AtomicBool::new(false));
-        let activity = Arc::new(Mutex::default());
+        let progress = Arc::new(Mutex::default());
         let worker = self.layer_worker.as_ref().expect("idle layer worker");
         let request = LayerRequest {
             analysis: Arc::clone(analysis),
             provider: Arc::clone(self.run_provider.as_ref().expect("analysis provider")),
             layer,
             cancelled: Arc::clone(&cancelled),
-            activity: Arc::clone(&activity),
+            progress: Arc::clone(&progress),
         };
         self.layer_trace = if worker.commands.send(LayerCommand::Trace(request)).is_ok() {
             LayerTrace::Running {
                 layer,
                 cancelled,
-                activity,
+                progress,
             }
         } else {
             LayerTrace::Unavailable
@@ -621,18 +621,7 @@ fn show_history_progress(
                         label
                     })
                     .inner;
-                ui.visuals_mut().extreme_bg_color = theme::BORDER;
-                ui.add(
-                    egui::ProgressBar::new(fraction)
-                        .desired_width(ui.available_width())
-                        .desired_height(6.0)
-                        .fill(if fraction == 0.0 {
-                            theme::BORDER
-                        } else {
-                            theme::ACCENT
-                        }),
-                )
-                .labelled_by(label.id);
+                theme::progress_bar(ui, Some(fraction)).labelled_by(label.id);
             });
         },
     );

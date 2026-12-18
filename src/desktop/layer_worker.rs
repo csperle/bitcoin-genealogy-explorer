@@ -9,25 +9,19 @@ use std::{
     time::Duration,
 };
 
-use bitcoin_genealogy_explorer::{Analysis, FetchPhase, LayerProgress, LayerUpdate};
+use bitcoin_genealogy_explorer::{Analysis, LayerInputProgress, LayerUpdate};
 use eframe::egui;
 
 use super::DataProvider;
 
 const PROGRESS_REPAINT_DELAY: Duration = Duration::from_millis(50);
 
-#[derive(Clone, Copy, Default)]
-pub(super) struct LayerActivity {
-    pub(super) progress: Option<LayerProgress>,
-    pub(super) fetch: Option<FetchPhase>,
-}
-
 pub(super) enum LayerTrace {
     Idle,
     Running {
         layer: usize,
         cancelled: Arc<AtomicBool>,
-        activity: Arc<Mutex<LayerActivity>>,
+        progress: Arc<Mutex<Option<LayerInputProgress>>>,
     },
     Unavailable,
 }
@@ -43,7 +37,7 @@ pub(super) struct LayerRequest {
     pub(super) provider: Arc<DataProvider>,
     pub(super) layer: usize,
     pub(super) cancelled: Arc<AtomicBool>,
-    pub(super) activity: Arc<Mutex<LayerActivity>>,
+    pub(super) progress: Arc<Mutex<Option<LayerInputProgress>>>,
 }
 
 pub(super) enum LayerCommand {
@@ -75,7 +69,7 @@ impl LayerWorker {
                         provider,
                         layer,
                         cancelled,
-                        activity,
+                        progress,
                     }) = command
                     else {
                         source = None;
@@ -93,18 +87,10 @@ impl LayerWorker {
                             source,
                             &cancelled,
                             |update| {
-                                {
-                                    let mut activity =
-                                        activity.lock().expect("layer activity lock");
-                                    match update {
-                                        LayerUpdate::Progress(progress) => {
-                                            activity.progress = Some(progress);
-                                            activity.fetch = None;
-                                        }
-                                        LayerUpdate::Fetch(phase) => activity.fetch = Some(phase),
-                                    }
+                                if let LayerUpdate::InputProgress(update) = update {
+                                    *progress.lock().expect("layer progress lock") = Some(update);
+                                    context.request_repaint_after(PROGRESS_REPAINT_DELAY);
                                 }
-                                context.request_repaint_after(PROGRESS_REPAINT_DELAY);
                             },
                         );
                         LayerEvent::Finished(analysis)

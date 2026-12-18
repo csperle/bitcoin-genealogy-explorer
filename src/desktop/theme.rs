@@ -84,6 +84,28 @@ pub(super) fn panel(fill: Color32) -> egui::Frame {
         .inner_margin(12)
 }
 
+pub(super) fn progress_bar(ui: &mut egui::Ui, fraction: Option<f32>) -> egui::Response {
+    let indeterminate = fraction.is_none();
+    let fraction = fraction.unwrap_or(0.0);
+    ui.visuals_mut().extreme_bg_color = BORDER;
+    let response = ui.add(
+        egui::ProgressBar::new(fraction)
+            .desired_width(ui.available_width())
+            .desired_height(6.0)
+            .animate(indeterminate)
+            .fill(if fraction == 0.0 && !indeterminate {
+                BORDER
+            } else {
+                ACCENT
+            }),
+    );
+    if indeterminate {
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.clear_numeric_value());
+    }
+    response
+}
+
 pub(super) fn primary(text: &str) -> egui::Button<'_> {
     egui::Button::new(RichText::new(text).color(ON_ACCENT).strong())
         .fill(ACCENT)

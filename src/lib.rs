@@ -14,8 +14,8 @@ pub use analysis::{
     Analysis, AnalysisHistorySource, AnalysisStart, AnalysisStartProgress, HistoryRequest,
 };
 pub use ancestry::{
-    Ancestry, FetchPhase, HistoricalTransaction, Input, Inspection, LayerProgress, LayerUpdate,
-    Node, OpenReason, OutPoint, OutputId, Source,
+    Ancestry, FetchPhase, HistoricalTransaction, Input, Inspection, LayerInputProgress,
+    LayerProgress, LayerUpdate, Node, OpenReason, OutPoint, OutputId, Source,
 };
 pub use output::{Output, OutputMetadata, SpendStatus, has_ambiguous_mainnet_txid};
 pub use paths::{PathStatistics, RootPaths};

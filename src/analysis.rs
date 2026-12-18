@@ -216,7 +216,7 @@ impl Analysis {
         self.trace(|graph| graph.trace_layer_cancellable(layer, source, cancelled, report_progress))
     }
 
-    /// Reports output counts and fetch phases when history coverage permits tracing.
+    /// Reports output and input progress and fetch phases when history coverage permits tracing.
     pub fn trace_layer_with_updates(
         &mut self,
         layer: usize,
