@@ -6,6 +6,10 @@ Ein Cargo-Paket enthält ein Bibliotheksziel für die Engine und ein Binärziel 
 
 Das [Manifest](../Cargo.toml) verwendet `eframe` und `egui_kittest` aus derselben Versionsreihe (0.38). Die für Linux benötigten Fenster-, Rendering- und Integrationsfeatures sind explizit aktiviert. Die [Toolchain-Datei](../rust-toolchain.toml) wählt den stabilen Rust-Kanal mit Clippy und rustfmt. [eframe-Features](https://docs.rs/crate/eframe/0.38.0/features)
 
+## Projektlizenz
+
+Die [MIT-Lizenz](../LICENSE) erlaubt die Weiterverwendung des Projekts auch in kommerzieller Software. Bei der Weitergabe von Kopien oder wesentlichen Teilen müssen der Urheberrechts- und der Lizenzhinweis erhalten bleiben. [Open Source Initiative](https://opensource.org/license/mit)
+
 ## Lokale Rückverfolgung
 
 Die [Engine](../src/ancestry.rs) erhält die Start-Outputs und eine austauschbare Schnittstelle für Input-Referenzen und deren historische Auflösung. Die Quelle löst Referenzen im Kontext der ausgebenden Transaktion auf. Die Engine prüft die zeitliche Reihenfolge sowie Transaktions-ID und Output-Index des aufgelösten Vorgängers. Inkrementell ermittelte Knoten haben stabile Indizes für die Ansicht. Eine Breitensuche ab allen Start-Outputs aktualisiert nach jedem Untersuchungsschritt die Layer gemäss [Spezifikation](SPEC.md#44-layer).
