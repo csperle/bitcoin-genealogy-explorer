@@ -123,6 +123,33 @@ fn full_page() -> Vec<Value> {
 }
 
 #[test]
+fn missing_batch_responses_leave_the_address_history_incomplete() {
+    struct IncompleteBatch(FixtureTransport);
+
+    impl Transport for IncompleteBatch {
+        fn get(&mut self, path: &str) -> Result<Vec<u8>, TransportError> {
+            self.0.get(path)
+        }
+
+        fn get_many_cancellable(
+            &mut self,
+            _paths: &[String],
+            _cancelled: &AtomicBool,
+            _report: &mut dyn FnMut(Result<Vec<u8>, TransportError>) -> bool,
+        ) {
+        }
+    }
+
+    let mut source = Esplora::new(IncompleteBatch(paginated_fixture()));
+    let history = load_address_history(ADDRESS, CUTOFF, &mut source).unwrap();
+    assert_eq!(
+        history.status,
+        HistoryStatus::Interrupted(HistoryIssue::Unavailable)
+    );
+    assert!(history.outputs.is_empty());
+}
+
+#[test]
 fn rejects_invalid_and_non_mainnet_addresses_before_contacting_the_source() {
     let mut source = Esplora::new(FixtureTransport::default());
     let cases = [

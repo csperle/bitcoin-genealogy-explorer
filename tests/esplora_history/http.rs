@@ -6,7 +6,7 @@ use std::{
         mpsc,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use bitcoin_genealogy_explorer::{
@@ -338,6 +338,7 @@ fn maps_http_response_codes_to_the_existing_history_statuses() {
     let mut responses = [
         "404 Not Found",
         "429 Too Many Requests",
+        "429 Too Many Requests",
         "503 Service Unavailable",
     ]
     .into_iter();
@@ -363,6 +364,93 @@ fn maps_http_response_codes_to_the_existing_history_statuses() {
                 assert_eq!(actual.status, expected);
                 assert_eq!(actual.outputs.len(), output_count);
             }
+        },
+    );
+}
+
+#[test]
+fn overlaps_three_requests_then_retries_and_spaces_serial_requests_across_clones() {
+    let mut first_wave = Vec::new();
+    let mut seen = Vec::new();
+    with_server(
+        |path, stream| {
+            seen.push((path.to_owned(), Instant::now()));
+            if seen.len() <= 3 {
+                first_wave.push((path.to_owned(), stream.try_clone().unwrap()));
+                if first_wave.len() == 3 {
+                    // No request can complete until all three have arrived.
+                    for (path, mut stream) in first_wave.drain(..) {
+                        if path == "/b" {
+                            stream.write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                        } else {
+                            reply(&mut stream, path.as_bytes());
+                        }
+                    }
+                }
+            } else {
+                reply(stream, path.as_bytes());
+            }
+        },
+        |base_url| {
+            let mut transport = HttpTransport::new(base_url, Duration::from_secs(3)).unwrap();
+            let mut clone = transport.clone();
+            let paths = ["/a", "/b", "/c", "/d", "/e"].map(str::to_owned);
+            let mut received = Vec::new();
+            transport.get_many_cancellable(&paths, &AtomicBool::new(false), &mut |body| {
+                received.push(body.unwrap());
+                true
+            });
+            assert_eq!(received, paths.map(String::into_bytes));
+            assert_eq!(clone.get("/f").unwrap(), b"/f");
+        },
+    );
+    let first_wave: std::collections::BTreeSet<_> =
+        seen[..3].iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(first_wave, ["/a", "/b", "/c"].into());
+    assert_eq!(
+        seen[3..]
+            .iter()
+            .map(|(path, _)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["/b", "/d", "/e", "/f"]
+    );
+    assert!(seen[3].1.duration_since(seen[2].1) >= Duration::from_secs(1));
+    assert!(
+        seen[3..]
+            .windows(2)
+            .all(|pair| pair[1].1.duration_since(pair[0].1) >= Duration::from_millis(500))
+    );
+}
+
+#[test]
+fn cancels_during_retry_after_wait_without_sending_another_request() {
+    let (sent, throttled) = mpsc::channel();
+    with_server(
+        |path, stream| {
+            assert_eq!(path, "/throttle");
+            stream.write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            sent.send(()).unwrap();
+        },
+        |base_url| {
+            let mut transport = HttpTransport::new(base_url, REQUEST_TIMEOUT).unwrap();
+            let cancelled = AtomicBool::new(false);
+            let (done, completion) = mpsc::channel();
+            thread::scope(|scope| {
+                scope.spawn(|| {
+                    let result = transport.get_cancellable("/throttle", &cancelled);
+                    done.send(result).unwrap();
+                });
+                throttled.recv_timeout(WAIT).unwrap();
+                assert_eq!(
+                    completion.recv_timeout(Duration::from_millis(100)),
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                );
+                cancelled.store(true, Ordering::Relaxed);
+                assert_eq!(
+                    completion.recv_timeout(WAIT).unwrap(),
+                    Err(TransportError::Cancelled)
+                );
+            });
         },
     );
 }

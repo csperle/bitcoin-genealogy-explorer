@@ -420,7 +420,8 @@ Daraus ergeben sich folgende Anforderungen:
 - Laufende Untersuchungen können unterbrochen werden.
 - Beim Fortsetzen oder Wiederholen eines Schritts in derselben Analyse werden bereits aufgelöste Inputs beibehalten.
 - Redundante Datenabfragen werden möglichst vermieden.
-- Einschränkungen der öffentlichen Datenquelle werden berücksichtigt.
+- Esplora lädt unabhängige Blocklisten der Adresshistorie und Vorgängerdaten eines Layer-Schritts mit bis zu drei gleichzeitigen Anfragen. Abrufe mit fachlichen Abhängigkeiten warten auf die benötigte Antwort.
+- Bei HTTP 429 oder HTTP 503 mit gültigem `Retry-After` wartet der Abruf und verwendet danach für denselben eingerichteten Anbieter einen verzögerten seriellen Modus. Er berücksichtigt `Retry-After`, wiederholt die betroffene Anfrage einmal und bleibt auch während der Wartezeit abbrechbar. Gibt es weiterhin einen Fehler, bleibt der betroffene Abruf offen.
 - Umfangreiche Graphen bleiben navigierbar.
 - Die sichtbare Darstellung kann bei grossen Graphen vereinfacht werden.
 - Eine vereinfachte Darstellung darf nicht zum Verlust ermittelter Abstammungsbeziehungen führen.
@@ -484,6 +485,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Widersprüchliche Ergebnisse bei der Ermittlung der Adresshistorie | Die Anwendung weist die Vollständigkeit als nicht überprüfbar aus. Ein neuer Lauf ermittelt die Abdeckung mit dem dann neuesten von der Datenquelle gemeldeten Stichtagsblock |
 | Unterbrochene Ermittlung von Layer 0 mit Teilerfolgen | Bereits ermittelte Ausgangs-Outputs des aktuellen Laufs bleiben darstellbar. Die reguläre Rückverfolgung startet erst nach vollständiger Ermittlung gemäss Abschnitt 12.1 |
 | Esplora-Historie über mehrere Seiten | Der [Fortschrittsbalken](#13-performance-und-benutzerfreundlichkeit) startet bei 0 % und zählt nach Abruf der Historienseiten jede benötigte Blockliste genau einmal. «Abbrechen» ist vor und während der Blockabrufe verfügbar |
+| Esplora drosselt laufende Anfragen | Die Anwendung wartet mindestens die angekündigte Dauer, wiederholt den betroffenen Abruf einmal und setzt die übrigen Anfragen mit höchstens einer laufenden Anfrage fort. Bereits erfolgreiche Antworten werden weiterverwendet. |
 | Laufende Layer-Untersuchung | Der [Fortschrittsbalken](#13-performance-und-benutzerfreundlichkeit) zählt bearbeitete Inputs, auch bei einem Cache-Treffer, und verschwindet nach Abschluss oder Abbruch |
 | Gemäss Quelle vollständige Historie mit abgeschlossenen Pfaden | Beide Vollständigkeitsangaben sind sichtbar. Im Prototyp ist der Abschluss mit ausgewiesenen Quelleneinschränkungen auch ohne unabhängige Verifikation möglich |
 | Unabhängig verifizierte Historie bei offenen Abstammungspfaden | Die Verifikation ist sichtbar. Die Pfade und die Analyse bleiben unvollständig |

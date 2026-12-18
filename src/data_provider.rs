@@ -159,12 +159,9 @@ impl DataProvider {
         let endpoint = transport.base_url().trim_end_matches('/').to_owned();
         Ok(Self::new(
             label,
-            Some(endpoint.clone()),
-            Esplora::new(transport),
-            move |cutoff| {
-                let transport = HttpTransport::new(&endpoint, REQUEST_TIMEOUT)?;
-                Ok(Box::new(EsploraInputSource::new(transport, cutoff)))
-            },
+            Some(endpoint),
+            Esplora::new(transport.clone()),
+            move |cutoff| Ok(Box::new(EsploraInputSource::new(transport.clone(), cutoff))),
         ))
     }
 }

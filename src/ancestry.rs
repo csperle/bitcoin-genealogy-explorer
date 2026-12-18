@@ -47,6 +47,15 @@ pub enum FetchPhase {
     PredecessorBlockPosition,
 }
 
+/// Fetch phases and completed results for the open inputs of one transaction.
+pub enum InputResolution {
+    Fetch(FetchPhase),
+    Finished {
+        input_index: usize,
+        result: Result<Output, OpenReason>,
+    },
+}
+
 /// Supplies confirmed data from the same chain snapshot as the starting outputs.
 pub trait Source {
     /// Returns all input references in transaction order, or None when unavailable.
@@ -102,6 +111,33 @@ pub trait Source {
         _report_fetch: &mut dyn FnMut(FetchPhase),
     ) -> Result<Output, OpenReason> {
         self.resolve_cancellable(spending, input_index, previous, cancelled)
+    }
+
+    /// Resolves open inputs in order. Report each result once before moving on,
+    /// and stop when cancelled. Implementations may fetch independent data early.
+    fn resolve_inputs(
+        &mut self,
+        spending: HistoricalTransaction,
+        inputs: &[(usize, OutPoint)],
+        cancelled: &AtomicBool,
+        report: &mut dyn FnMut(InputResolution),
+    ) {
+        for &(input_index, previous) in inputs {
+            if cancelled.load(Ordering::Relaxed) {
+                break;
+            }
+            let result = self.resolve_with_fetch_progress(
+                spending,
+                input_index,
+                previous,
+                cancelled,
+                &mut |phase| report(InputResolution::Fetch(phase)),
+            );
+            report(InputResolution::Finished {
+                input_index,
+                result,
+            });
+        }
     }
 }
 
@@ -474,33 +510,39 @@ impl Ancestry {
             }
         };
 
-        for (input_index, input) in inputs.iter_mut().enumerate() {
-            if cancelled.load(Ordering::Relaxed) {
-                break;
-            }
-            if input.predecessor.is_ok() {
-                continue;
-            }
-            let result = source.resolve_with_fetch_progress(
-                spending,
+        let open: Vec<_> = inputs
+            .iter()
+            .enumerate()
+            .filter(|(_, input)| input.predecessor.is_err())
+            .map(|(index, input)| (index, input.previous))
+            .collect();
+        let mut expected = open.iter().peekable();
+        source.resolve_inputs(spending, &open, cancelled, &mut |event| match event {
+            InputResolution::Fetch(phase) => report_update(LayerUpdate::Fetch(phase)),
+            InputResolution::Finished {
                 input_index,
-                input.previous,
-                cancelled,
-                &mut |phase| report_update(LayerUpdate::Fetch(phase)),
-            );
-            let interrupted = cancelled.load(Ordering::Relaxed);
-            input.predecessor = if interrupted {
-                Err(OpenReason::Pending)
-            } else {
-                result.and_then(|candidate| self.add_predecessor(index, input.previous, candidate))
-            };
-            progress.processed += 1;
-            progress.unresolved += usize::from(input.predecessor.is_err());
-            progress.report(report_update);
-            if interrupted {
-                break;
+                result,
+            } => {
+                if expected
+                    .peek()
+                    .is_none_or(|(index, _)| *index != input_index)
+                {
+                    return;
+                }
+                expected.next();
+                let input = &mut inputs[input_index];
+                input.predecessor = if cancelled.load(Ordering::Relaxed) {
+                    Err(OpenReason::Pending)
+                } else {
+                    result.and_then(|candidate| {
+                        self.add_predecessor(index, input.previous, candidate)
+                    })
+                };
+                progress.processed += 1;
+                progress.unresolved += usize::from(input.predecessor.is_err());
+                progress.report(report_update);
             }
-        }
+        });
         self.nodes[index].inspection = Inspection::Inputs(inputs);
     }
 

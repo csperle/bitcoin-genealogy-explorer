@@ -1,6 +1,6 @@
 use std::{
-    collections::{HashMap, HashSet, hash_map::Entry},
-    sync::atomic::AtomicBool,
+    collections::{HashMap, HashSet},
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 use sha2::{Digest, Sha256};
@@ -14,7 +14,7 @@ use crate::{
 
 use super::{
     Esplora, Hash, ReadResult, Transport,
-    client::Client,
+    client::{Client, parse_positions, positions_path},
     response::{Totals, Transaction, parse_hash},
 };
 
@@ -58,21 +58,44 @@ impl<T: Transport> Client<'_, T> {
 
         for page in pages {
             self.check_cancelled()?;
-            for funding in page.funding {
-                self.check_cancelled()?;
-                let positions = match scan.positions.entry(funding.block) {
-                    Entry::Occupied(entry) => entry.into_mut(),
-                    Entry::Vacant(entry) => {
-                        let positions = entry.insert(self.transaction_positions(funding.block)?);
-                        block_lists.loaded += 1;
-                        progress.block_lists = Some(block_lists);
-                        positions
+            let mut seen = HashSet::new();
+            let blocks: Vec<_> = page
+                .funding
+                .iter()
+                .map(|funding| funding.block)
+                .filter(|block| !scan.positions.contains_key(block) && seen.insert(*block))
+                .collect();
+            let paths: Vec<_> = blocks.iter().copied().map(positions_path).collect();
+            let mut funding = page.funding.into_iter().peekable();
+            let cancelled = self.cancelled;
+            let mut publish = |positions: &HashMap<Hash, HashMap<Hash, u32>>,
+                               progress: &mut HistoryProgress| {
+                while let Some(list) = funding.peek().and_then(|item| positions.get(&item.block)) {
+                    if cancelled.load(Ordering::Relaxed) {
+                        return Err(Interrupted(Issue::Cancelled));
                     }
-                };
-                history.outputs.extend(funding.into_outputs(positions)?);
-                progress.starting_outputs = history.outputs.len();
-                report_progress(progress);
-            }
+                    let item = funding.next().expect("funding transaction");
+                    history.outputs.extend(item.into_outputs(list)?);
+                    progress.starting_outputs = history.outputs.len();
+                    report_progress(*progress);
+                }
+                Ok(())
+            };
+            publish(&scan.positions, &mut progress)?;
+            let mut result = Ok(());
+            let mut blocks = blocks.into_iter();
+            self.get_many(&paths, |body| {
+                result = (|| {
+                    let positions = parse_positions(&body?)?;
+                    scan.positions
+                        .insert(blocks.next().expect("requested block"), positions);
+                    block_lists.loaded += 1;
+                    progress.block_lists = Some(block_lists);
+                    publish(&scan.positions, &mut progress)
+                })();
+                result.is_ok()
+            })?;
+            result?;
             scan.record_page_spends(page.last_block, page.spends, page.incomplete_spend_data);
             progress.verified_pages += 1;
             report_progress(progress);

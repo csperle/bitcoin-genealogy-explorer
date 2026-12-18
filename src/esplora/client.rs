@@ -33,11 +33,31 @@ pub trait Transport {
     ) -> Result<Vec<u8>, TransportError> {
         self.get(path)
     }
+
+    /// Preferred number of independent requests to prepare at once.
+    fn batch_size(&self) -> usize {
+        1
+    }
+
+    /// Reports exactly one result per path in path order unless cancelled or the
+    /// callback returns false. The default performs one request at a time.
+    fn get_many_cancellable(
+        &mut self,
+        paths: &[String],
+        cancelled: &AtomicBool,
+        report: &mut dyn FnMut(Result<Vec<u8>, TransportError>) -> bool,
+    ) {
+        for path in paths {
+            if cancelled.load(Ordering::Relaxed) || !report(self.get_cancellable(path, cancelled)) {
+                break;
+            }
+        }
+    }
 }
 
 pub(super) struct Client<'a, T> {
     transport: &'a mut T,
-    cancelled: &'a AtomicBool,
+    pub(super) cancelled: &'a AtomicBool,
 }
 
 impl<'a, T: Transport> Client<'a, T> {
@@ -59,14 +79,42 @@ impl<'a, T: Transport> Client<'a, T> {
         self.check_cancelled()?;
         let response = self.transport.get_cancellable(path, self.cancelled);
         self.check_cancelled()?;
-        response.map_err(|error| match error {
-            TransportError::Cancelled => Interrupted(Issue::Cancelled),
-            TransportError::Unavailable => Interrupted(Issue::Unavailable),
-            TransportError::HttpStatus(code @ (408 | 429 | 500..=599)) => {
-                Interrupted(Issue::HttpStatus(code))
-            }
-            TransportError::HttpStatus(code) => Unverifiable(Issue::HttpStatus(code)),
-        })
+        response.map_err(transport_status)
+    }
+
+    pub(super) fn batch_size(&self) -> usize {
+        self.transport.batch_size().max(1)
+    }
+
+    pub(super) fn get_many(
+        &mut self,
+        paths: &[String],
+        mut report: impl FnMut(ReadResult<Vec<u8>>) -> bool,
+    ) -> ReadResult<()> {
+        let mut remaining = paths.len();
+        let mut stopped = false;
+        let mut excess = false;
+        self.transport
+            .get_many_cancellable(paths, self.cancelled, &mut |result| {
+                if stopped || self.cancelled.load(Ordering::Relaxed) {
+                    return false;
+                }
+                if remaining == 0 {
+                    excess = true;
+                    return false;
+                }
+                remaining -= 1;
+                stopped = !report(result.map_err(transport_status));
+                !stopped
+            });
+        self.check_cancelled()?;
+        if excess {
+            return Err(Unverifiable(Issue::InvalidResponse));
+        }
+        if !stopped && remaining != 0 {
+            return Err(Interrupted(Issue::Unavailable));
+        }
+        Ok(())
     }
 
     fn json<R: serde::de::DeserializeOwned>(&mut self, path: &str) -> ReadResult<R> {
@@ -98,11 +146,8 @@ impl<'a, T: Transport> Client<'a, T> {
     }
 
     pub(super) fn transaction(&mut self, txid: Hash) -> ReadResult<Transaction> {
-        let transaction: Transaction = self.json(&format!("/tx/{}", hex::encode(txid)))?;
-        if parse_hash(&transaction.txid)? != txid {
-            return Err(Unverifiable(Issue::InconsistentHistory));
-        }
-        Ok(transaction)
+        let body = self.get(&transaction_path(txid))?;
+        parse_transaction(txid, &body)
     }
 
     pub(super) fn totals(&mut self, script_hash: Hash) -> ReadResult<Totals> {
@@ -124,17 +169,46 @@ impl<'a, T: Transport> Client<'a, T> {
             None => self.json(&path),
         }
     }
+}
 
-    pub(super) fn transaction_positions(&mut self, hash: Hash) -> ReadResult<HashMap<Hash, u32>> {
-        let txids: Vec<String> = self.json(&format!("/block/{}/txids", hex::encode(hash)))?;
-        let mut positions = HashMap::new();
-        for (index, id) in txids.iter().enumerate() {
-            let index = u32::try_from(index).map_err(|_| Unverifiable(Issue::InvalidResponse))?;
-            if positions.insert(parse_hash(id)?, index).is_some() {
-                return Err(Unverifiable(Issue::InconsistentHistory));
-            }
+pub(super) fn positions_path(hash: Hash) -> String {
+    format!("/block/{}/txids", hex::encode(hash))
+}
+
+pub(super) fn transaction_path(txid: Hash) -> String {
+    format!("/tx/{}", hex::encode(txid))
+}
+
+pub(super) fn parse_transaction(txid: Hash, body: &[u8]) -> ReadResult<Transaction> {
+    let transaction: Transaction =
+        serde_json::from_slice(body).map_err(|_| Unverifiable(Issue::InvalidResponse))?;
+    if parse_hash(&transaction.txid)? != txid {
+        return Err(Unverifiable(Issue::InconsistentHistory));
+    }
+    Ok(transaction)
+}
+
+pub(super) fn parse_positions(body: &[u8]) -> ReadResult<HashMap<Hash, u32>> {
+    let txids: Vec<String> =
+        serde_json::from_slice(body).map_err(|_| Unverifiable(Issue::InvalidResponse))?;
+    let mut positions = HashMap::new();
+    for (index, id) in txids.iter().enumerate() {
+        let index = u32::try_from(index).map_err(|_| Unverifiable(Issue::InvalidResponse))?;
+        if positions.insert(parse_hash(id)?, index).is_some() {
+            return Err(Unverifiable(Issue::InconsistentHistory));
         }
-        Ok(positions)
+    }
+    Ok(positions)
+}
+
+fn transport_status(error: TransportError) -> crate::HistoryStatus {
+    match error {
+        TransportError::Cancelled => Interrupted(Issue::Cancelled),
+        TransportError::Unavailable => Interrupted(Issue::Unavailable),
+        TransportError::HttpStatus(code @ (408 | 429 | 500..=599)) => {
+            Interrupted(Issue::HttpStatus(code))
+        }
+        TransportError::HttpStatus(code) => Unverifiable(Issue::HttpStatus(code)),
     }
 }
 

@@ -33,22 +33,20 @@ const LATER_PAYMENT: u8 = 5;
 fn shows_block_list_progress_and_can_cancel_during_an_http_lookup() {
     let responses = fixture();
     let (started, blocked) = mpsc::channel();
-    let (release, proceed) = mpsc::channel();
     with_server(
         move |path, stream| {
             if path == "/blocks/tip/hash" {
                 reply(stream, hex::encode(NEW_CUTOFF.hash).as_bytes());
+            } else if path.ends_with("/txids") {
+                started
+                    .send((
+                        path.to_owned(),
+                        stream.try_clone().unwrap(),
+                        responses[path].clone(),
+                    ))
+                    .unwrap();
             } else {
-                if path.ends_with("/txids") {
-                    started.send(path.to_owned()).unwrap();
-                    proceed.recv_timeout(server::WAIT).unwrap();
-                }
-                let body = &responses[path];
-                if path == block_path(20, "/txids") {
-                    // The client has already cancelled this request.
-                    return;
-                }
-                reply(stream, body);
+                reply(stream, &responses[path]);
             }
         },
         |url| {
@@ -58,10 +56,14 @@ fn shows_block_list_progress_and_can_cancel_during_an_http_lookup() {
             app.get_by_label(privacy_notice::CONTINUE).click();
             app.step();
 
-            assert_eq!(
+            let mut lookups = [
                 blocked.recv_timeout(server::WAIT).unwrap(),
-                block_path(30, "/txids")
-            );
+                blocked.recv_timeout(server::WAIT).unwrap(),
+            ];
+            lookups.sort_by(|left, right| right.0.cmp(&left.0));
+            let [(first_path, mut first, body), (second_path, second, _)] = lookups;
+            assert_eq!(first_path, block_path(30, "/txids"));
+            assert_eq!(second_path, block_path(20, "/txids"));
             app.run();
             app.get_by_label("0 von 2 Blöcken");
             assert_eq!(
@@ -70,12 +72,8 @@ fn shows_block_list_progress_and_can_cancel_during_an_http_lookup() {
                     .numeric_value(),
                 Some(0.0)
             );
-            release.send(()).unwrap();
-
-            assert_eq!(
-                blocked.recv_timeout(server::WAIT).unwrap(),
-                block_path(20, "/txids")
-            );
+            reply(&mut first, &body);
+            wait_for_progress(&mut app, "1 von 2 Blöcken");
             app.set_size(vec2(500.0, 360.0));
             app.run();
             app.get_by_label("1 von 2 Blöcken");
@@ -97,7 +95,7 @@ fn shows_block_list_progress_and_can_cancel_during_an_http_lookup() {
                 app.query_by_role_and_label(Role::ProgressIndicator, HISTORY_PROGRESS_LABEL)
                     .is_none()
             );
-            release.send(()).unwrap();
+            drop(second);
         },
     );
 }
@@ -365,31 +363,27 @@ fn resumes_an_esplora_layer_at_its_original_cutoff_after_http_cancellation() {
     let (release, proceed) = mpsc::channel();
     let (started, blocked) = mpsc::channel();
     let mut started = Some(started);
+    let mut held = None;
+    let held_request = &mut held;
+    let mut waiting_for_position = true;
     let paths = Mutex::new(Vec::new());
     let seen_paths = &paths;
     let fixture_responses = &responses;
     with_server(
         move |path, stream| {
             seen_paths.lock().unwrap().push(path.to_owned());
-            if started.is_some()
+            if waiting_for_position
                 && (path == block_path(20, "/txid/1") || path == block_path(10, "/txids"))
             {
+                waiting_for_position = path != block_path(10, "/txids");
                 waiting.send(path.to_owned()).unwrap();
                 proceed.recv_timeout(server::WAIT).unwrap();
             }
             if path == tx_path(SECOND_COINBASE)
                 && let Some(started) = started.take()
             {
-                reply_header(stream, "200 OK", fixture_responses[path].len());
+                *held_request = Some(hold_response(stream, fixture_responses[path].len()));
                 started.send(()).unwrap();
-                let mut byte = [0];
-                match stream.read(&mut byte) {
-                    Ok(0) => {}
-                    Err(error) if error.kind() == ErrorKind::ConnectionReset => {}
-                    result => {
-                        panic!("cancelled HTTP request should close its connection: {result:?}")
-                    }
-                }
             } else if path == "/blocks/tip/hash" {
                 let cutoff = if started.is_some() {
                     OLD_CUTOFF
@@ -415,7 +409,7 @@ fn resumes_an_esplora_layer_at_its_original_cutoff_after_http_cancellation() {
                 release.send(()).unwrap();
             }
             blocked.recv_timeout(server::WAIT).unwrap();
-            app.run();
+            wait_for_progress(&mut app, "1 von 2 Inputs bearbeitet");
             let bar =
                 app.get_by_role_and_label(Role::ProgressIndicator, "Layer 0 wird untersucht …");
             assert_eq!(bar.accesskit_node().numeric_value(), Some(50.0));
@@ -474,6 +468,7 @@ fn resumes_an_esplora_layer_at_its_original_cutoff_after_http_cancellation() {
             );
         },
     );
+    held.unwrap().join().unwrap();
 }
 
 #[test]
@@ -491,6 +486,7 @@ fn custom_url_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
     let second_paths = Mutex::new(Vec::new());
     let (started, blocked) = mpsc::channel();
     let mut started = Some(started);
+    let mut held = None;
     with_server(
         |path, stream| {
             first_paths.lock().unwrap().push(path.to_owned());
@@ -498,14 +494,8 @@ fn custom_url_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
             if path == tx_path(SECOND_COINBASE)
                 && let Some(started) = started.take()
             {
-                reply_header(stream, "200 OK", body.len());
+                held = Some(hold_response(stream, body.len()));
                 started.send(()).unwrap();
-                let mut byte = [0];
-                match stream.read(&mut byte) {
-                    Ok(0) => {}
-                    Err(error) if error.kind() == ErrorKind::ConnectionReset => {}
-                    result => panic!("cancelled request should close its connection: {result:?}"),
-                }
             } else {
                 reply(stream, body);
             }
@@ -552,6 +542,7 @@ fn custom_url_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
 
                     submit_layer(&mut app, FIRST_LAYER);
                     blocked.recv_timeout(server::WAIT).unwrap();
+                    wait_for_progress(&mut app, "1 von 2 Inputs bearbeitet");
                     apply_custom_url(&mut app, second_url);
                     app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
                     app.get_by_role_and_label(Role::Button, "Abbrechen").click();
@@ -581,21 +572,50 @@ fn custom_url_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
                     app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
                     assert!(analysis(app.state()).graph().paths_complete());
                     assert_eq!(*first_paths.lock().unwrap(), completed_paths);
+                    let paths = second_paths.lock().unwrap();
+                    let layer = &paths[history_paths.len()..];
                     assert_eq!(
-                        second_paths.lock().unwrap()[history_paths.len()..],
+                        layer[..3],
                         [
                             block_path(20, "/txid/1"),
                             tx_path(FIRST_PAYMENT),
                             tx_path(FIRST_COINBASE),
-                            block_path(10, "/txids"),
-                            tx_path(SECOND_COINBASE),
-                            block_path(9, "/txids"),
                         ]
                     );
+                    let mut parallel = layer[3..5].to_vec();
+                    parallel.sort();
+                    assert_eq!(
+                        parallel,
+                        [block_path(10, "/txids"), tx_path(SECOND_COINBASE)]
+                    );
+                    assert_eq!(layer[5..], [block_path(9, "/txids")]);
                 },
             );
         },
     );
+    held.unwrap().join().unwrap();
+}
+
+fn wait_for_progress(app: &mut Harness<'_, ExplorerApp>, text: &str) {
+    let deadline = Instant::now() + WORKER_TIMEOUT;
+    while app.query_by_label(text).is_none() {
+        assert!(Instant::now() < deadline, "progress did not reach {text}");
+        thread::yield_now();
+        app.step();
+    }
+}
+
+fn hold_response(stream: &mut std::net::TcpStream, length: usize) -> thread::JoinHandle<()> {
+    reply_header(stream, "200 OK", length);
+    let mut stream = stream.try_clone().unwrap();
+    thread::spawn(move || {
+        let mut byte = [0];
+        match stream.read(&mut byte) {
+            Ok(0) => {}
+            Err(error) if error.kind() == ErrorKind::ConnectionReset => {}
+            result => panic!("cancelled HTTP request should close its connection: {result:?}"),
+        }
+    })
 }
 
 #[test]
