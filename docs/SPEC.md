@@ -6,7 +6,7 @@ Die native Linux-Desktop-App macht die Abstammung der Zahlungseingänge einer Bi
 
 ## 2. Grundlegende Anforderungen
 
-Die erste Version nutzt eine [öffentliche Blockchain-API](#14-datenanbieter). Massgeblich sind der [Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit), die [vollständige Input-Rückverfolgung](#32-rückverfolgung-der-herkunft) und die [schrittweise Bedienung ohne feste Tiefengrenze](#5-ablauf-einer-analyse). Eine Wallet-Verbindung ist nicht erforderlich.
+Die erste Version nutzt für Online-Analysen eine [Esplora-API](#14-datenanbieter). Massgeblich sind der [Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit), die [vollständige Input-Rückverfolgung](#32-rückverfolgung-der-herkunft) und die [schrittweise Bedienung ohne feste Tiefengrenze](#5-ablauf-einer-analyse). Eine Wallet-Verbindung ist nicht erforderlich.
 
 ## 3. Fachliche Rückverfolgungslogik
 
@@ -96,7 +96,7 @@ Beim Hinzufügen neuer Layer soll die bisherige Anordnung des Graphen möglichst
 
 ## 7. Informationen zu einzelnen Knoten
 
-Die Details erscheinen neben dem Graphen (bis 400 logische Pixel breit) oder bei wenig Platz als Dialog. Zeige verfügbare Daten ohne Vermutungen.
+Die Details erscheinen neben dem Graphen (bis 400 logische Pixel breit) oder bei wenig Platz als Dialog. Zeige verfügbare Daten ohne Vermutungen. Bitcoin-Adresse, TXID, Ausgabeskript (Hex) und Block-Hash lassen sich jeweils vollständig kopieren.
 
 - Ausgabeskript und Skripttyp, vollständige Adresse (ersatzweise Skriptdarstellung), Coinbase-Eigenschaft und [Ausgabestatus](#71-ausgabestatus).
 - TXID, Position im Block, Input- und Output-Anzahl, Blockhöhe, Hash, Datum, Uhrzeit und Alter des Outputs.
@@ -104,13 +104,13 @@ Die Details erscheinen neben dem Graphen (bis 400 logische Pixel breit) oder bei
 
 Oben stehen Output-Kennung, Layer, gegebenenfalls Graphrolle und Betrag in BTC und Satoshis. Zeige den nullbasierten Index mit bekannter Gesamtzahl als «Output #1 von 2», sonst allein. Zahlen verwenden Schweizer Tausendertrennzeichen und passende Einzahl oder Mehrzahl.
 
-Aufklappbar sind «Output-Eigenschaften», «Transaktion und Block», «Untersuchungsstatus», «Abstammungspfade» und «Technische Details». «Untersucht» bedeutet abgeschlossene Input-Rückverfolgung. Ein Balken zeigt den Anteil aufgelöster an bekannten Input-Referenzen.
+Aufklappbar sind «Output-Eigenschaften», «Transaktion und Block», «Untersuchungsstatus», «Abstammungspfade» und «Technische Details». Für «Untersucht» gilt der [Untersuchungsstatus](#12-fehlerbehandlung-und-vollständigkeit). Ein Balken zeigt den Anteil aufgelöster an bekannten Input-Referenzen.
 
 In der Übersicht steht der Adresstyp in einer eigenen Zeile direkt unter der verkürzten Adresse. Die Anzeige unterscheidet Legacy (P2PKH), P2SH, Native SegWit (P2WPKH oder P2WSH), Taproot (P2TR) und Pay-to-Anchor (P2A). Adressen mit unbekanntem Typ erhalten den Zusatz «Unbekannter Typ». Bei Outputs ohne zuordenbare Adresse erscheint die Skriptkennung allein.
 
 ### 7.1 Ausgabestatus
 
-Der Ausgabestatus bezieht sich auf den [Blockchain-Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit). Für Ausgangs-Outputs erscheint er in Layer 0 und in den Output-Details.
+Die Anzeige benötigt keine zusätzlichen historischen Abfragen. Der Ausgabestatus bezieht sich auf den [Blockchain-Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit). Für Ausgangs-Outputs erscheint er in Layer 0 und in den Output-Details.
 
 - **spent** bedeutet, dass eine bis zum Stichtag bestätigte Transaktion den Output nachweislich als Input verwendet hat. Der Nachweis kann aus der Adresshistorie oder einer eindeutig aufgelösten Graphkante stammen.
 - **unspent** setzt eine vollständige Adresshistorie mit auswertbaren Input-Referenzen und ohne Hinweis auf eine Ausgabe dieses Outputs voraus.
@@ -143,7 +143,7 @@ In der Analyse-Statistik stehen die Transaktions- und Blockzahlen sowie die Vert
 
 Ermittle für jeden betrachteten Knoten einschliesslich Coinbase den kürzesten und längsten bekannten Abstammungspfad, exakte Pfadanzahlen insgesamt und je Ausgangs-Output, die Anzahl erreichender Ausgangsknoten und gemeinsame Vorfahren.
 
-Ein Pfad besteht aus Ausgangsknoten und geordneter Kantenfolge. Die leere Folge zählt als eigener Pfad der Länge null. Unterschiedliche Ausgänge zählen getrennt. Exakte Anzahlen müssen auch ohne Materialisierung oder Auflistung aller Pfade möglich sein. Es gelten der [Vollständigkeitsstatus](#122-vollständigkeit-der-abstammungspfade-und-gesamtstatus) und die [Interpretation der Beträge](#84-interpretation-der-beträge).
+Ein Pfad besteht aus Ausgangsknoten und geordneter Kantenfolge. Die leere Folge zählt als eigener Pfad der Länge null. Unterschiedliche Ausgänge zählen getrennt. Auch jenseits des 64-Bit-Bereichs müssen exakte Anzahlen ohne Auflistung oder Speicherung sämtlicher Pfade möglich sein. Es gelten der [Vollständigkeitsstatus](#122-vollständigkeit-der-abstammungspfade-und-gesamtstatus) und die [Interpretation der Beträge](#84-interpretation-der-beträge).
 
 ### 8.4 Interpretation der Beträge
 
@@ -151,7 +151,7 @@ Output-Beträge sind anzeigbare Blockchain-Daten. Summen historischer Outputs od
 
 ## 9. Einzelne Analyseläufe
 
-Pro Sitzung sind unabhängige Läufe für gleiche oder andere Adressen möglich. «Analyse starten» heisst nach dem ersten Lauf «Neue Analyse starten». Bei sichtbaren Ergebnissen verlangt die App nach gültiger Eingabe eine Bestätigung des Verlusts. Abbrechen erhält den gesamten Stand. Erst beim tatsächlichen Start verwirft sie Graph, Auswahl und Ansichtsposition und zeigt den Aufbau ab Layer 0. Bei Fehler oder Abbruch zeigt sie den Zustand und die Teilergebnisse des gestarteten Laufs.
+Pro Sitzung sind unabhängige Läufe für gleiche oder andere Adressen möglich. «Analyse starten» heisst nach dem ersten Lauf «Neue Analyse starten». Bei sichtbaren Ergebnissen verlangt die App nach gültiger Eingabe eine Bestätigung des Verlusts. Die Warnung hebt «Verwerfen und neu starten» rot hervor. «Abbrechen» erhält den gesamten Stand. Erst beim tatsächlichen Start verwirft die App Graph, Auswahl und Ansichtsposition und zeigt den Aufbau ab Layer 0. Bei Fehler oder Abbruch zeigt sie den Zustand und die Teilergebnisse des gestarteten Laufs.
 
 Die Anwendung führt keine Sammlung früherer Analysen und speichert Analysen beim Beenden nicht.
 
@@ -163,7 +163,7 @@ Beide Bezugspunkte bleiben beim Fortsetzen fest. Spätere Eingänge erfordern ei
 
 ## 11. Sonderfälle
 
-Die Anwendung muss insbesondere folgende Bitcoin-spezifische Situationen korrekt berücksichtigen:
+Für die Abnahme gelten insbesondere folgende Bitcoin-Sonderfälle.
 
 - Mehrere Inputs oder Outputs, auch bei Coinbase, mehrere Zahlungen an dieselbe Adresse, Adresswiederverwendung, Selbstzahlungen, Wechselgeld und CoinJoin.
 - Legacy, SegWit, Taproot, gültige unbekannte Witness-Typen, Multisignatur, historische Pay-to-Public-Key-Outputs und Skripte ohne eindeutige Adresse.
@@ -202,7 +202,8 @@ Der Gesamtabschluss erfordert zusätzlich [ausreichende Historienabdeckung](#121
 - Der Layer-Balken zählt jeden Input-Versuch bezogen auf die anfangs offenen Inputs. Bei bekannter Gesamtzahl startet er bei 0 %, sonst zeigt er nur die laufende Anzahl. Cache-Treffer zählen sofort ohne erneuten Abruf. Weise nach Fehler oder Abbruch noch offene bearbeitete Inputs aus. Scheitert eine Input-Liste, zählt ihre bekannte Anzahl als bearbeitet und offen. Bei unbekannter Anzahl den betroffenen Output separat ausweisen.
 - Redundante Datenabfragen werden möglichst vermieden.
 - Esplora lädt unabhängige Blocklisten der Adresshistorie und Vorgängerdaten eines Layer-Schritts mit bis zu drei gleichzeitigen Anfragen. Abrufe mit fachlichen Abhängigkeiten warten auf die benötigte Antwort.
-- Bei HTTP 429 oder HTTP 503 mit gültigem `Retry-After` wartet der Abruf und verwendet danach für denselben eingerichteten Anbieter einen verzögerten seriellen Modus. Er berücksichtigt `Retry-After`, wiederholt die betroffene Anfrage einmal und bleibt auch während der Wartezeit abbrechbar. Gibt es weiterhin einen Fehler, bleibt der betroffene Abruf offen.
+- Jede Antwort mit HTTP 429 sowie eine Antwort mit HTTP 503 und gültigem [`Retry-After`](https://www.rfc-editor.org/rfc/rfc9110.html#name-retry-after) lösen eine Drosselung aus. Laufende Anfragen dürfen abschliessen. Wiederhole nur die betroffene Anfrage einmal nach der angegebenen Wartezeit (Sekunden oder HTTP-Datum). Bei 429 ohne gültige Angabe gelten zwei Sekunden. Die Wartezeit bleibt abbrechbar.
+- Ab der Drosselung erfolgen weitere Abrufe desselben eingerichteten Anbieters seriell mit mindestens 500 ms Pause nach jeder Antwort. Erneute Drosselung kann die Pause verlängern. Fehlgeschlagene Abrufe bleiben offen. Endet die Seitennavigation mit 429 oder 503, folgen keine Blocklistenabrufe.
 - Grosse Graphen bleiben navigierbar. Vereinfachte Darstellungen dürfen keine Beziehungen verlieren. Auch bei praktischen Grenzen öffentlicher Quellen darf die App Knoten oder Pfade weder wegen ihrer Anzahl noch ihrer Tiefe stillschweigend ausschliessen.
 
 ### 13.1 Anzeige der Systemzeitzone
@@ -213,7 +214,7 @@ Beim Start ermittelt die App die Systemzeitzone für Graph, Output-Details und C
 
 Beim Programmstart ist «Direkte Verbindung» mit Blockstream (`https://blockstream.info/api/`) aktiv. Das Adressfeld ist leer. Der erste Online-Abruf für eine Analyse erfolgt erst nach Start und [Bestätigung](#15-datenschutz).
 
-Unter «Einstellungen / API-Abrufe» übernimmt der Benutzer für die Sitzung eine von drei Optionen:
+Unter «Einstellungen / API-Abrufe» stehen für die Sitzung drei Optionen zur Wahl.
 
 - **Direkte Verbindung.** Blockstream oder eine eigene HTTP(S)-Esplora-URL im Internet oder LAN. Eine numerische private IP in der URL wird automatisch als LAN-Ziel verwendet.
 - **Über Tor.** Blockstream oder eine eigene externe HTTP(S)-Esplora-URL über den konfigurierten SOCKS-Endpunkt. Für [zulässige Ziele](#141-adressen-und-routenbindung) und [Einrichtung](#142-tor-einrichten) gelten die folgenden Regeln.
@@ -233,7 +234,7 @@ Eigene API-URLs dürfen keine Zugangsdaten, Query oder Fragmente enthalten. Norm
 
 Stichtag, Historie, Layer und Wiederholungen verwenden Anbieter und Route des Laufs. Der Kopf zeigt diesen Anbieter und den ermittelten Stichtag. Anbieterwechsel auf derselben Route greifen erst beim nächsten Lauf. Gleichwertige Endpunktschreibweisen ändern die Route nicht.
 
-Analyse und Tor-Prüfung schliessen sich bis zur Worker-Fertigmeldung aus, auch nach Abbruchanforderung. Ein Wechsel von Modus, SOCKS- oder LAN-Endpunkt ist währenddessen und bei ausstehender Startbestätigung gesperrt. Nach einem Wechsel bleiben Graph und Auswahl sichtbar. Ignoriere verspätete Ergebnisse. Weitere Abrufe für einen alten Online-Graphen erfordern selbst nach A → B → A einen bestätigten neuen Lauf.
+Analyse und Tor-Prüfung schliessen sich bis zum tatsächlichen Auftragsende aus, auch nach Abbruchanforderung. Ein Wechsel von Modus, SOCKS- oder LAN-Endpunkt ist währenddessen und bei ausstehender Startbestätigung gesperrt. Nach einem Wechsel bleiben Graph und Auswahl sichtbar. Ignoriere verspätete Ergebnisse. Weitere Abrufe für einen alten Online-Graphen erfordern selbst nach A → B → A einen bestätigten neuen Lauf.
 
 ### 14.2 Tor einrichten
 
@@ -262,7 +263,7 @@ Pro paralleler Abrufgruppe zählt das Ergebnis jeder Anfrage nach ihrer möglich
 
 ### 14.4 Manuelle Tor-Prüfung
 
-«Tor-Verbindung prüfen» steht unter «API-Abrufe» bei übernommenem Tor-Modus ohne unübernommene Netzwerkänderungen zur Verfügung. Ein Klick startet einen eigenen asynchronen HTTPS-GET-Auftrag an `check.torproject.org/api/ip` über den gemeinsamen Tor-Client. Die Anfrage enthält keine Analysedaten. [Tor Check API](https://lists.torproject.org/mailman3/hyperkitty/list/tor-dev%40lists.torproject.org/message/X7TS4C3C4X2EGVEJJJ3XKT4JSMTLWANY/)
+«Tor-Verbindung prüfen» steht unter «API-Abrufe» bei übernommenem Tor-Modus ohne unübernommene Netzwerkänderungen zur Verfügung. Ein Klick startet eine HTTPS-GET-Anfrage an `check.torproject.org/api/ip` über die [eingestellte Tor-Route](#141-adressen-und-routenbindung). Die Anfrage enthält keine Analysedaten. [Tor Check API](https://lists.torproject.org/mailman3/hyperkitty/list/tor-dev%40lists.torproject.org/message/X7TS4C3C4X2EGVEJJJ3XKT4JSMTLWANY/)
 
 | Prüfstatus | Meldung | Wirkung auf die Online-Analyse |
 | --- | --- | --- |
@@ -272,7 +273,7 @@ Pro paralleler Abrufgruppe zählt das Ergebnis jeder Anfrage nach ihrer möglich
 | `IsTor: false` | «Tor-Ausgang nicht erkannt» | Sperrt Start, erneuten Abruf und Fortsetzen über diesen SOCKS-Endpunkt |
 | Timeout, HTTP-Fehler oder ungültige Antwort | «Tor-Prüfung fehlgeschlagen» | Bestehender Sperrstatus gilt weiter |
 
-Das Ergebnis beschreibt die einzelne Prüfanfrage. Die Prüfung ist freiwillig und ändert Modus und Anbieterwahl nicht. Prüfergebnis und Analysesperre gelten getrennt pro [kanonischem SOCKS-Endpunkt](#141-adressen-und-routenbindung) für die Sitzung. Bei einer Sperre zusätzlich «Online-Analyse für diesen SOCKS-Endpunkt gesperrt» anzeigen und Korrektur oder Wiederholungsprüfung anbieten. Das gilt auch nach einem Prüffehler, Anbieterwechsel oder Rückkehr zum selben Endpunkt. Ein bisher ungeprüfter Endpunkt ist ungesperrt. Bei direkter Verbindung und Offline-Beispieldaten verschwinden Prüfmeldung und Sperrhinweis.
+Nur ein boolesches Feld `IsTor` in einer erfolgreich gelesenen Antwort liefert einen positiven oder negativen Befund. Das Ergebnis beschreibt die einzelne Prüfanfrage. Die Prüfung ist freiwillig und ändert Modus und Anbieterwahl nicht. Prüfergebnis und Analysesperre gelten getrennt pro [kanonischem SOCKS-Endpunkt](#141-adressen-und-routenbindung) für die Sitzung. Bei einer Sperre zusätzlich «Online-Analyse für diesen SOCKS-Endpunkt gesperrt» anzeigen und Korrektur oder Wiederholungsprüfung anbieten. Das gilt auch nach einem Prüffehler, Anbieterwechsel oder Rückkehr zum selben Endpunkt. Ein bisher ungeprüfter Endpunkt ist ungesperrt. Bei direkter Verbindung und Offline-Beispieldaten verschwinden Prüfmeldung und Sperrhinweis.
 
 ## 15. Datenschutz
 
@@ -294,7 +295,7 @@ Die bereits ermittelten Daten des aktuellen Laufs bleiben auch ohne Netzwerkverb
 
 Die erste Version schliesst folgende Funktionen aus. Für Abstammung, Stichtag und Bedienung gelten zusätzlich die Grenzen aus [Abschnitt 3](#3-fachliche-rückverfolgungslogik), [Abschnitt 10](#10-blockchain-stichtag-und-reproduzierbarkeit) und [Abschnitt 5](#5-ablauf-einer-analyse).
 
-- Satoshi-Zuordnung, Ordinal Theory, FIFO, LIFO, proportionale Verteilung, Taint-Analysen und Risikobewertungen von Bitcoins oder Adressen.
+- Ordinal Theory, FIFO, LIFO, proportionale Verteilung, Taint-Analysen und Risikobewertungen von Bitcoins oder Adressen.
 - Annahmen über Besitzer oder Wallet-Zusammengehörigkeit, Identifizierung, Wallet-Clustering und heuristische Wechselgelderkennung.
 - Erstellen, Signieren oder Übermitteln von Transaktionen sowie Verwaltung privater Schlüssel.
 
@@ -304,24 +305,24 @@ Alle fachlichen Regeln sind verbindlich. Die folgenden Fälle konkretisieren die
 
 | Testfall | Erwartetes Verhalten |
 |---|---|
-| Ungültige Adresse, falsches Netz, unbekannter Witness-Typ | [Eingabefehler und Quellenbeschränkung unterscheiden](#31-ausgangspunkt-der-analyse), verständliche Meldung |
-| Leere, lückenhafte oder widersprüchliche Antwort | [Abdeckung](#121-vollständigkeit-der-adresshistorie) entscheidet über leere Analyse, Sperre und erneuten Abruf. |
+| Ungültige Zeichenfolge, gültige Testnet-Adresse und gültige unbekannte Mainnet-Witness-Adresse im Offline-Modus | Nur die dritte Eingabe erreicht die Datenquelle. Die Meldungen unterscheiden Formatfehler, falsches Netz und fehlende Abdeckung. |
+| Leere Historienseite bei einem laut Skriptstatistik bestätigten Treffer | Die App meldet «Vollständigkeit der Historie nicht überprüfbar», sperrt die Rückverfolgung und bietet einen erneuten Abruf an. |
 | Abbruch beim Laden von Layer 0 | Geprüfte Outputs bleiben auswählbar, Rückverfolgung gesperrt. Scheitert bereits der Stichtag, Grund anzeigen und keine Historie abfragen. |
-| Mehrseitige Historie | [Fortschritt](#13-performance-und-benutzerfreundlichkeit) zählt jede benötigte Blockliste über Seitengrenzen hinweg genau einmal. |
-| Drosselung | [Wartezeit und Wiederholung](#13-performance-und-benutzerfreundlichkeit) einhalten, erfolgreiche Antworten weiterverwenden. |
-| Layer-Schritt | [Input-Fortschritt](#13-performance-und-benutzerfreundlichkeit) verschwindet nach Abschluss oder Abbruch. |
+| Zwei Historienseiten mit Treffern in den Blöcken A und B bzw. B und C | Der [Fortschritt](#13-performance-und-benutzerfreundlichkeit) zählt drei Blocklisten. Für B erfolgt ein Abruf. |
+| Drei parallele Anfragen, zwei Erfolge und einmal HTTP 429 ohne `Retry-After` | Die vierte Anfrage wiederholt nach frühestens zwei Sekunden nur den gedrosselten Abruf. Beide Erfolge bleiben erhalten. |
+| Erster Layer-Schritt im Offline-Referenzgraph | Bei zwei Outputs mit je zwei Inputs zählt der [Fortschritt](#13-performance-und-benutzerfreundlichkeit) vier Versuche. Der Balken verschwindet nach Abschluss oder Abbruch. |
 | Gemäss Quelle vollständige Historie mit abgeschlossenen Pfaden | Beide Vollständigkeitsangaben sind sichtbar. Im Prototyp ist der Abschluss mit ausgewiesenen Quelleneinschränkungen auch ohne unabhängige Verifikation möglich |
 | Unabhängig verifizierte Historie bei offenen Abstammungspfaden | Die Verifikation ist sichtbar. Die Pfade und die Analyse bleiben unvollständig |
-| Ein ausgegebener und ein verfügbarer Ausgangs-Output | [Status](#71-ausgabestatus) schon vor der Rückverfolgung anzeigen. [Statistik](#81-allgemeine-kennzahlen) zeigt «Teilweise ausgegeben», eine Ausgabe und den verfügbaren Betrag. |
+| Zwei Ausgangs-Outputs über 30’000 und 20’000 Satoshis, der erste nachweislich ausgegeben, der zweite verfügbar | Vor dem ersten Layer-Schritt zeigt die [Statistik](#81-allgemeine-kennzahlen) «Teilweise ausgegeben», eine Ausgabe, 0.0005 BTC historische Eingänge und 0.0002 BTC noch verfügbar. |
 | Ausgabe nach dem Stichtag oder unvollständige Historie | Spätere Ausgaben werden für diesen Lauf ignoriert. Bei unvollständiger Historie bleiben belegte Ausgaben sichtbar und nicht belegte Ausgaben unbekannt. |
-| Umfangreiche Historie und wiederverwendete Adresse | [Sämtliche Ausgangs-Outputs](#31-ausgangspunkt-der-analyse) einzeln ermitteln. |
-| Ein oder mehrere Inputs | Linearer Verlauf bei einem Input, bei mehreren [vollständige Verzweigung](#32-rückverfolgung-der-herkunft). |
-| Gemeinsamer Vorfahre | [Ein Knoten mit allen Verbindungen](#43-gemeinsame-vorfahren). |
+| 26 bestätigte Transaktionen an dieselbe Adresse auf zwei Seiten, davon eine Transaktion mit zwei passenden Outputs | Layer 0 enthält 27 Knoten aus 26 Transaktionen. |
+| Eine Transaktion mit drei Inputs, davon einer mehrdeutig | Für den betroffenen Output erscheinen drei Inputs, zwei ausgehende Kanten und eine offene Referenz. |
+| Zwei Ausgangs-Outputs mit genau einem gemeinsamen Vorgänger und keinen weiteren Inputs | Nach einem Schritt enthält der Graph drei Knoten und zwei Kanten. |
 | Zwei untersuchte Outputs einer Transaktion mit drei Inputs | Zwei eigenständige Output-Knoten mit insgesamt sechs Kanten zu den drei Vorgänger-Outputs. Die tatsächliche Input-Anzahl der Transaktion ist drei |
 | Input-Anzahl vor einem Layer-Schritt | Beide Ausgangs-Outputs im Offline-Referenzgraph zeigen vor dem ersten Schritt «2 Inputs», obwohl der Graph noch keine Kanten hat. Die neu geladenen Outputs zeigen vor dem zweiten Schritt «1 Input». Die Coinbase erscheint als Endpunkt. |
 | Offline-Referenzgraph mit zwei Ausgangs-Outputs, zwei gemeinsamen Vorgänger-Outputs und einem Coinbase-Output | Die Coinbase hat vier bekannte Pfade, je zwei Pfade mit zwei Schritten von jedem Ausgangs-Output. Jeder Ausgangs-Output hat einen eigenen Pfad mit null Schritten. Für den Coinbase-Output zeigt die Detailansicht einen tatsächlichen Transaktions-Input, null Kanten zu Vorgänger-Outputs und zwei anliegende Graphkanten |
 | Statistik des Offline-Referenzgraphs | Die Übersicht zeigt nach dem Laden 2 Outputs, 1 Transaktionsvorkommen und 0 Kanten. Nach den Layer-Schritten zeigt sie erst 4 Outputs, 2 Transaktionsvorkommen und 4 Kanten, dann 5 Outputs, 3 Transaktionsvorkommen und 6 Kanten. Mit abgeschlossener Rückverfolgung entfällt «Vorläufig» |
-| Graphsuche nach wiederverwendeter Adresse oder mehrfacher TXID | [Trefferliste und Zentrierung](#62-interaktionsmöglichkeiten) vor und nach einem Layer-Schritt prüfen. |
+| Suche nach der TXID der Ausgangs-Outputs im Offline-Referenzgraph | Vor und nach dem ersten Layer-Schritt gibt es zwei Treffer mit den Indizes 0 und 1. |
 | Layer 1 im Offline-Referenzgraph ausblenden | Die zwei Ausgangs-Outputs und der Coinbase-Output bleiben an ihrer Position sichtbar. Die sechs Kanten sind ausgeblendet. Die Statistik zählt weiterhin fünf Outputs und sechs Kanten. Die Auswahl eines Suchtreffers aus Layer 1 blendet ihn wieder ein und zentriert den Treffer bei gleicher Zoomstufe |
 | Transaktionsgruppierung bei einzelnem Ausgangs-Output | [Schalter](#62-interaktionsmöglichkeiten) erst nach Entstehung einer sichtbaren Gruppe aktiv. Einzelne Auswahl bleibt möglich. |
 | Minimap bei kleinem Graphen | [Ein- und Ausblenden](#62-interaktionsmöglichkeiten) erhält Zoom, Position und Auswahl. |
@@ -329,31 +330,31 @@ Alle fachlichen Regeln sind verbindlich. Die folgenden Fälle konkretisieren die
 | Gemeinsame Vorfahren im Offline-Referenzgraph hervorheben | In Layer 0 ist kein Output markiert. Nach dem ersten Untersuchungsschritt sind beide Vorgänger-Outputs markiert, nach dem zweiten zusätzlich die Coinbase. Bei ausgeblendetem Layer 1 bleibt nur die Markierung an der Coinbase sichtbar. Das Umschalten der Hervorhebung erhält Auswahl, Zoom, Positionen, Kanten und Kennzahlen |
 | Ausgangsknoten ist gleichzeitig Vorfahre | Ein Knoten in Layer 0, sämtliche Kanten bleiben erhalten. Der eigene Null-Kanten-Pfad und die Pfade anderer Ausgangsknoten werden gezählt |
 | Ausgabe innerhalb desselben Blocks | Die Kante führt zum Output der früheren Transaktion im selben Block. Der Layer ergibt sich aus der Pfadlänge |
-| Stark verzweigter Graph mit mehr als 2⁶⁴ Pfaden | Exakte Pfadanzahl ohne Auflistung oder Materialisierung sämtlicher Pfade |
-| Coinbase in Layer 0 oder tiefer | [Pfadende](#34-ende-eines-suchpfades) auch bei direktem Coinbase-Empfänger. |
+| In Layer 0 bis 65 liegen jeweils zwei Outputs derselben Transaktion. Jede dieser Transaktionen verwendet beide Outputs des Folgelayers, die letzte nur den Coinbase-Output in Layer 66. | Die Coinbase in Layer 66 hat 73’786’976’294’838’206’464 Pfade von zwei Ausgangs-Outputs. Kürzester und längster Pfad haben je 66 Schritte. |
+| Ein einziger Ausgangs-Output aus einer Coinbase bei vollständiger Historie | Schon vor dem ersten Layer-Schritt gibt es einen Endpunkt, einen Pfad der Länge null und keine offene Aufgabe. |
 | CoinJoin, Wechselgeld, Multisignatur, Pay-to-Public-Key und unbekannte Skripttypen | [Alle Inputs](#32-rückverfolgung-der-herkunft), bei fehlender Adresse [Skriptanzeige](#7-informationen-zu-einzelnen-knoten). |
 | Auswahl eines Outputs im Graphen | Die Übersicht in den [Output-Details](#7-informationen-zu-einzelnen-knoten) zeigt den Adresstyp unter der verkürzten Adresse, sofern eine Adresse zuordenbar ist. Für den zweiten Ausgangs-Output des Offline-Referenzgraphs steht oben «Output #1 von 2» |
 | Doppelte TXID | [Identität](#41-knoten), [offene Mehrdeutigkeit](#42-kanten) und [Explorer-Ersatzlink](#62-interaktionsmöglichkeiten) mit und ohne eindeutigen Block prüfen. Kein Link zum anderen Vorkommen. |
-| Ausgabestatus zum Stichtag | Ein Output mit nachweisender Graphkante zeigt «Ausgabe belegt». Ohne diese Kante zeigt er «Ausgabestatus unbekannt», auch bei unbestätigten oder späteren Ausgaben, vorübergehenden Sperren und historischen Überschreibungen. Die Anzeige löst keine zusätzlichen historischen Abfragen aus |
-| Offene Aufgaben in mehreren Layern | [Niedrigster bearbeitbarer Layer](#5-ablauf-einer-analyse) als Vorgabe. |
+| Vorgänger ausserhalb von Layer 0 mit einer eingehenden Graphkante und zwei eigenen offenen Inputs | Die Details zeigen «Ausgabe belegt». Die offenen Inputs betreffen seine Herkunft. |
+| Kein Ausgabenachweis bis zum Stichtag | Unbestätigte oder spätere Ausgaben und vorübergehende Sperren belegen keine Ausgabe. Bei mehrdeutiger historischer Überschreibung bleibt der Status unbekannt. |
+| Bearbeitbare Aufgaben in Layer 1 und 3, Layer 0 abgeschlossen | Die App bietet Layer 1 an. |
 | Nicht auflösbare Aufgabe mit weiteren erreichbaren Vorfahren | Eine ausdrückliche Anforderung erlaubt die Untersuchung eines tieferen Layers. Die übersprungene Aufgabe bleibt im aktuellen Lauf offen und erneut untersuchbar. Die Analyse bleibt unvollständig |
 | Später aufgelöster Input legt einen kürzeren Pfad frei | Die Anwendung bestimmt die betroffenen Layer und Pfadstatistiken neu und berücksichtigt die neue Zuordnung bei der Auswahl des nächsten Layers |
-| Kettenwachstum | Auch ganze Seiten neuerer Treffer überspringen. [Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit) erst beim neuen Lauf aktualisieren. |
-| Ein Quellenabruf für einen Input liefert einen Treffer oberhalb der Stichtagshöhe oder ohne Bestätigung | Der Input bleibt offen. Der Treffer erzeugt weder Knoten noch Kante |
+| Stichtag bei Höhe 100, erste Seite ausschliesslich mit neueren Treffern, zweite Seite mit je einem passenden Output aus Block 100 und 99 | Nur die beiden Outputs der zweiten Seite erscheinen in Layer 0. |
+| Ein Quellenabruf für einen Input liefert einen Treffer oberhalb der Stichtagshöhe oder ohne Bestätigung | Der Input bleibt offen. Der Treffer erzeugt weder Knoten noch Kante. |
 | Neustart mit gleicher oder anderer Adresse | [Neuer Analysestand](#9-einzelne-analyseläufe) mit eigenem Stichtag und Altersbezugspunkt. Auch nach Fehler oder Abbruch nur Ergebnisse des neuen Laufs zeigen. |
 | Sichtbare Ergebnisse | Ungültige Eingabe bleibt neben der bisherigen Analyse samt Adresse sichtbar. Bei gültiger Eingabe öffnen Klick und Enter die [Warnung](#9-einzelne-analyseläufe). Abbrechen und Escape erhalten die Ansicht. |
-| Erststart und Wiederöffnen | [Startvorgaben](#14-datenanbieter), keine laufende Analyse. |
-| Offline-Wechsel | [Beispieladresse](#14-datenanbieter) übernehmen und Referenzgraph ohne Abruf laden. |
+| App nach einem Offline-Lauf schliessen und erneut öffnen | Die [Startvorgaben](#14-datenanbieter) gelten wieder. Weder Beispieladresse noch Graph sind sichtbar. |
+| Nach dem Offline-Wechsel die Beispieladresse durch eine andere gültige Mainnet-Adresse ersetzen | Die App meldet fehlende Abdeckung und bietet keinen Layer-Schritt an. |
 | Fortsetzen einer unterbrochenen Untersuchung im selben Lauf | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
 | Blockierter Esplora-Abruf in einem Layer-Schritt | Der Fortschrittsbalken bleibt sichtbar und der Input-Zähler bleibt bis zum Ende des Bearbeitungsversuchs gleich. Nach Abbruch und Fortsetzen ergibt sich derselbe Graph wie im ununterbrochenen Lauf |
 | Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen. Die Coinbase des Offline-Referenzgraphs erscheint nach dem zweiten Layer-Schritt einmal unter 2024 und einmal in der Epoche ab Block 840’000 |
 | Systemzeitzone `Pacific/Honolulu` | Die Einstellungen zeigen die Zeitzone schreibgeschützt. Der Graph zeigt für den Coinbase-Output `19.04.2024 14:09` und für die Ausgangs-Outputs `20.04.2024 06:59`. In den Coinbase-Details und in der Statistik erscheint `14:09` |
 | Coinbase-Extremwerte bei fehlenden oder nicht mit der Blockhöhe ansteigenden Zeitstempeln | Die zeitlichen Extremwerte verwenden die bekannten Blockzeiten. Alle erreichten Coinbase-Vorkommen gehen in die Blockhöhengrenzen ein. Im Offline-Referenzgraph stimmen nach dem zweiten Layer-Schritt beide zeitlichen Extremwerte überein und beide Blockhöhengrenzen zeigen 840’000 |
-| Vollständige Rückverfolgung | [Gesamtstatus](#122-vollständigkeit-der-abstammungspfade-und-gesamtstatus) prüfen. |
-| Anbieterwechsel auf derselben Route | [Bindung](#141-adressen-und-routenbindung) beim Fortsetzen und beim nächsten Start prüfen. |
-| Erste Online-Analyse | [Hinweis](#15-datenschutz) je Anbieter und Verbindungsart vor Datenübermittlung prüfen. |
-| Explorer-Auswahl | [Explorer-Links](#62-interaktionsmöglichkeiten) bei eindeutiger TXID und Offline-Daten mit [Standardauswahl](#14-datenanbieter) prüfen. |
-| Link bei aktivem Tor-Modus | [Bestätigung](#15-datenschutz) auch für einen vor dem Wechsel geladenen Graphen prüfen. |
+| Wechsel von Anbieter A zu B auf derselben Route während eines Layer-Schritts | Nach Abbruch und Fortsetzen gehen offene Anfragen weiter an A. B erhält erst beim nächsten Lauf die Stichtagsanfrage. |
+| Erster Wechsel zu einer neuen Online-API bei sichtbarem Graphen | Nach bestätigter Verlustwarnung den [Datenschutzhinweis](#15-datenschutz) abbrechen. Die neue API erhält keine Anfrage, Auswahl und Graph bleiben erhalten. |
+| Standard-Explorer bei eindeutigem Online-Vorkommen | Transaktionslink und Blocklink führen zu `mempool.space/tx/<TXID>` bzw. `mempool.space/block/<Block-Hash>`. |
+| Direkt geladener Graph nach Wechsel zu Tor | Explorer-Link aktivieren und Escape drücken. Der Browser erhält keine URL. Bei erneutem Öffnen und Bestätigen erhält er genau eine URL. |
 | Netzunterbrechung während einer Programmsitzung | Bereits ermittelte Daten sind untersuchbar. Fehlende Netzwerkdaten bleiben als offen erkennbar |
 
 ### 17.1 Netzwerk und Browser

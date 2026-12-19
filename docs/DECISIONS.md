@@ -1,129 +1,181 @@
 # Technische Entscheidungen
 
-## Rust-Grundgerüst
+## Übersicht
 
-Bibliothek und Desktop-Binärziel liegen im selben Cargo-Paket. So lässt sich die Engine ohne Fenster verwenden und testen. [Manifest und Toolchain](../AGENTS.md#ziel-und-stack) bleiben gemeinsam.
+| ID | Entscheidung | Status |
+| --- | --- | --- |
+| ADR-001 | [Engine und Desktop in einem Cargo-Paket](#adr-001--engine-und-desktop-in-einem-cargo-paket) | Akzeptiert |
+| ADR-002 | [Historische Output-Identität und BIP30](#adr-002--historische-output-identität-und-bip30) | Akzeptiert |
+| ADR-003 | [Abbrechbarer Esplora-Transport](#adr-003--abbrechbarer-esplora-transport) | Akzeptiert |
+| ADR-004 | [Gemeinsamer Netzwerkzugang pro Route](#adr-004--gemeinsamer-netzwerkzugang-pro-route) | Akzeptiert |
+| ADR-005 | [Anbieterweite Drosselung und geordnete Auswertung](#adr-005--anbieterweite-drosselung-und-geordnete-auswertung) | Akzeptiert |
+| ADR-006 | [Stichtag und Abdeckung der Esplora-Historie](#adr-006--stichtag-und-abdeckung-der-esplora-historie) | Akzeptiert |
+| ADR-007 | [Ausgabebelege aus Historie und Graph](#adr-007--ausgabebelege-aus-historie-und-graph) | Akzeptiert |
+| ADR-008 | [Ausführung und Übernahme von Analyseschritten](#adr-008--ausführung-und-übernahme-von-analyseschritten) | Akzeptiert |
+| ADR-009 | [Einstellungen und Bindung an den Analyselauf](#adr-009--einstellungen-und-bindung-an-den-analyselauf) | Akzeptiert |
+| ADR-010 | [SOCKS-Beobachtung und Tor-Prüfergebnis](#adr-010--socks-beobachtung-und-tor-prüfergebnis) | Akzeptiert |
+| ADR-011 | [Zentrale Freigabe externer Zugriffe](#adr-011--zentrale-freigabe-externer-zugriffe) | Akzeptiert |
+| ADR-012 | [Exakte Pfadstatistik ohne Pfadlisten](#adr-012--exakte-pfadstatistik-ohne-pfadlisten) | Akzeptiert |
+| ADR-013 | [Graphansicht auf einem gemeinsamen Layout](#adr-013--graphansicht-auf-einem-gemeinsamen-layout) | Akzeptiert |
+| ADR-014 | [Einheitliche Adressprüfung und Skriptableitung](#adr-014--einheitliche-adressprüfung-und-skriptableitung) | Akzeptiert |
+| ADR-015 | [Lokale Blockzeiten und UTC-Statistik](#adr-015--lokale-blockzeiten-und-utc-statistik) | Akzeptiert |
 
-## Projektlizenz
+## ADR-001 – Engine und Desktop in einem Cargo-Paket
 
-Die [MIT-Lizenz](../LICENSE) ermöglicht auch kommerzielle Weiterverwendung bei Erhalt der vorgeschriebenen Hinweise. [Lizenztext der OSI](https://opensource.org/license/mit)
+**Status** Akzeptiert
 
-## Lokale Rückverfolgung
+**Kontext.** Die [Rückverfolgung](SPEC.md#32-rückverfolgung-der-herkunft) muss ohne Fenster und ohne Zugriff auf eine öffentliche API prüfbar sein.
 
-Die [Engine](../src/ancestry.rs) prüft TXID, Output-Index und zeitliche Reihenfolge unabhängig von der injizierten Quelle. So kann eine andere Quelle die [Kantenregeln](SPEC.md#42-kanten) nicht umgehen. Stabile Knotenindizes erhalten die Auswahl, während eine Breitensuche ab allen Ausgängen nach jedem Schritt auch nachträgliche Abkürzungen erfasst.
+**Entscheidung.** Die Engine ist ein Bibliotheksziel, die Desktop-App ein Binärziel im [selben Paket](../Cargo.toml). Die Engine erhält Datenquellen über Schnittstellen und prüft die Zulässigkeit jedes Layer-Befehls selbst. So gelten dieselben Regeln auch für lokale Quellen und vorläufige Ergebnisse.
 
-Die [Pfadstatistik](../src/paths.rs) aggregiert Anzahl und Extremdistanzen je Ausgang in Transaktionsreihenfolge. Dadurch benötigt sie keine Pfadlisten. `num-bigint` verhindert Überläufe bei [exponentiell vielen Pfaden](SPEC.md#83-pfadanalysen).
+**Konsequenzen.** Beide Ziele teilen Manifest und [Toolchain](../AGENTS.md#ziel-und-stack). Die Engine lässt sich separat testen. Die Trennung von Fachlogik und Oberfläche muss innerhalb des Pakets gewahrt bleiben.
 
-Der [Offline-Datensatz](../src/example.rs) leitet Kennungen und Referenzen aus drei Transaktionen in synthetischen Blöcken ab. Die Zwischen-Transaktion wahrt mit 100 Blöcken Abstand die [Coinbase-Reife](https://developer.bitcoin.org/devguide/block_chain.html).
+## ADR-002 – Historische Output-Identität und BIP30
 
-## Adresshistorie und Esplora-Transport
+**Status** Akzeptiert
 
-Die [Adressvalidierung](../src/address_history.rs) nutzt [rust-bitcoin](https://docs.rs/bitcoin/0.32.102/bitcoin/struct.Address.html) für Netzwerkprüfung und Skriptableitung. Getrennte Ergebnistypen unterscheiden ungültige Eingaben von mangelnder Quellenabdeckung. Historie und Input-Auflösung sind unabhängig vom injizierten Esplora-Transport prüfbar.
+**Kontext.** Eine TXID kann in verschiedenen Blöcken vorkommen. Eine falsche Zuordnung würde sowohl die [Abstammung](SPEC.md#42-kanten) als auch das Ziel eines Explorer-Links verfälschen.
 
-Asynchrones reqwest auf Tokio erlaubt den Abbruch laufender Aufrufe. Das [Zeitlimit](https://docs.rs/tokio/latest/tokio/time/fn.timeout.html) umfasst den Antwortkörper. Der [Transport](../src/esplora/http_transport.rs) prüft alle 25 ms auf Abbruch und verwirft dann das Future. Verbindungsfehler und Zeitüberschreitungen ergeben `Unavailable`. HTTP-Statuscodes bleiben für die Drosselungsentscheidung erhalten.
+**Entscheidung.** Die Engine verwendet die [historische Output-Identität](SPEC.md#41-knoten) und prüft TXID, Output-Index und zeitliche Reihenfolge unabhängig von der Quelle. Die [Esplora-Quelle](../src/esplora/ancestry_source.rs) und die [Explorer-Linkauswahl](../src/desktop/block_explorer.rs) verwenden dieselbe Erkennung der bekannten BIP30-Duplikate.
 
-### Tor- und LAN-Transport
+**Alternative.** TXID und Output-Index allein reichen nicht aus. Bei den Blockpaaren 91’812/91’842 und 91’722/91’880 lieferte Blockstream je TXID nur die ältere Coinbase, obwohl die Skripthistorie beide Vorkommen enthielt. [Bitcoin Core](https://github.com/bitcoin/bitcoin/blob/master/src/validation.cpp)
 
-Pro Route wird ein Netzwerkzugang mit Client, Pool und Laufzeit erzeugt. Esplora und Tor Check teilen ihn, damit die Prüfung den tatsächlich eingerichteten Zugang nutzt. Anbieterwechsel auf derselben Route benötigen keinen neuen Pool. Basis-URL und Drosselung bleiben anbieterspezifisch.
+**Konsequenzen.** Eine Quelle muss die Blockposition belegen können. Ohne eindeutigen Nachweis bleiben Lücken im Graphen. Auch bei zwischengespeicherten Vorgängern muss die Engine die Referenz im jeweiligen Kontext erneut prüfen.
 
-Für die [Routenbindung](SPEC.md#141-adressen-und-routenbindung) deaktiviert der [Client](https://docs.rs/reqwest/0.13.5/reqwest/struct.ClientBuilder.html) automatische Proxys und Redirects. Tor verwendet ausschliesslich `Proxy::all` mit `socks5h` für entfernte Namensauflösung. Tor und numerische LAN-Routen sperren lokale DNS-Auflösung. Rustls prüft Kette und Zielnamen. Kanonische IPs bzw. `SocketAddr` verhindern abweichende Prüf- und Verbindungsziele.
+## ADR-003 – Abbrechbarer Esplora-Transport
 
-[Private IPv4-Bereiche](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml) · [IPv6-Bereiche](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml) · [Interne Tor-Ziele](https://manpages.debian.org/unstable/tor/torrc.5.en.html#ClientRejectInternalAddresses) · [Tor-SOCKS](https://spec.torproject.org/socks-extensions.html)
+**Status** Akzeptiert
 
-### Beobachtungen für die SOCKS-Statusanzeige
+**Kontext.** Während eines [Abrufs](SPEC.md#13-performance-und-benutzerfreundlichkeit) kann der Benutzer abbrechen, auch wenn der Server noch keine Daten liefert.
 
-Die [Transporttests](../src/esplora/http_transport/route_tests.rs) mit reqwest 0.13.5 begründen, warum die [Statusanzeige](SPEC.md#143-socks-status) Beobachtungen vor der Abbildung auf `TransportError` benötigt. [Fehlerklassifikation](https://docs.rs/reqwest/0.13.5/reqwest/struct.Error.html)
+**Entscheidung.** Die Esplora-Quellen nutzen einen austauschbaren [HTTP-Transport](../src/esplora/http_transport.rs). Asynchrones reqwest auf Tokio erlaubt, laufende Anfragen abzubrechen und das [Zeitlimit](https://docs.rs/tokio/latest/tokio/time/fn.timeout.html) auf den gesamten Antwortkörper auszudehnen.
 
-| Beobachtung | Befund |
-| --- | --- |
-| `send().await` liefert HTTP-Header | Die Antwort belegt den Verbindungsweg über SOCKS, auch bei HTTP 404, bei Wiederverwendung der Verbindung und bei einem anschliessenden Body-Timeout. Die Beobachtung fällt vor der Status- und Body-Auswertung an. |
-| `send().await` liefert `is_connect()` | TCP-Verbindungsverweigerung am SOCKS-Endpunkt, Ablehnung des Ziels durch SOCKS und ein TLS-Handshakefehler fallen unter dieselbe Klasse. Für die Anzeige ist der Aufbaufehler belegt. Die konkrete Erreichbarkeit des Proxys lässt sich aus diesem Merkmal allein nicht ableiten. |
-| `is_timeout()` vor den Antwortheadern | Ein Timeout nach akzeptiertem SOCKS-Tunnel und empfangener HTTP-Anfrage wurde ohne `is_connect()` gemeldet. Ein solcher Fehler bleibt für die Statusanzeige mehrdeutig. |
+**Konsequenzen.** Historie und Input-Auflösung lassen sich offline prüfen. Der Transport muss die Laufzeit verwalten und HTTP-Statuscodes für die Drosselung erhalten. Rein synchrone Ersatzquellen können auf einen Abbruch erst nach ihrer Rückkehr reagieren.
 
-Der Proxy gilt nur bei eindeutigem TCP-Aufbaufehler zum numerischen Endpunkt als unerreichbar. In dieser reqwest/hyper-util-Version trennt die Fehlerkette Aufbau und Aushandlung, reicht aber den Betriebssystemfehler nicht über `Error::source` weiter. Bei Versionswechseln diese Unterscheidung erneut prüfen.
+## ADR-004 – Gemeinsamer Netzwerkzugang pro Route
 
-### Prüfergebnis und Analysesperre
+**Status** Akzeptiert
 
-Der [Prüfworker](../src/desktop/tor_checks.rs) akzeptiert nur boolesches `IsTor` aus einer grössenbegrenzten, erfolgreich gelesenen HTTPS-Antwort. Die [Sperre](SPEC.md#144-manuelle-tor-prüfung) hat einen eigenen Schlüssel je kanonischem SOCKS-Endpunkt. Sie bleibt so von kurzfristigen Verbindungsbeobachtungen und wechselnden Routenkennungen unabhängig.
+**Kontext.** Die [Tor-Prüfung](SPEC.md#144-manuelle-tor-prüfung) soll denselben Zugang verwenden wie Esplora. Mehrere Anbieter können über dieselbe Route erreichbar sein.
 
-### Parallelabruf und Drosselung
+**Entscheidung.** Jede Route besitzt einen eigenen HTTP-Client mit Verbindungspool und Laufzeit. Esplora und Tor Check teilen diesen Zugang. Der Client setzt die [Routenbindung](SPEC.md#141-adressen-und-routenbindung) zentral durch. Kanonische Endpunkte halten Prüf- und Verbindungsziel identisch. Tor verwendet SOCKS mit entfernter Namensauflösung.
 
-Die [Esplora-API](https://github.com/Blockstream/esplora/blob/master/API.md) garantiert keine Parallelitätsgrenze. Daher startet der Transport mit dem [begrenzten Parallelabruf](SPEC.md#13-performance-und-benutzerfreundlichkeit) und behält nach Drosselung den seriellen Modus über alle Aufträge derselben Anbieterinstanz hinweg. Laufende Anfragen dürfen abschliessen. Antworten werden in Auftragsreihenfolge ausgewertet, damit die Ankunftsreihenfolge den Fortschritt nicht verändert. Andere Quellen können beim Einzelabruf bleiben.
+**Konsequenzen.** Ein Anbieterwechsel auf derselben Route kann den Pool weiterverwenden. Basis-URL und Drosselung müssen deshalb getrennt vom gemeinsamen Zugang verwaltet werden. Ein Routenwechsel erfordert die Ablösung des bisherigen Zugangs.
 
-[Retry-After](https://www.rfc-editor.org/rfc/rfc9110.html#name-retry-after) gilt als Sekundenwert oder HTTP-Zeitpunkt. Bei 429 ohne gültige Angabe gelten zwei Sekunden. Im seriellen Modus beträgt die Pause mindestens 500 ms nach jeder Antwort. Weitere Drosselung verlängert sie. Verbleibende 429/503 während der Paginierung verhindern weitere Blockabrufe.
+**Referenzen.** [Client-Konfiguration](https://docs.rs/reqwest/0.13.5/reqwest/struct.ClientBuilder.html) · [Tor-SOCKS](https://spec.torproject.org/socks-extensions.html) · [Interne Tor-Ziele](https://manpages.debian.org/unstable/tor/torrc.5.en.html#ClientRejectInternalAddresses) · [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml) · [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml)
 
-### Grenze der Esplora-Historie
+## ADR-005 – Anbieterweite Drosselung und geordnete Auswertung
 
-Esplora hat weder einen Stichtagsparameter für Skripthistorien noch einen eindeutigen Cursor bei doppelten TXIDs. Der [Scan](../src/esplora/history.rs) vergleicht die gesamte Seitenfolge einschliesslich neuerer Treffer mit den Skriptstatistiken unmittelbar vor und nach der ersten Seite. Änderungen in diesem Fenster verhindern den [Abdeckungsnachweis](SPEC.md#121-vollständigkeit-der-adresshistorie). Späteres Wachstum verschiebt die älteren Seiten hinter dem Cursor nicht.
+**Status** Akzeptiert
 
-Erst nach der Paginierung stehen alle benötigten Blöcke fest. Ihre TXID-Listen liefern historische Positionen, werden seitenübergreifend wiederverwendet und ermöglichen einen bekannten Fortschrittsnenner. Übernommen werden nur positionsgeprüfte Outputs und Ausgabebelege aus vollständig geprüften Seiten.
+**Kontext.** Die [Esplora-API](https://github.com/Blockstream/esplora/blob/master/API.md) garantiert keine feste Parallelitätsgrenze. Historie und Layer-Schritte belasten denselben Anbieter.
 
-### Ausgabestatus der Ausgangs-Outputs
+**Entscheidung.** Alle Aufträge einer Anbieterinstanz teilen den [Drosselungszustand](SPEC.md#13-performance-und-benutzerfreundlichkeit). Der [Transport](#adr-003--abbrechbarer-esplora-transport) wertet parallel eintreffende Antworten in Auftragsreihenfolge aus, damit die Ankunftsreihenfolge den Fortschritt nicht verändert.
 
-Auch reine Ausgabetransaktionen sind [Statusbelege](SPEC.md#71-ausgabestatus). Der Abgleich von Outpoint, Skript, Betrag und bei gleichem Block der Position verhindert Fehlzuordnungen. Graphkanten ergänzen diese Belege ohne weitere Abfragen.
+**Konsequenzen.** Ein neuer Auftrag respektiert die bisherige Drosselung. Eine langsame Antwort kann die Auswertung bereits eingetroffener Ergebnisse verzögern.
 
-### Esplora-Stichtagsabruf
+## ADR-006 – Stichtag und Abdeckung der Esplora-Historie
 
-Damit Höhe und Hash auch bei Kettenwachstum zusammenpassen, folgt auf `/blocks/tip/hash` der Abruf von `/block/:hash` mit Prüfung des zurückgegebenen Hashes. [Esplora-Endpunkte](https://github.com/Blockstream/esplora/blob/master/API.md#blocks)
+**Status** Akzeptiert
 
-### Esplora-Input-Auflösung
+**Kontext.** Die Kette kann während des Abrufs wachsen. Esplora bietet für Skripthistorien weder einen Stichtagsparameter noch einen eindeutigen Cursor bei doppelten TXIDs.
 
-Die [Input-Quelle](../src/esplora/ancestry_source.rs) prüft die ausgebende Transaktion über die Blockposition und den Vorgänger über Bestätigung, Höhe, Blockliste und Output-Index. Sie behält die geprüfte Input-Liste und höchstens eine erfolgreich verwendete Positionsliste samt Block-Hash. Nach Fehlern bleibt ein frischer Abruf möglich.
+**Entscheidung.** Die Quelle ruft die [Stichtagshöhe](SPEC.md#10-blockchain-stichtag-und-reproduzierbarkeit) anhand des zuvor ermittelten Block-Hashes ab. So beziehen sich beide Angaben auch bei Kettenwachstum auf denselben Block. Sie gleicht die gesamte Seitenfolge einschliesslich neuerer Treffer mit den Skriptstatistiken vor und nach der ersten Seite ab. Erst danach prüft sie die historischen Positionen anhand der benötigten Blocklisten.
 
-Ein laufbezogener Cache spart wiederholte Abrufe gemeinsamer Vorfahren. Er speichert bis zu 4096 eindeutig aufgelöste Vorgänger nach TXID und Output-Index und verdrängt den ältesten Eintrag zuerst. Referenz und Reihenfolge werden im jeweiligen Kontext erneut geprüft.
+**Konsequenzen.** Blocklisten lassen sich seitenübergreifend nutzen und der Gesamtumfang der Blockprüfung steht vorab fest. Änderungen im ersten Abfragefenster können den [Abdeckungsnachweis](SPEC.md#121-vollständigkeit-der-adresshistorie) verhindern. Die Prüfung bleibt von den Angaben der Quelle abhängig.
 
-Ein einzelner TXID-Abruf belegt bei den beiden bekannten Mainnet-BIP30-Duplikaten das ausgegebene historische Vorkommen nicht. Liefert Esplora die Coinbase aus einem der vier beteiligten Blöcke, bleibt die Referenz als mehrdeutig offen. [Bitcoin Core](https://github.com/bitcoin/bitcoin/blob/master/src/validation.cpp)
+**Referenzen.** [Esplora-Blockabfragen](https://github.com/Blockstream/esplora/blob/master/API.md#blocks) · [Historienabgleich](../src/esplora/history.rs)
 
-Beim Blockstream-Test am 15. Dezember 2026 lieferten die blockbezogenen Coinbase-Abfragen für 91’812 und 91’842 sowie für 91’722 und 91’880 jeweils dieselbe TXID. Der Abruf nur anhand der TXID lieferte je das ältere Vorkommen. Die Skripthistorien enthielten je beide Vorkommen auf derselben Seite. Mit der doppelten TXID als Cursor lieferte Blockstream in beiden Fällen eine leere Folgeseite.
+## ADR-007 – Ausgabebelege aus Historie und Graph
 
-## Analyseablauf und Desktop-Start
+**Status** Akzeptiert
 
-Die [Analyse](../src/analysis.rs) prüft die Freigabe jedes Layer-Befehls selbst. Dadurch kann die GUI vorläufige Ergebnisse gefahrlos lesend anzeigen. Historien- und Layer-Aufträge laufen nacheinander. Der Layer-Worker bearbeitet eine Kopie, damit der Desktop während des Abrufs navigierbar bleibt. Auswahl und Zoom überstehen auch die Übernahme eines Teilergebnisses.
+**Kontext.** Der [Ausgabestatus](SPEC.md#71-ausgabestatus) eines Ausgangs-Outputs kann bereits vor dem ersten Layer-Schritt bekannt sein. Eine ausgebende Transaktion kann in der Historie erscheinen, ohne selbst einen Ausgangs-Output zu erzeugen.
 
-Abbruch ist kooperativ. Synchrone Quellen können erst nach Rückkehr reagieren. Dann werden verspätete Ergebnisse verworfen, bei rein synchronem Historienabruf bleibt ein leerer Bericht. Die Engine fixiert die Arbeitsliste pro Schritt. Der [Fortschritt](SPEC.md#13-performance-und-benutzerfreundlichkeit) zählt Inputs, da Cache und Blocklisten die Anzahl nötiger HTTP-Anfragen erst während des Abrufs bestimmen. Referenzlisten präzisieren anfängliche Metadaten. Für die Anzeige genügt der jüngste Zählerstand.
+**Entscheidung.** Die Historienauswertung berücksichtigt auch reine Ausgabetransaktionen. Sie gleicht Outpoint, Skript, Betrag und bei gleichem Block die Position ab. Eindeutig aufgelöste Graphkanten ergänzen diese Belege.
 
-### Einstellungen und Anbieterauswahl
+**Konsequenzen.** Die Anzeige benötigt keinen separaten Abruf. Bei lückenhafter Historie muss die Auswertung zwischen einer belegten Ausgabe und einem fehlenden Nachweis unterscheiden.
 
-Der Dialog bearbeitet einen typisierten [Entwurf](../src/preferences.rs) mit stabilen Kennungen unabhängig von Name und Reihenfolge. Erst die erfolgreiche Auflösung durch den Katalog ersetzt Einstellungen, Anbieter und Netzwerkzugang gemeinsam. Damit kann kein teilweise übernommener Zustand entstehen.
+## ADR-008 – Ausführung und Übernahme von Analyseschritten
 
-### Systemzeitzone der Anzeige
+**Status** Akzeptiert
 
-Jiff liefert dem Desktop historische UTC-Versätze aus den Systemdaten. Die [lokale Anzeige](SPEC.md#131-anzeige-der-systemzeitzone) bleibt von den Zeitstempeln, Altersberechnungen und UTC-Jahressummen der Engine getrennt.
+**Kontext.** Während eines [Layer-Schritts](SPEC.md#5-ablauf-einer-analyse) soll der Desktop navigierbar bleiben. Ein Abbruch kann bereits aufgelöste und noch offene Inputs hinterlassen.
 
-### Anbieterbindung pro Lauf
+**Entscheidung.** Historien- und Layer-Aufträge laufen nacheinander. Der Layer-Worker bearbeitet eine Kopie des Analysestands mit einer zu Beginn festgelegten Arbeitsliste. Graph und [Kennzahlen](SPEC.md#81-allgemeine-kennzahlen) werden gemeinsam übernommen, damit sie denselben Stand zeigen.
 
-Jeder Auftrag und jede Meldung trägt die Laufkennung und bei Online-Abrufen die Routenkennung. Ein echter Wechsel ersetzt die Kennung und verwirft alte Online-Worker. So kann selbst die Rückkehr zur alten Adresse [veraltete Aufträge](SPEC.md#141-adressen-und-routenbindung) nicht reaktivieren. Die Input-Quelle entsteht erst beim ersten Layer-Auftrag und bleibt für Fortsetzungen erhalten.
+**Konsequenzen.** Die Kopie benötigt zusätzlichen Speicher. Der kooperative Abbruch muss bereits ermittelte Teilergebnisse erhalten und verspätete Meldungen aussortieren. Der Fortschritt bezieht sich auf Inputs, weil Cache und gemeinsam verwendete Blocklisten die Zahl der HTTP-Anfragen verändern.
 
-### Datenschutzhinweis vor dem Online-Lauf
+## ADR-009 – Einstellungen und Bindung an den Analyselauf
 
-Die normalisierte API-Basis-URL und die Verbindungsart bestimmen die Gültigkeit der [Bestätigung](SPEC.md#15-datenschutz). Das verhindert eine Übernahme der Zustimmung allein aufgrund gleicher Anzeigenamen.
+**Status** Akzeptiert
 
-## Graphansicht
+**Kontext.** Benutzer können [Anbieter und Route](SPEC.md#141-adressen-und-routenbindung) wechseln, während ein früherer Graph sichtbar bleibt. Selbst nach einer Rückkehr zur ursprünglichen Adresse können alte Meldungen eintreffen.
 
-Die Ansicht liest den Graphen und hält Kamera und Auswahl getrennt vom Analysestand. Das [Layout](../src/desktop/graph_layout.rs) behält die Position unverändert belegter Zeilen bei. Darstellungsänderungen erfordern so keine neue Analyse.
+**Entscheidung.** Der Desktop übernimmt [Einstellungsentwurf](../src/preferences.rs), Anbieter und Zugang gemeinsam nach erfolgreicher Auflösung durch den Katalog. Jeder Lauf bindet seine Quelle und behält für Fortsetzungen einen begrenzten Cache eindeutig aufgelöster Vorgänger. Das spart wiederholte Abrufe gemeinsamer Vorfahren. Aufträge und Meldungen tragen die Laufkennung und bei Online-Abrufen die Routenkennung. Jeder tatsächliche Routenwechsel erzeugt eine neue Kennung.
 
-Die [Adresstypanzeige](SPEC.md#7-informationen-zu-einzelnen-knoten) verwendet den von rust-bitcoin erkannten Typ der aus dem Output-Skript abgeleiteten Adresse. P2SH enthält den Hash des Einlöseskripts. Ob dieses Skript Nested SegWit verwendet, bleibt anhand der Adresse offen. [BIP 16](https://bips.dev/16/)
+**Konsequenzen.** Unvollständige Einstellungen gelangen nicht in laufende Aufträge. Eine Folge A → B → A reaktiviert keine alten Online-Aufträge. Der Desktop muss die aktuelle Konfiguration und die Bindung des angezeigten Laufs getrennt verwalten. Für zwischengespeicherte Vorgänger gilt weiterhin [ADR-002](#adr-002--historische-output-identität-und-bip30).
 
-### Externe Explorer-Links
+## ADR-010 – SOCKS-Beobachtung und Tor-Prüfergebnis
 
-Die [Linkauswahl](../src/desktop/block_explorer.rs) nutzt den gespeicherten Block-Hash und dieselbe [BIP30-Erkennung](#esplora-input-auflösung) wie die Quelle. Eine [zentrale Browser-Aktion](../src/desktop/browser.rs) verarbeitet typisierte Linkaktivierungen beider Oberflächen und verbraucht genau ein Ziel. So gilt der [Warnhinweis](SPEC.md#15-datenschutz) unabhängig von Eingabegeste und Herkunft.
+**Status** Akzeptiert
 
-### Layer-Filter
+**Kontext.** Eine erfolgreiche SOCKS-Verbindung belegt keinen Tor-Ausgang. Umgekehrt kann ein Fehler beim Lesen des Antwortkörpers eine zuvor erfolgreiche Verbindung verdecken.
 
-Die [Sichtbarkeit](../src/desktop/graph_layer_filter.rs) gehört zum Ansichtsstatus des Laufs. Das vollständige Layout bleibt Berechnungsgrundlage, damit Filter die Positionen stabil lassen. Lange Filter- und Trefferlisten rendern nur sichtbare Zeilen.
+**Entscheidung.** Der Transport erfasst die Verbindungsphase vor der allgemeinen Fehlerzuordnung für die [SOCKS-Anzeige](SPEC.md#143-socks-status). Der Desktop verwaltet die [Analysesperre](SPEC.md#144-manuelle-tor-prüfung) getrennt davon je kanonischem SOCKS-Endpunkt. So bleibt sie unabhängig von kurzlebigen Routenkennungen.
 
-### Minimap
+**Alternative.** Die [Fehlerklasse von reqwest](https://docs.rs/reqwest/0.13.5/reqwest/struct.Error.html) allein unterscheidet TCP-Verweigerung, abgelehntes SOCKS-Ziel und TLS-Fehler nicht zuverlässig.
 
-Die [Minimap](../src/desktop/graph_minimap.rs) nutzt eine massstabsgetreue Projektion des vollständigen Layouts und deren Umkehrung für Klicks. Beide Richtungen bleiben so konsistent, auch wenn dichte Knoten und Layer zu Linien zusammengefasst werden.
+**Konsequenzen.** Die Diagnose hängt von den Fehlerketten in reqwest und hyper-util ab. Die [Transporttests](../src/esplora/http_transport/route_tests.rs) sichern diese Abgrenzung bei Bibliothekswechseln ab. Mehrdeutige Fehler erlauben keine Aussage zur Erreichbarkeit des Proxys.
 
-### Hervorhebung gemeinsamer Vorfahren
+## ADR-011 – Zentrale Freigabe externer Zugriffe
 
-Für die [Hervorhebung](SPEC.md#62-interaktionsmöglichkeiten) genügt je Knoten ein erreichender Ausgang samt Kennzeichen für weitere unterschiedliche Ausgänge. Dadurch benötigt die Engine keine vollständigen Pfadlisten für alle Knoten.
+**Status** Akzeptiert
 
-### Graphsuche
+**Kontext.** Ein Anbietername kann verschiedene API-Endpunkte bezeichnen. Explorer-Links und Einrichtungshilfe können aus mehreren Ansichten und über unterschiedliche Eingabegesten geöffnet werden.
 
-Die Suche liefert stabile Knotenindizes statt Adressen oder TXIDs als Trefferidentität. Dadurch bleiben [einzelne Outputs](SPEC.md#41-knoten) auch bei wiederverwendeten Adressen und doppelten TXIDs auswählbar.
+**Entscheidung.** Für den [Datenschutzhinweis](SPEC.md#15-datenschutz) ordnet der Desktop die Zustimmung der normalisierten API-Basis-URL und der Verbindungsart zu. Externe Links durchlaufen eine [zentrale Browser-Aktion](../src/desktop/browser.rs), die den aktuell übernommenen Modus prüft und pro Freigabe genau ein Ziel übergibt.
 
-### Analyse-Statistik
+**Konsequenzen.** Gleiche Anzeigenamen übertragen keine Zustimmung auf andere Ziele. Jede weitere Oberfläche mit externen Links muss die Aktivierung an die zentrale Aktion weitergeben. Die Netzwerkeinstellungen des Browsers bleiben ausserhalb der Kontrolle der App.
 
-Graph und [Kennzahlen](SPEC.md#81-allgemeine-kennzahlen) werden gemeinsam übernommen, damit beide denselben Stand zeigen. Die Engine summiert exakt in Satoshis und bestimmt Coinbase-Extrema und Verteilungen in einem Durchlauf je historischem Vorkommen. Die Mainnet-Halving-Periode stammt aus rust-bitcoin.
+## ADR-012 – Exakte Pfadstatistik ohne Pfadlisten
+
+**Status** Akzeptiert
+
+**Kontext.** Bei gemeinsamen Vorfahren wächst die Zahl der [Abstammungspfade](SPEC.md#83-pfadanalysen) unter Umständen exponentiell. Später aufgelöste Inputs können kürzere Wege eröffnen.
+
+**Entscheidung.** Die [Engine](../src/paths.rs) aggregiert Pfadanzahl und Extremdistanzen je Ausgang in Transaktionsreihenfolge. Sie verwendet beliebig grosse Ganzzahlen aus `num-bigint`. Eine Breitensuche ab allen Ausgängen aktualisiert die [Layer](SPEC.md#44-layer) nach jedem Schritt.
+
+**Alternative.** Vollständige Pfadlisten würden mit der Zahl der Pfade wachsen, auch wenn viele Pfade dieselben Knoten teilen.
+
+**Konsequenzen.** Die Berechnung bleibt auch oberhalb von 64 Bit exakt. Sie benötigt Speicher für die erreichenden Ausgänge und erneute Berechnungen nach Graphänderungen. Für die Hervorhebung gemeinsamer Vorfahren genügt ein Ausgang mit einem Kennzeichen für weitere Ausgänge.
+
+## ADR-013 – Graphansicht auf einem gemeinsamen Layout
+
+**Status** Akzeptiert
+
+**Kontext.** [Filter, Suche und Minimap](SPEC.md#62-interaktionsmöglichkeiten) müssen auch nach Graphänderungen auf dieselben Outputs und Positionen verweisen.
+
+**Entscheidung.** Der Desktop hält Kamera, Auswahl und Sichtbarkeit getrennt vom Analysestand. Stabile Knotenindizes identifizieren Suchtreffer und Auswahl. Die Minimap und ihre Klickauswertung verwenden das [vollständige Layout](../src/desktop/graph_layout.rs) als gemeinsames Koordinatensystem.
+
+**Konsequenzen.** Filter erhalten die Position der übrigen Knoten und erfordern keine erneute Analyse. Ausgeblendete Bereiche belegen weiterhin Platz im Layout. Bei einem neuen Lauf muss die Ansicht ihre bisherigen Knotenreferenzen verwerfen.
+
+## ADR-014 – Einheitliche Adressprüfung und Skriptableitung
+
+**Status** Akzeptiert
+
+**Kontext.** Die [Adressprüfung](SPEC.md#31-ausgangspunkt-der-analyse) und die [Output-Details](SPEC.md#7-informationen-zu-einzelnen-knoten) benötigen eine einheitliche Zuordnung zwischen Mainnet-Adressen und Skripten.
+
+**Entscheidung.** Die Anwendung verwendet [rust-bitcoin](https://docs.rs/bitcoin/0.32.102/bitcoin/struct.Address.html) für Netzwerkprüfung, Skriptableitung und Adresstyp. Eingabefehler und fehlende Quellenabdeckung bleiben in getrennten Ergebnistypen erkennbar.
+
+**Konsequenzen.** Eine gültige Adresse kann trotz unbekanntem Typ anhand ihres Skripts untersucht werden. Die Anzeige bleibt auf belegbare Eigenschaften beschränkt. Bei [P2SH](https://bips.dev/16/) verrät der Skripthash allein beispielsweise nicht, ob das Einlöseskript Nested SegWit verwendet.
+
+## ADR-015 – Lokale Blockzeiten und UTC-Statistik
+
+**Status** Akzeptiert
+
+**Kontext.** Historische Blockzeiten brauchen den damals geltenden UTC-Versatz. Die [Jahresgruppen](SPEC.md#82-coinbase-herkunft) müssen über Zeitzonen hinweg vergleichbar bleiben.
+
+**Entscheidung.** Der Desktop verwendet Jiff mit Systemdaten für die [lokale Zeitanzeige](SPEC.md#131-anzeige-der-systemzeitzone). Die Engine berechnet Alter und Jahresgruppen unabhängig von der Anzeigezone.
+
+**Konsequenzen.** Die lokale Darstellung hängt von den verfügbaren Zeitzonendaten ab. Um den Jahreswechsel kann ein Output im Graphen ein anderes Kalenderjahr zeigen als in der Statistik.

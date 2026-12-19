@@ -26,16 +26,16 @@ Prüfe vor dem Start unter «Einstellungen / API-Abrufe» den [Datenanbieter und
 
 ## Entwicklung
 
-Die in Rust geschriebene Engine lässt sich ohne Fenster testen. Die Desktop-App verwendet `eframe` mit `egui` und `wgpu`.
+Die [Engine](AGENTS.md#architektur) lässt sich ohne Fenster testen.
 
 ```sh
 cargo test --workspace --locked
 ```
 
-- [Fachliche Spezifikation](docs/SPEC.md)
+- [Produktumfang](docs/SPEC.md#1-ziel-der-anwendung) und [Abnahmekriterien](docs/SPEC.md#17-fachliche-abnahmekriterien)
 - [Offene Punkte](docs/STATUS.md)
-- [Technische Entscheidungen](docs/DECISIONS.md)
-- [Arbeitsregeln und Prüfkommandos](AGENTS.md#arbeitsablauf)
+- [Technische Entscheidungen](docs/DECISIONS.md#übersicht)
+- [Stack](AGENTS.md#ziel-und-stack), [Arbeitsablauf](AGENTS.md#arbeitsablauf) und [Prüfkommandos](AGENTS.md#testdurchführung)
 
 ## Lizenz
 

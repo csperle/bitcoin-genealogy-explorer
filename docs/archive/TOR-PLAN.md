@@ -30,9 +30,9 @@ Ist der SOCKS-Endpunkt nachweislich unerreichbar, nennt die Fehlermeldung Adress
 
 ### 2.2 Verdrahtung und Lebensdauer
 
-- Die exklusive Auswahl in [`AppSettings`](../../src/preferences.rs) typisieren. Am [Desktop-Einstieg](../../src/main.rs) pro übernommener Route einen HTTP-Client samt Pool und Tokio-Laufzeit verdrahten. Im Tor-Modus teilen Esplora und die manuelle Prüfung diese Instanz. API-Basis-URL und Drosselung bleiben beim Esplora-Transport. Worker-Aufträge und Rückmeldungen verwenden typisierte Werte. Quellenschnittstellen der Engine, Abbruch, Zeitlimits, Fortschritt und Esplora-Batch-Parallelität bleiben erhalten. [Bestehender Transport](../DECISIONS.md#adresshistorie-und-esplora-transport)
+- Die exklusive Auswahl in [`AppSettings`](../../src/preferences.rs) typisieren. Am [Desktop-Einstieg](../../src/main.rs) pro übernommener Route einen HTTP-Client samt Pool und Tokio-Laufzeit verdrahten. Im Tor-Modus teilen Esplora und die manuelle Prüfung diese Instanz. API-Basis-URL und Drosselung bleiben beim Esplora-Transport. Worker-Aufträge und Rückmeldungen verwenden typisierte Werte. Quellenschnittstellen der Engine, Abbruch, Zeitlimits, Fortschritt und Esplora-Batch-Parallelität bleiben erhalten. [Bestehender Transport](../DECISIONS.md#adr-003--abbrechbarer-esplora-transport)
 - Analyse und Tor-Prüfung schliessen sich aus, solange ein Worker-Auftrag aussteht. Ein Wechsel von Modus, SOCKS- oder LAN-Endpunkt wartet auf die Fertigmeldung der Worker, auch nach einer Abbruchanforderung. Solange ein Analysestart zur Bestätigung ansteht, bleibt der Wechsel gesperrt.
-- «Übernehmen» validiert ohne Netzwerkzugriff. Nur bei Erfolg werden Einstellungen, Client und Anbieter gemeinsam gesetzt. Jede neue Route erhält eine Kennung. Alte Online-Quellen werden verworfen und verspätete Ereignisse ignoriert. Start, erneuter Abruf und Fortsetzen prüfen die Routenkennung und die [Analysesperre](#31-manuelle-tor-prüfung) vor dem Worker-Auftrag. Nach einem Routenwechsel bleibt der bisherige Graph samt Auswahl sichtbar. Weitere Abrufe erfordern einen bestätigten neuen Lauf, auch bei A → B → A. Ein Wechsel des Anbieters auf derselben Route folgt der [Anbieterbindung pro Lauf](../DECISIONS.md#anbieterbindung-pro-lauf). Eine bloss andere Schreibweise desselben Endpunkts ändert die Route nicht.
+- «Übernehmen» validiert ohne Netzwerkzugriff. Nur bei Erfolg werden Einstellungen, Client und Anbieter gemeinsam gesetzt. Jede neue Route erhält eine Kennung. Alte Online-Quellen werden verworfen und verspätete Ereignisse ignoriert. Start, erneuter Abruf und Fortsetzen prüfen die Routenkennung und die [Analysesperre](#31-manuelle-tor-prüfung) vor dem Worker-Auftrag. Nach einem Routenwechsel bleibt der bisherige Graph samt Auswahl sichtbar. Weitere Abrufe erfordern einen bestätigten neuen Lauf, auch bei A → B → A. Ein Wechsel des Anbieters auf derselben Route folgt der [Anbieterbindung pro Lauf](../DECISIONS.md#adr-009--einstellungen-und-bindung-an-den-analyselauf). Eine bloss andere Schreibweise desselben Endpunkts ändert die Route nicht.
 
 ## 3. Statuszeile
 
@@ -69,7 +69,7 @@ Die [Explorer-Linkauswahl](../../src/desktop/block_explorer.rs) bestimmt weiterh
 
 - Ohne aktiven Tor-Modus öffnet die erste Aktivierung das Ziel im Standardbrowser.
 - Im Tor-Modus öffnet jede erste Aktivierung den modalen Dialog «Externen Link öffnen», unabhängig davon, wann der Graph geladen wurde. Er zeigt den konkreten Link und erklärt, dass die Netzwerkeinstellungen des Browsers gelten und die Website die IP-Adresse des Browsers erfahren kann. Bei Explorer-Links nennt er zusätzlich die aufgerufenen Transaktions- oder Blockdaten.
-- Erst die Aktivierung des Links im Dialog übergibt die URL einmal an den Browser. «Abbrechen» und Escape schliessen den Dialog ohne Übergabe. Die App ruft das Ziel zur Vorbereitung nicht ab. [Tor Project zu Browsereinstellungen](https://support.torproject.org/about-tor/using-and-sharing/torifying/) · [Bestehende Explorer-Links](../DECISIONS.md#externe-explorer-links)
+- Erst die Aktivierung des Links im Dialog übergibt die URL einmal an den Browser. «Abbrechen» und Escape schliessen den Dialog ohne Übergabe. Die App ruft das Ziel zur Vorbereitung nicht ab. [Tor Project zu Browsereinstellungen](https://support.torproject.org/about-tor/using-and-sharing/torifying/) · [Bestehende Explorer-Links](../DECISIONS.md#adr-011--zentrale-freigabe-externer-zugriffe)
 
 ## 5. Prüfungen und Abnahme
 
@@ -86,7 +86,7 @@ Unter Linux je einen echten lokalen und einen im Testnetz erreichbaren Tor-Diens
 
 Den gleichen Esplora-Ablauf bei direkter Verbindung mit einem privaten Test-Endpunkt prüfen. Den ausgehenden Zugriff auf diesen Endpunkt beschränken und den Serverausfall ohne Fallback testen.
 
-Semantische GUI-Tests ergänzen. Die gestartete App unter Xvfb in Standardgrösse und bei 500 × 360 Pixeln bedienen und Screenshots sowie Browser-Übergaben prüfen. Cargo-Prüfungen und Architekturreview nach dem [Arbeitsablauf](../../AGENTS.md#arbeitsablauf) ausführen. Bei der Umsetzung [SPEC.md](../SPEC.md#14-datenanbieter), [DECISIONS.md](../DECISIONS.md#adresshistorie-und-esplora-transport) und [STATUS.md](2026-12-19.md#implementierung-und-prüfungen) an ihrer jeweils zuständigen Stelle aktualisieren.
+Semantische GUI-Tests ergänzen. Die gestartete App unter Xvfb in Standardgrösse und bei 500 × 360 Pixeln bedienen und Screenshots sowie Browser-Übergaben prüfen. Cargo-Prüfungen und Architekturreview nach dem [Arbeitsablauf](../../AGENTS.md#arbeitsablauf) ausführen. Für die Dokumentation gelten die [Ablageregeln](../../AGENTS.md#konvention-für-coding-docs).
 
 ## 6. Implementierungspakete
 
@@ -99,7 +99,7 @@ Pro Auftrag die Voraussetzungen im Arbeitsbaum prüfen und das benannte Paket ab
 ### Paket 1 – Transport und Machbarkeit
 
 - **Voraussetzung.** Bestehender Esplora-Transport.
-- **Auftrag.** Die [Adressprüfung und beide Transportpfade](#21-adressen-und-http-client) im HTTP-Transport umsetzen. Die Einbindung in Desktop und Worker gehört zu Paket 2. Mit der gebundenen reqwest-Version prototypisieren, welche Beobachtungen die [SOCKS-LED](#3-statuszeile) zuverlässig unterscheiden kann. Den Befund in [DECISIONS.md](../DECISIONS.md#adresshistorie-und-esplora-transport) festhalten.
+- **Auftrag.** Die [Adressprüfung und beide Transportpfade](#21-adressen-und-http-client) im HTTP-Transport umsetzen. Die Einbindung in Desktop und Worker gehört zu Paket 2. Mit der gebundenen reqwest-Version prototypisieren, welche Beobachtungen die [SOCKS-LED](#3-statuszeile) zuverlässig unterscheiden kann. Den Befund in [DECISIONS.md](../DECISIONS.md#adr-010--socks-beobachtung-und-tor-prüfergebnis) festhalten.
 - **Abnahme.** Die Prüffälle «Adressprüfung und Routing» aus [Abschnitt 5](#5-prüfungen-und-abnahme) am Transport ausführen. Beide Routen funktionieren mit den passenden Zielen. DNS, Weiterleitungen, Umgebungsproxies und Endpunktausfälle eröffnen keinen alternativen Verbindungsweg.
 
 ### Paket 2 – Einstellungen und Analyseläufe

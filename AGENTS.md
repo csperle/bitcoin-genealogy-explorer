@@ -6,7 +6,7 @@ Jede Information hat einen verbindlichen Ablageort. Verweise aus anderen Dokumen
 
 - [AGENTS.md](AGENTS.md) regelt Arbeitsweise, Stack, Architektur und Prüfungen.
 - [SPEC.md](docs/SPEC.md) ändert sich bei neuem oder geändertem Produktverhalten und fachlichen Abnahmekriterien. Beschreibe jede Regel einmal. Ergänze bei der Abnahme konkrete Fälle und erwartete Werte, die über die Regel hinausgehen.
-- [DECISIONS.md](docs/DECISIONS.md) hält nur langfristig relevante technische Entscheidungen mit Grund, Konsequenz und gegebenenfalls Beleg fest.
+- [DECISIONS.md](docs/DECISIONS.md#übersicht) dokumentiert langfristig relevante technische Entscheidungen als kompakte Architecture Decision Records (ADR). Vergib fortlaufende, stabile Kennungen (`ADR-001`, `ADR-002`, …) und verlinke jeden Eintrag mit Titel und Status in der Übersicht. Halte im Eintrag Status, Kontext, Entscheidung mit Begründung und Konsequenzen einschliesslich relevanter Nachteile fest. Ergänze belegte Alternativen und Referenzen bei Bedarf. Verweise für Produktregeln auf die Spezifikation. Verwende «Vorgeschlagen», «Akzeptiert» oder «Ersetzt». Bei einem Richtungswechsel bleibt der bisherige ADR mit Status «Ersetzt» und einem Link auf seinen Nachfolger erhalten.
 - [STATUS.md](docs/STATUS.md) enthält nur laufende und nächste Arbeiten, offene Fragen, Einschränkungen und Blocker. Entferne Erledigtes.
 - Implementierungsdetails gehören in den Code, ausführbare Prüfungen in Tests und die Änderungshistorie in Git. Halte gewöhnliche Testläufe und erfolgreiche Standardprüfungen nicht dauerhaft fest.
 
