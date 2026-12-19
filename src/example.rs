@@ -7,7 +7,7 @@ use bitcoin::{
 use bitcoin_genealogy_explorer::{
     AddressHistory, AddressHistorySource, AnalysisHistorySource, ChainCutoff,
     HistoricalTransaction, HistoryIssue, HistoryStatus, OpenReason, OutPoint, Output, OutputId,
-    OutputMetadata, Source,
+    OutputMetadata, Source, TransactionIdentity,
 };
 
 pub(crate) const ADDRESS: &str = "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0";
@@ -109,6 +109,14 @@ fn block_height(slot: usize) -> u32 {
 }
 
 impl ExampleSource {
+    fn spending_slot(&self, identity: TransactionIdentity) -> Option<usize> {
+        (1..self.transactions.len()).find(|&slot| {
+            occurrence(slot) == identity.occurrence
+                && block_height(slot) == identity.block_height
+                && txid_bytes(self.transactions[slot].compute_txid()) == identity.txid
+        })
+    }
+
     fn output(&self, slot: usize, index: u32) -> Option<Output> {
         let transaction = &self.transactions[slot];
         let output = transaction.output.get(index as usize)?;
@@ -139,8 +147,8 @@ pub(crate) fn graph() -> bitcoin_genealogy_explorer::Ancestry {
 }
 
 impl Source for ExampleSource {
-    fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
-        let slot = (1..self.transactions.len()).find(|&slot| occurrence(slot) == transaction)?;
+    fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
+        let slot = self.spending_slot(transaction)?;
         Some(
             self.transactions[slot]
                 .input
@@ -155,12 +163,12 @@ impl Source for ExampleSource {
 
     fn resolve(
         &mut self,
-        spending: HistoricalTransaction,
+        spending: TransactionIdentity,
         input_index: usize,
         previous: OutPoint,
     ) -> Result<Output, OpenReason> {
-        let slot = (1..self.transactions.len())
-            .find(|&slot| occurrence(slot) == spending)
+        let slot = self
+            .spending_slot(spending)
             .ok_or(OpenReason::Unavailable)?;
         let actual = self.transactions[slot]
             .input

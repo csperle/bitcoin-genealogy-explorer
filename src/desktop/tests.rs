@@ -9,8 +9,8 @@ use std::{
 };
 
 use bitcoin_genealogy_explorer::{
-    AddressHistory, AddressHistorySource, AnalysisHistorySource, HistoricalTransaction, OpenReason,
-    OutPoint, Output, Source, SpendStatus,
+    AddressHistory, AddressHistorySource, AnalysisHistorySource, OpenReason, OutPoint, Output,
+    Source, SpendStatus, TransactionIdentity,
 };
 use egui::{Role, vec2};
 

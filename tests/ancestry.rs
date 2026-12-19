@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bitcoin_genealogy_explorer::{
     Ancestry, CoinbaseSummary, DatedCoinbase, HistoricalTransaction, Inspection, LayerProgress,
-    LayerUpdate, OpenReason, OutPoint, Output, OutputId, Source, SpendStatus,
+    LayerUpdate, OpenReason, OutPoint, Output, OutputId, Source, SpendStatus, TransactionIdentity,
 };
 
 #[derive(Default)]
@@ -37,20 +37,20 @@ impl LocalSource {
 }
 
 impl Source for LocalSource {
-    fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
-        self.lookups.push(transaction);
-        self.inputs.get(&transaction).cloned()
+    fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
+        self.lookups.push(transaction.occurrence);
+        self.inputs.get(&transaction.occurrence).cloned()
     }
 
     fn resolve(
         &mut self,
-        spending: HistoricalTransaction,
+        spending: TransactionIdentity,
         input_index: usize,
         _previous: OutPoint,
     ) -> Result<Output, OpenReason> {
-        self.attempts.push((spending, input_index));
+        self.attempts.push((spending.occurrence, input_index));
         self.resolutions
-            .get(&(spending, input_index))
+            .get(&(spending.occurrence, input_index))
             .cloned()
             .unwrap_or(Err(OpenReason::Unavailable))
     }
@@ -218,13 +218,13 @@ fn cancels_during_input_lookup_and_resumes_only_open_work() {
     }
 
     impl Source for InterruptingSource {
-        fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
+        fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
             self.inner.inputs(transaction)
         }
 
         fn resolve(
             &mut self,
-            spending: HistoricalTransaction,
+            spending: TransactionIdentity,
             input_index: usize,
             previous: OutPoint,
         ) -> Result<Output, OpenReason> {
@@ -233,7 +233,7 @@ fn cancels_during_input_lookup_and_resumes_only_open_work() {
 
         fn inputs_cancellable(
             &mut self,
-            transaction: HistoricalTransaction,
+            transaction: TransactionIdentity,
             cancelled: &AtomicBool,
         ) -> Option<Vec<OutPoint>> {
             if matches!(self.cancel_at, CancelAt::InputList) {
@@ -244,7 +244,7 @@ fn cancels_during_input_lookup_and_resumes_only_open_work() {
 
         fn resolve_cancellable(
             &mut self,
-            spending: HistoricalTransaction,
+            spending: TransactionIdentity,
             input_index: usize,
             previous: OutPoint,
             cancelled: &AtomicBool,

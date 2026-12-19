@@ -5,7 +5,7 @@ use std::{
 
 use crate::{
     ChainCutoff, FetchPhase, HistoricalTransaction, HistoryIssue, HistoryStatus, InputResolution,
-    OpenReason, OutPoint, Output, OutputId, Source,
+    OpenReason, OutPoint, Output, OutputId, Source, TransactionIdentity,
 };
 
 use super::{
@@ -27,8 +27,7 @@ pub struct EsploraInputSource<T> {
 }
 
 struct SpendingTransaction {
-    id: HistoricalTransaction,
-    height: u32,
+    identity: TransactionIdentity,
     inputs: Vec<OutPoint>,
 }
 
@@ -46,37 +45,49 @@ impl<T: Transport> EsploraInputSource<T> {
 
     fn spending_transaction(
         &mut self,
-        id: HistoricalTransaction,
+        identity: TransactionIdentity,
         cancelled: &AtomicBool,
         report_fetch: &mut dyn FnMut(FetchPhase),
     ) -> Result<&SpendingTransaction, OpenReason> {
         let mut client = Client::new(&mut self.transport, cancelled);
         client.check_cancelled().map_err(open_reason)?;
-        if self.spending.as_ref().is_none_or(|cached| cached.id != id) {
+        if self
+            .spending
+            .as_ref()
+            .is_none_or(|cached| cached.identity != identity)
+        {
             report_fetch(FetchPhase::InputList);
+            let id = identity.occurrence;
             let txid = client
                 .transaction_at(id.block_hash, id.position)
                 .map_err(open_reason)?;
+            if txid != identity.txid {
+                return Err(OpenReason::Inconsistent);
+            }
             let transaction = client.transaction(txid).map_err(open_reason)?;
             let (height, block_hash) = block_at_cutoff(&transaction, self.cutoff)?;
-            if block_hash != id.block_hash || id.position == 0 || transaction.is_coinbase() {
+            if height != identity.block_height
+                || block_hash != id.block_hash
+                || id.position == 0
+                || transaction.is_coinbase()
+            {
                 return Err(OpenReason::Inconsistent);
             }
             let inputs = transaction.outpoints().map_err(open_reason)?;
-            self.spending = Some(SpendingTransaction { id, height, inputs });
+            self.spending = Some(SpendingTransaction { identity, inputs });
         }
         self.spending.as_ref().ok_or(OpenReason::Unavailable)
     }
 }
 
 impl<T: Transport> Source for EsploraInputSource<T> {
-    fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
+    fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
         self.inputs_cancellable(transaction, &AtomicBool::new(false))
     }
 
     fn resolve(
         &mut self,
-        spending: HistoricalTransaction,
+        spending: TransactionIdentity,
         input_index: usize,
         previous: OutPoint,
     ) -> Result<Output, OpenReason> {
@@ -85,7 +96,7 @@ impl<T: Transport> Source for EsploraInputSource<T> {
 
     fn inputs_cancellable(
         &mut self,
-        transaction: HistoricalTransaction,
+        transaction: TransactionIdentity,
         cancelled: &AtomicBool,
     ) -> Option<Vec<OutPoint>> {
         self.inputs_with_fetch_progress(transaction, cancelled, &mut |_| {})
@@ -93,7 +104,7 @@ impl<T: Transport> Source for EsploraInputSource<T> {
 
     fn resolve_cancellable(
         &mut self,
-        spending: HistoricalTransaction,
+        spending: TransactionIdentity,
         input_index: usize,
         previous: OutPoint,
         cancelled: &AtomicBool,
@@ -103,7 +114,7 @@ impl<T: Transport> Source for EsploraInputSource<T> {
 
     fn inputs_with_fetch_progress(
         &mut self,
-        transaction: HistoricalTransaction,
+        transaction: TransactionIdentity,
         cancelled: &AtomicBool,
         report_fetch: &mut dyn FnMut(FetchPhase),
     ) -> Option<Vec<OutPoint>> {
@@ -114,7 +125,7 @@ impl<T: Transport> Source for EsploraInputSource<T> {
 
     fn resolve_with_fetch_progress(
         &mut self,
-        spending: HistoricalTransaction,
+        spending: TransactionIdentity,
         input_index: usize,
         previous: OutPoint,
         cancelled: &AtomicBool,
@@ -135,7 +146,7 @@ impl<T: Transport> Source for EsploraInputSource<T> {
 
     fn resolve_inputs(
         &mut self,
-        spending: HistoricalTransaction,
+        spending: TransactionIdentity,
         inputs: &[(usize, OutPoint)],
         cancelled: &AtomicBool,
         report: &mut dyn FnMut(InputResolution),
@@ -154,7 +165,6 @@ impl<T: Transport> Source for EsploraInputSource<T> {
                 if spender.inputs.get(input_index) != Some(&previous) {
                     return Err(OpenReason::Inconsistent);
                 }
-                let spending_height = spender.height;
                 let publish = |result| InputResolution::Finished {
                     input_index,
                     result,
@@ -162,8 +172,8 @@ impl<T: Transport> Source for EsploraInputSource<T> {
                 if let Some(output) = self.resolved_outputs.get(&previous) {
                     let result = if output.id.transaction.precedes(
                         output.block_height,
-                        spending,
-                        spending_height,
+                        spending.occurrence,
+                        spending.block_height,
                     ) {
                         Ok(output.clone())
                     } else {
@@ -186,12 +196,7 @@ impl<T: Transport> Source for EsploraInputSource<T> {
                 candidate.check_shape().map_err(open_reason)?;
                 let make_output = |positions: &HashMap<Hash, u32>| {
                     predecessor_output(
-                        &candidate,
-                        positions,
-                        previous,
-                        height,
-                        block_hash,
-                        (spending, spending_height),
+                        &candidate, positions, previous, height, block_hash, spending,
                     )
                 };
 
@@ -286,7 +291,7 @@ fn predecessor_output(
     previous: OutPoint,
     height: u32,
     block_hash: Hash,
-    (spending, spending_height): (HistoricalTransaction, u32),
+    spending: TransactionIdentity,
 ) -> Result<Output, OpenReason> {
     let &position = positions
         .get(&previous.txid)
@@ -304,7 +309,7 @@ fn predecessor_output(
         block_hash,
         position,
     };
-    if !transaction.precedes(height, spending, spending_height) {
+    if !transaction.precedes(height, spending.occurrence, spending.block_height) {
         return Err(OpenReason::Inconsistent);
     }
     let script = candidate

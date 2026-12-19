@@ -10,14 +10,14 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
     }
 
     impl Source for ControlledSource {
-        fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
+        fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
             self.lookups.fetch_add(1, Ordering::Relaxed);
             self.example.inputs(transaction)
         }
 
         fn resolve(
             &mut self,
-            spending: HistoricalTransaction,
+            spending: TransactionIdentity,
             input_index: usize,
             previous: OutPoint,
         ) -> Result<Output, OpenReason> {
@@ -26,7 +26,7 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
 
         fn resolve_cancellable(
             &mut self,
-            spending: HistoricalTransaction,
+            spending: TransactionIdentity,
             input_index: usize,
             previous: OutPoint,
             cancelled: &AtomicBool,
@@ -143,7 +143,7 @@ fn updates_layer_progress_while_the_next_output_is_loading() {
     }
 
     impl Source for DelayedInputs {
-        fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
+        fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
             if std::mem::replace(&mut self.first_output, false) {
                 return None;
             }
@@ -154,7 +154,7 @@ fn updates_layer_progress_while_the_next_output_is_loading() {
 
         fn resolve(
             &mut self,
-            spending: HistoricalTransaction,
+            spending: TransactionIdentity,
             input_index: usize,
             previous: OutPoint,
         ) -> Result<Output, OpenReason> {
@@ -250,13 +250,13 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
     }
 
     impl Source for AmbiguousSource {
-        fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
+        fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
             self.example.inputs(transaction)
         }
 
         fn resolve(
             &mut self,
-            spending: HistoricalTransaction,
+            spending: TransactionIdentity,
             input_index: usize,
             previous: OutPoint,
         ) -> Result<Output, OpenReason> {

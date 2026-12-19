@@ -360,3 +360,75 @@ fn cancellation_keeps_the_resolved_edge_and_retry_requests_only_the_open_input()
         [(0, 1), (0, 2)]
     );
 }
+
+#[test]
+fn rejects_inconsistent_spending_transaction_identity_and_retries() {
+    for case in ["foreign txid", "wrong height"] {
+        let (mut fixture, previous) = ancestry_fixture(101, 101, &[(2, 0)]);
+        fixture.json(&transaction_path(2), &previous);
+        let mut root: Value =
+            serde_json::from_slice(&fixture.get(&transaction_path(3)).unwrap()).unwrap();
+        let (path, response) = if case == "foreign txid" {
+            root["txid"] = json!(hash(4));
+            fixture.json(&transaction_path(4), &root);
+            (format!("/block/{}/txid/2", hash(101)), hash(4).into_bytes())
+        } else {
+            root["status"]["block_height"] = json!(100);
+            (transaction_path(3), serde_json::to_vec(&root).unwrap())
+        };
+        let mut analysis =
+            Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(fixture.clone())).unwrap();
+        fixture
+            .responses
+            .get_mut(&path)
+            .unwrap()
+            .push_front(Ok(response));
+        let mut source = EsploraInputSource::new(fixture, CUTOFF);
+
+        assert!(analysis.trace_layer(0, &mut source), "{case}");
+        let graph = analysis.graph();
+        assert_eq!(graph.nodes().len(), 1, "{case}");
+        assert_eq!(graph.edges().count(), 0, "{case}");
+        assert!(graph.nodes()[0].inputs().is_none(), "{case}");
+        assert!(!graph.paths_complete(), "{case}");
+
+        assert!(analysis.trace_layer(0, &mut source), "{case}");
+        assert_eq!(
+            analysis.graph().edges().collect::<Vec<_>>(),
+            [(0, 1)],
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn cached_inputs_require_the_same_transaction_identity() {
+    use bitcoin_genealogy_explorer::{Source, TransactionIdentity};
+
+    let (fixture, _) = ancestry_fixture(101, 101, &[(2, 0)]);
+    let history = fixture.clone().load();
+    let output = &history.outputs[0];
+    let identity = TransactionIdentity {
+        occurrence: output.id.transaction,
+        txid: output.txid,
+        block_height: output.block_height,
+    };
+    let mut source = EsploraInputSource::new(fixture, CUTOFF);
+    assert!(source.inputs(identity).is_some());
+    assert!(
+        source
+            .inputs(TransactionIdentity {
+                txid: [4; 32],
+                ..identity
+            })
+            .is_none()
+    );
+    assert!(
+        source
+            .inputs(TransactionIdentity {
+                block_height: 100,
+                ..identity
+            })
+            .is_none()
+    );
+}

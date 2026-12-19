@@ -56,15 +56,24 @@ pub enum InputResolution {
     },
 }
 
+/// The occurrence and expected transaction data already known to the graph.
+/// Sources must verify all three fields before using a spending transaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TransactionIdentity {
+    pub occurrence: HistoricalTransaction,
+    pub txid: [u8; 32],
+    pub block_height: u32,
+}
+
 /// Supplies confirmed data from the same chain snapshot as the starting outputs.
 pub trait Source {
     /// Returns all input references in transaction order, or None when unavailable.
-    fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>>;
+    fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>>;
 
     /// Resolves a reference in the context of the spending transaction.
     fn resolve(
         &mut self,
-        spending: HistoricalTransaction,
+        spending: TransactionIdentity,
         input_index: usize,
         previous: OutPoint,
     ) -> Result<Output, OpenReason>;
@@ -73,7 +82,7 @@ pub trait Source {
     /// The engine discards the result if the call returns after cancellation.
     fn inputs_cancellable(
         &mut self,
-        transaction: HistoricalTransaction,
+        transaction: TransactionIdentity,
         _cancelled: &AtomicBool,
     ) -> Option<Vec<OutPoint>> {
         self.inputs(transaction)
@@ -83,7 +92,7 @@ pub trait Source {
     /// The engine discards the result if the call returns after cancellation.
     fn resolve_cancellable(
         &mut self,
-        spending: HistoricalTransaction,
+        spending: TransactionIdentity,
         input_index: usize,
         previous: OutPoint,
         _cancelled: &AtomicBool,
@@ -94,7 +103,7 @@ pub trait Source {
     /// Sources that expose fetch phases report them before starting the corresponding work.
     fn inputs_with_fetch_progress(
         &mut self,
-        transaction: HistoricalTransaction,
+        transaction: TransactionIdentity,
         cancelled: &AtomicBool,
         _report_fetch: &mut dyn FnMut(FetchPhase),
     ) -> Option<Vec<OutPoint>> {
@@ -104,7 +113,7 @@ pub trait Source {
     /// Sources that expose fetch phases report them before starting the corresponding work.
     fn resolve_with_fetch_progress(
         &mut self,
-        spending: HistoricalTransaction,
+        spending: TransactionIdentity,
         input_index: usize,
         previous: OutPoint,
         cancelled: &AtomicBool,
@@ -117,7 +126,7 @@ pub trait Source {
     /// and stop when cancelled. Implementations may fetch independent data early.
     fn resolve_inputs(
         &mut self,
-        spending: HistoricalTransaction,
+        spending: TransactionIdentity,
         inputs: &[(usize, OutPoint)],
         cancelled: &AtomicBool,
         report: &mut dyn FnMut(InputResolution),
@@ -464,7 +473,12 @@ impl Ancestry {
         progress: &mut InputProgressTracker,
         report_update: &mut impl FnMut(LayerUpdate),
     ) {
-        let spending = self.nodes[index].output.id.transaction;
+        let output = &self.nodes[index].output;
+        let spending = TransactionIdentity {
+            occurrence: output.id.transaction,
+            txid: output.txid,
+            block_height: output.block_height,
+        };
         let mut inputs = match &mut self.nodes[index].inspection {
             Inspection::Inputs(inputs) => std::mem::take(inputs),
             inspection => {

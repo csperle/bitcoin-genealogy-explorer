@@ -1,6 +1,7 @@
 use bitcoin_genealogy_explorer::{
     AddressHistory, AddressHistorySource, Analysis, ChainCutoff, HistoricalTransaction,
     HistoryIssue, HistoryStatus, OpenReason, OutPoint, Output, OutputId, OutputMetadata, Source,
+    TransactionIdentity,
 };
 
 const ADDRESS: &str = "bc1zzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygsjg4mh7";
@@ -48,8 +49,8 @@ struct AncestryFixture {
 }
 
 impl Source for AncestryFixture {
-    fn inputs(&mut self, transaction: HistoricalTransaction) -> Option<Vec<OutPoint>> {
-        assert_eq!(transaction, ROOT.id.transaction);
+    fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
+        assert_eq!(transaction.occurrence, ROOT.id.transaction);
         self.calls += 1;
         Some(vec![OutPoint {
             txid: [2; 32],
@@ -59,7 +60,7 @@ impl Source for AncestryFixture {
 
     fn resolve(
         &mut self,
-        _spending: HistoricalTransaction,
+        _spending: TransactionIdentity,
         _input_index: usize,
         previous: OutPoint,
     ) -> Result<Output, OpenReason> {
