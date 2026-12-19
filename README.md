@@ -34,6 +34,7 @@ cargo test --workspace --locked
 
 - [Produktumfang](docs/SPEC.md#1-ziel-der-anwendung) und [Abnahmekriterien](docs/SPEC.md#17-fachliche-abnahmekriterien)
 - [Offene Punkte](docs/STATUS.md)
+- [Archiv der umgesetzten Features und abgeschlossenen Pläne](docs/archive/)
 - [Technische Entscheidungen](docs/DECISIONS.md#übersicht)
 - [Stack](AGENTS.md#ziel-und-stack), [Arbeitsablauf](AGENTS.md#arbeitsablauf) und [Prüfkommandos](AGENTS.md#testdurchführung)
 
