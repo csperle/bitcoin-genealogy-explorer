@@ -2,7 +2,7 @@
 
 ## Dokumentation
 
-- Lies vor Produktänderungen die offenen Punkte in [STATUS.md](docs/STATUS.md) und die relevanten Abschnitte von [SPEC.md](docs/SPEC.md) samt Abnahmekriterien. Nutze Überschriften, Verweise und gezielte Suche. Lies weitere Quellen in Ausschnitten, erweitere den Kontext bei unklaren Abhängigkeiten und lies Unverändertes nur bei Bedarf erneut.
+- Prüfe vor Produktänderungen selbst oder über die [Anforderungsrecherche](#delegation) die offenen Punkte in [STATUS.md](docs/STATUS.md) und die relevanten Abschnitte von [SPEC.md](docs/SPEC.md) samt Abnahmekriterien. Nutze Überschriften, Verweise und gezielte Suche. Lies weitere Quellen in Ausschnitten, erweitere den Kontext bei unklaren Abhängigkeiten und lies Unverändertes nur bei Bedarf erneut.
 - Schliesse `docs/archive/` bei Suchen und Routineprüfungen aus (`rg -g '!docs/archive/**'`). Lies nur die benötigten Archivabschnitte bei einem Archivauftrag oder einer sonst ungeklärten historischen Frage.
 - Beauftrage als Hauptagent nach jeder Änderung den [documentation_maintainer](.codex/agents/documentation_maintainer.toml) ohne Gesprächshistorie (`fork_turns="none"`), möglichst parallel zum Prüflauf. Übergib Ziel, Diff-Basis, neue Dateien, fachliche Änderungen und technische Entscheidungen samt Begründungen. Falls die Rolle fehlt, nutze einen allgemeinen Agenten mit den Vorgaben der Rollendatei.
 - Prüfe vor Abschluss die fachlichen Änderungen an der Dokumentation, kläre Widersprüche und berücksichtige spätere Korrekturen. Ohne Delegationsmöglichkeit übernimm die Pflege gemäss Rollendatei selbst.
@@ -33,16 +33,43 @@
 2. Kleine, testbare, in sich gekapselte Änderungen implementieren. Neue Funktionen und Fehlerkorrekturen mit Tests absichern.
 3. Nach Änderungen als Hauptagent `cargo fmt --all` ausführen und den [vollständigen Prüflauf](#testdurchführung) beauftragen. Optional `cargo nextest run`, `cargo audit`, `cargo deny check`.
 4. Bei UI-Änderungen die echte App starten, relevante Abläufe bedienen, Screenshots prüfen und Fehler selbstständig korrigieren. Tests wiederholen, bis Akzeptanzkriterien erfüllt sind.
-5. Bei grösseren Änderungen vor dem Abschluss das [Architekturreview](#architekturreview) durchführen.
+5. Prüfe die [fachliche Abnahme](#fachliche-abnahme). Bei grösseren Änderungen vor dem Abschluss das [Architekturreview](#architekturreview) durchführen.
 6. Änderungen zur Prüfung im Arbeitsbaum belassen. Einen Commit erst erstellen, wenn der Benutzer ausdrücklich darum bittet.
 
 Berichte abschliessend kurz über Ergebnis, Prüfungen, relevante Entscheidungen, Reviewbefunde und offene Punkte. Vermeide vollständige Logs und Wiederholungen.
+
+### Delegation
+
+- Der Hauptagent verantwortet Planung, Architektur, Schnittstellen, Integration und Abschluss. Er implementiert Funktionen und Fehlerkorrekturen selbst. Die einzige Ausnahme für delegierte Änderungen am Produktcode sind [mechanische Refactorings](#mechanische-refactorings).
+- Starte die folgenden Rollen ohne Gesprächshistorie (`fork_turns="none"`). Bündle verwandte Fragen, nutze denselben Agenten für passende Folgeaufträge und bearbeite unabhängige Aufgaben möglichst parallel. Übergib nur den nötigen Kontext.
+- Falls eine Rolle fehlt, nutze einen allgemeinen Agenten mit Modell, Aufwand und Anweisungen der Rollendatei. Ohne Delegationsmöglichkeit übernimmt der Hauptagent die Aufgabe selbst.
+- Beauftrage bei umfangreicher oder verteilter Anforderungslage den [requirements_researcher](.codex/agents/requirements_researcher.toml) mit Ziel und Umfang. Kläre Widersprüche und entscheide selbst über die Auslegung.
+
+### Code-Recherche
+
+- Delegiere umfangreiche oder ergebnisoffene Recherchen zu Quellcode, Bibliotheks-APIs und Git-Historie an den [code_researcher](.codex/agents/code_researcher.toml).
+- Nutze die gemeldeten Fundstellen beider Recherche-Rollen. Lies gezielt entscheidende Stellen nach und vermeide doppelte Suchen. Erledige eng begrenzte Recherchen selbst, wenn die Übergabe aufwendiger wäre.
+
+### Mechanische Refactorings
+
+- Delegiere umfangreiche, eindeutig vorgegebene Umformungen ohne Verhaltensänderung an den [refactoring_worker](.codex/agents/refactoring_worker.toml), etwa Umbenennungen, das Verschieben unveränderter Funktionen oder das Anpassen von Importen und Aufrufstellen.
+- Lege Zielzustand, betroffene Symbole und erlaubte Dateien fest. Weise keine parallel bearbeiteten Dateien zu. Übernimm unklare Fälle selbst und prüfe den Diff vor dem Prüflauf auf Vollständigkeit und unverändertes Verhalten.
+
+### Tests schreiben
+
+- Delegiere klar abgrenzbare Testaufgaben an den [test_writer](.codex/agents/test_writer.toml). Gib Schnittstellen, erwartetes Verhalten und die erlaubten reinen Testdateien und Testdaten vor. Weise keine parallel bearbeiteten Dateien zu.
+- Prüfe die Änderungen vor der Integration. Tests in Dateien mit Produktcode und nötige Anpassungen am Produkt übernimmt der Hauptagent selbst.
+
+### Fachliche Abnahme
+
+- Beauftrage bei Produktänderungen nach den Prüfungen den [acceptance_reviewer](.codex/agents/acceptance_reviewer.toml). Übergib Ziel, Kriterien, Diff-Basis, betroffene und neue Dateien sowie aktuelle Prüf- und Sichtbefunde.
+- Kläre Abweichungen und fehlende Nachweise, korrigiere bestätigte Fehler und prüfe betroffene Kriterien erneut. Die abschliessende Bewertung bleibt beim Hauptagenten.
 
 ### Testdurchführung
 
 - Gezielte Einzeltests führt der Hauptagent selbst aus. Für vollständige Prüfungen und [GUI-Läufe](#gui-tests) startet er den [test_runner](.codex/agents/test_runner.toml) ohne Gesprächshistorie (`fork_turns="none"`). Übergib nur Prüfumfang, benötigte Testdaten und GUI-Schritte. Bündle zusammengehörige Läufe.
 - Der Runner führt [scripts/verify.sh --check](scripts/verify.sh) aus. Es prüft die Formatierung ohne Änderungen und führt mit festem Lockfile (`--locked`) `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` und `cargo build --workspace` aus. GUI-Läufe erfolgen bei Bedarf zusätzlich.
-- Der Hauptagent wartet auf den Kurzbericht, übergibt die Bildpfade zur Sichtprüfung, korrigiert Fehler und beauftragt die erneute Prüfung. Vollständige Logs bleiben lokal. Falls die Rolle fehlt, nutze einen allgemeinen Agenten mit Modell, Aufwand und Anweisungen aus der Rollendatei. Ohne Delegationsmöglichkeit führt der Hauptagent die Prüfungen selbst aus.
+- Der Runner analysiert Fehlerursachen und schlägt gezielte Korrekturen vor. Der Hauptagent wartet auf den Kurzbericht, übergibt die Bildpfade zur Sichtprüfung, korrigiert Fehler und beauftragt die erneute Prüfung. Vollständige Logs bleiben lokal. Falls die Rolle fehlt, nutze einen allgemeinen Agenten mit Modell, Aufwand und Anweisungen aus der Rollendatei. Ohne Delegationsmöglichkeit führt der Hauptagent die Prüfungen selbst aus.
 
 ### Architekturreview
 
