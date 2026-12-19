@@ -489,6 +489,7 @@ dependencies = [
  "jiff",
  "num-bigint",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",

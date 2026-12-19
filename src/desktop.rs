@@ -33,7 +33,9 @@ mod output_format;
 mod privacy_notice;
 mod restart_notice;
 mod settings;
+mod status_bar;
 mod theme;
+mod tor_checks;
 
 #[cfg(test)]
 mod tests;
@@ -125,12 +127,14 @@ enum FailedStep {
     Cutoff,
     History,
     Layer(usize),
+    TorCheck,
 }
 
 pub(crate) struct ExplorerApp {
     providers: ProviderCatalog,
     configured_provider: Option<Arc<DataProvider>>,
     network: Option<HttpNetwork>,
+    tor_checks: tor_checks::TorChecks,
     route_id: RouteId,
     next_run: u64,
     unreachable_proxy: Option<(FailedStep, TorSocksEndpoint)>,
@@ -157,6 +161,7 @@ pub(crate) struct ExplorerApp {
 struct DisplayOptions<'a> {
     explorer: Option<BlockExplorer>,
     time_zone: &'a DisplayTimeZone,
+    can_fetch: bool,
 }
 
 impl ExplorerApp {
@@ -177,6 +182,7 @@ impl ExplorerApp {
             providers,
             configured_provider,
             network,
+            tor_checks: tor_checks::TorChecks::default(),
             route_id: RouteId(0),
             next_run: 0,
             unreachable_proxy: None,
@@ -203,6 +209,7 @@ impl ExplorerApp {
         self.history_load.is_running()
             || self.layer_trace.is_running()
             || self.pending_start.is_some()
+            || self.tor_checks.is_running()
     }
 
     fn can_load_history(&self) -> bool {
@@ -210,6 +217,23 @@ impl ExplorerApp {
             && !self.network_busy()
             && self.settings_dialog.is_none()
             && self.configured_provider.is_some()
+            && !self.tor_analysis_blocked()
+    }
+
+    fn tor_endpoint(&self) -> Option<TorSocksEndpoint> {
+        match self.preferences.route {
+            Some(HttpRoute::Tor(endpoint)) => Some(endpoint),
+            _ => None,
+        }
+    }
+
+    fn tor_analysis_blocked(&self) -> bool {
+        self.tor_endpoint()
+            .is_some_and(|endpoint| self.tor_checks.is_blocked(endpoint))
+    }
+
+    fn allows_fetch(&self, route: Option<RouteId>) -> bool {
+        self.route_is_current(route) && (route.is_none() || !self.tor_analysis_blocked())
     }
 
     fn route_is_current(&self, route: Option<RouteId>) -> bool {
@@ -265,7 +289,7 @@ impl ExplorerApp {
     }
 
     fn uses_tor(&self) -> bool {
-        matches!(self.preferences.route, Some(HttpRoute::Tor(_)))
+        self.tor_endpoint().is_some()
     }
 
     fn show_start_confirmation(&mut self, ui: &egui::Ui) {
@@ -311,12 +335,20 @@ impl ExplorerApp {
 
     fn show_settings(&mut self, ui: &egui::Ui) {
         let busy = self.network_busy();
+        let can_check_tor = !busy && self.uses_tor() && self.network.is_some();
         let Some(dialog) = &mut self.settings_dialog else {
             return;
         };
-        match dialog.show(ui, self.time_zone.label(), busy) {
+        match dialog.show(
+            ui,
+            self.time_zone.label(),
+            busy,
+            can_check_tor,
+            &self.preferences,
+        ) {
             settings::Action::KeepOpen => return,
             settings::Action::Cancel => {}
+            settings::Action::CheckTor => self.start_tor_check(ui.ctx()),
             settings::Action::Apply(draft) => {
                 if let Err(error) = self.apply_settings(draft) {
                     if let Some(dialog) = &mut self.settings_dialog {
@@ -329,6 +361,23 @@ impl ExplorerApp {
         }
         self.settings_dialog = None;
         ui.ctx().request_repaint();
+    }
+
+    fn start_tor_check(&mut self, context: &egui::Context) {
+        if self.network_busy() {
+            return;
+        }
+        if let (Some(endpoint), Some(network)) = (self.tor_endpoint(), self.network.clone()) {
+            if matches!(self.unreachable_proxy, Some((FailedStep::TorCheck, _))) {
+                self.unreachable_proxy = None;
+            }
+            self.tor_checks.start(
+                self.route_id,
+                endpoint,
+                move || network.check_tor(),
+                context.clone(),
+            );
+        }
     }
 
     fn apply_settings(&mut self, mut draft: AppSettings) -> Result<(), ProviderSelectionError> {
@@ -395,7 +444,7 @@ impl ExplorerApp {
             route,
             ..
         } = pending;
-        if !self.route_is_current(route) || self.network_busy() || !self.history_load.can_start() {
+        if !self.allows_fetch(route) || self.network_busy() || !self.history_load.can_start() {
             return;
         }
         let id = RunId {
@@ -499,7 +548,7 @@ impl ExplorerApp {
         let Some(run) = self
             .run
             .as_ref()
-            .filter(|run| self.route_is_current(run.id.route))
+            .filter(|run| self.allows_fetch(run.id.route))
         else {
             return;
         };
@@ -577,6 +626,7 @@ impl ExplorerApp {
             FailedStep::Cutoff => "Stichtagsermittlung".to_owned(),
             FailedStep::History => "Historienabruf".to_owned(),
             FailedStep::Layer(layer) => format!("Layer {layer}"),
+            FailedStep::TorCheck => "Tor-Prüfung".to_owned(),
         };
         let endpoint = endpoint.socket_addr();
         let hint = if endpoint.ip().is_loopback() {
@@ -722,7 +772,7 @@ impl ExplorerApp {
                     + 2.0 * ui.spacing().item_spacing.y
                     + icon_gap;
                 let available_height = ui.available_height();
-                let icon_size = (available_height - text_height - 8.0).clamp(40.0, 144.0);
+                let icon_size = (available_height - text_height - 4.0).clamp(40.0, 144.0);
                 let top_space = (available_height - text_height - icon_size).max(0.0) / 2.0;
 
                 ui.add_space(top_space);
@@ -816,11 +866,43 @@ fn show_history_progress(
 impl eframe::App for ExplorerApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         theme::apply(ui);
+        self.poll_history(ui.ctx());
+        self.poll_layer(ui.ctx());
+        if let Some(report) = self.tor_checks.poll(self.route_id)
+            && let Some(endpoint) = report.unreachable_proxy
+        {
+            self.unreachable_proxy = Some((FailedStep::TorCheck, endpoint));
+        }
+        if self.uses_tor()
+            && (self.history_load.is_running()
+                || self.layer_trace.is_running()
+                || self.tor_checks.is_running())
+        {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(50));
+        }
+        let open_settings = status_bar::show(
+            ui,
+            self.network.as_ref().and_then(HttpNetwork::socks_status),
+            self.tor_endpoint()
+                .map(|endpoint| self.tor_checks.status(endpoint)),
+            self.tor_analysis_blocked(),
+        );
+        if open_settings && self.pending_start.is_none() {
+            self.open_settings();
+        }
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::BACKGROUND).inner_margin(14))
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::BACKGROUND)
+                    .inner_margin(egui::Margin {
+                        left: 14,
+                        right: 14,
+                        top: 14,
+                        bottom: 2,
+                    }),
+            )
             .show(ui, |ui| {
-                self.poll_history(ui.ctx());
-                self.poll_layer(ui.ctx());
                 let source = self.source_status();
                 let wide_header = ui.available_width() >= 720.0;
                 ui.horizontal(|ui| {
@@ -856,6 +938,11 @@ impl eframe::App for ExplorerApp {
                         .run
                         .as_ref()
                         .and_then(|run| (!run.example).then_some(self.preferences.block_explorer));
+                    let can_fetch = !self.network_busy()
+                        && self
+                            .run
+                            .as_ref()
+                            .is_some_and(|run| self.allows_fetch(run.id.route));
                     let requested_layer = analysis_view::show(
                         ui,
                         analysis,
@@ -866,6 +953,7 @@ impl eframe::App for ExplorerApp {
                         DisplayOptions {
                             explorer,
                             time_zone: &self.time_zone,
+                            can_fetch,
                         },
                     );
                     if let Some(layer) = requested_layer {

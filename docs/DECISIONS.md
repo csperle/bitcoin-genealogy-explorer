@@ -32,13 +32,13 @@ Der [HTTP-Transport](../src/esplora/http_transport.rs) verwendet eine konfigurie
 
 ### Tor- und LAN-Transport
 
-Der [Desktop-Einstieg](../src/main.rs) verdrahtet den [Anbieterkatalog](../src/data_provider.rs) mit der Factory für `HttpNetwork`. Jede neu übernommene Route erhält einen eigenen reqwest-Client samt Pool und Tokio-Laufzeit. Beim Wechsel des externen Anbieters am selben SOCKS-Endpunkt bleibt dieser Netzwerkzugang erhalten. Die Basis-URL und Drosselung liegen im [Esplora-Transport](../src/esplora/http_transport.rs), der den Netzwerkzugang mit der späteren Tor-Prüfung teilen kann. Beim Start wird der direkte Zugang für Blockstream eingerichtet. Ein Abruf setzt den Analysestart voraus.
+Der [Desktop-Einstieg](../src/main.rs) verdrahtet den [Anbieterkatalog](../src/data_provider.rs) mit der Factory für `HttpNetwork`. Jede neu übernommene Route erhält einen eigenen reqwest-Client samt Pool und Tokio-Laufzeit. Beim Wechsel des externen Anbieters am selben SOCKS-Endpunkt bleibt dieser Netzwerkzugang erhalten. Die Basis-URL und Drosselung liegen im [Esplora-Transport](../src/esplora/http_transport.rs). Die [Tor-Prüfung](../src/esplora/http_transport/tor_check.rs) verwendet denselben Netzwerkzugang mit einer fest vorgegebenen HTTPS-URL. Beim Start wird der direkte Zugang für Blockstream eingerichtet. Abfragen erfolgen nach einer Benutzeraktion.
 
 Die [Adressregeln der Route](TOR-PLAN.md#21-adressen-und-http-client) verwenden kanonische Werte für Tor-SOCKS und LAN-API. Der Tor-Client setzt nach `ClientBuilder::no_proxy()` genau einen expliziten `Proxy::all` mit `socks5h`. Direkte Clients ignorieren Umgebungsproxies. Ein eigenes numerisches privates Ziel aktiviert die an diese Esplora-URL gebundene LAN-Route. Diese Route und Tor verweigern lokale DNS-Auflösung. Alle Routen sperren Redirects und lassen Rustls Zertifikatskette und Zielnamen prüfen.
 
 ### Beobachtungen für die SOCKS-Statusanzeige
 
-Die [Transporttests](../src/esplora/http_transport/route_tests.rs) mit reqwest 0.13.5 zeigen folgende Grenzen für die [geplante Statuszeile](TOR-PLAN.md#3-statuszeile).
+Die [Transporttests](../src/esplora/http_transport/route_tests.rs) mit reqwest 0.13.5 zeigen folgende Grenzen für die [Statuszeile](TOR-PLAN.md#3-statuszeile).
 
 | Beobachtung | Befund |
 | --- | --- |
@@ -48,7 +48,11 @@ Die [Transporttests](../src/esplora/http_transport/route_tests.rs) mit reqwest 0
 
 Die Desktop-Fehlermeldung für einen unerreichbaren SOCKS-Endpunkt erfordert einen eindeutigen Fehler des TCP-Verbindungsaufbaus. Der Transport prüft in der gebundenen reqwest/hyper-util-Version, ob die Fehlerkette den fehlgeschlagenen Verbindungsaufbau zum numerischen Proxy meldet. Der SOCKS-Fehler unterscheidet diese Phase von der Aushandlung, reicht den zugrunde liegenden Betriebssystemfehler jedoch nicht über `Error::source` weiter. SOCKS-Zielabweisung, TLS-Fehler und mehrdeutige Timeouts lösen diese Meldung nicht aus. Der Worker meldet den beobachteten Endpunkt mit dem Abschluss des betroffenen Auftrags.
 
-Für die spätere Statuszeile muss der Transport die Beobachtung vor der bestehenden Abbildung auf `TransportError` erfassen. Die Auswertung am Gruppenende verwendet die Beobachtung je Anfrage nach einem möglichen Retry. Abgebrochene Gruppen publizieren keinen neuen Zustand. [Gruppenregeln](TOR-PLAN.md#3-statuszeile)
+Der Transport erfasst die Beobachtung vor der Abbildung auf `TransportError`. Jede Abrufgruppe kombiniert die endgültigen Beobachtungen ihrer Anfragen nach möglichen Wiederholungen. Die Route publiziert den neuen [SOCKS-Zustand](../src/esplora/http_transport/socks_status.rs) bei Abschluss der Gruppe und verwirft die Beobachtungen abgebrochener Gruppen. Die Desktop-App liest einen Zustandswert und zeichnet die Statuszeile bei aktivem Auftrag regelmässig neu. [Gruppenregeln](TOR-PLAN.md#3-statuszeile)
+
+### Prüfergebnis und Analysesperre
+
+Der [Prüfworker](../src/desktop/tor_checks.rs) liefert ein typisiertes Ergebnis zur beim Start gebundenen Routenkennung. Die Prüfung behandelt eine strikte boolesche `IsTor`-Antwort, begrenzt den gelesenen Antwortkörper und verwirft HTTP- und Lesefehler als Prüffehler. Der Desktop speichert Ergebnis und Sperre pro kanonischem SOCKS-Endpunkt getrennt vom Verbindungszustand der Route. Die Startsperre gilt bis zur Fertigmeldung. Der Desktop prüft die Routenkennung und die Analysesperre bei der Auftragsübergabe für Historie und Layer. [Prüfregeln](TOR-PLAN.md#31-manuelle-tor-prüfung) · [Anbieterbindung pro Lauf](#anbieterbindung-pro-lauf)
 
 ### Parallelabruf und Drosselung
 

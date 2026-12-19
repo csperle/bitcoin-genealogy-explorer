@@ -8,7 +8,10 @@ mod response;
 
 pub use ancestry_source::EsploraInputSource;
 pub use client::{Transport, TransportError};
-pub use http_transport::{HttpNetwork, HttpRoute, HttpTransport, LanApiEndpoint, TorSocksEndpoint};
+pub use http_transport::{
+    HttpNetwork, HttpRoute, HttpTransport, LanApiEndpoint, SocksStatus, TorCheckOutcome,
+    TorCheckReport, TorSocksEndpoint,
+};
 
 use std::sync::atomic::AtomicBool;
 

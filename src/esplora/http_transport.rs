@@ -30,6 +30,20 @@ const SERIAL_INTERVAL: Duration = Duration::from_millis(500);
 
 type ResponseBody = Result<Vec<u8>, TransportError>;
 
+mod socks_status;
+mod tor_check;
+
+pub use socks_status::SocksStatus;
+pub use tor_check::{TorCheckOutcome, TorCheckReport};
+
+use socks_status::{ResponsePhase, SocksObservations};
+
+struct RequestResult {
+    body: ResponseBody,
+    cooldown: Option<Duration>,
+    phase: ResponsePhase,
+}
+
 #[derive(Default)]
 struct RequestPace {
     serial: bool,
@@ -110,11 +124,16 @@ pub struct HttpNetwork {
     route: HttpRoute,
     client: Client,
     runtime: Arc<runtime::Runtime>,
+    socks: Arc<SocksObservations>,
 }
 
 impl HttpNetwork {
     pub fn new(route: HttpRoute, request_timeout: Duration) -> io::Result<Self> {
-        let builder = client_builder(request_timeout).no_proxy();
+        Self::with_builder(route, client_builder(request_timeout))
+    }
+
+    fn with_builder(route: HttpRoute, builder: ClientBuilder) -> io::Result<Self> {
+        let builder = builder.no_proxy();
         let builder = match &route {
             HttpRoute::Direct => builder,
             HttpRoute::Lan(_) => builder.dns_resolver(RejectLocalDns),
@@ -132,12 +151,18 @@ impl HttpNetwork {
             route,
             client,
             runtime: Arc::new(runtime),
+            socks: Arc::default(),
         })
     }
 
     /// Returns the route bound to this HTTP client.
     pub fn route(&self) -> &HttpRoute {
         &self.route
+    }
+
+    /// Returns a snapshot of this route's connection observations.
+    pub fn socks_status(&self) -> Option<SocksStatus> {
+        matches!(self.route, HttpRoute::Tor(_)).then(|| self.socks.status())
     }
 
     /// Uses the shared network with Esplora-specific API URL and throttling state.
@@ -212,7 +237,7 @@ impl HttpTransport {
         self.base_url.as_str()
     }
 
-    async fn read_response(&self, path: &str) -> (ResponseBody, Option<Duration>) {
+    async fn read_response(&self, path: &str) -> RequestResult {
         let mut url = self.base_url.clone();
         let base_path = self.base_url.path().trim_end_matches('/');
         url.set_path(&format!("{base_path}/{}", path.trim_start_matches('/')));
@@ -222,7 +247,11 @@ impl HttpTransport {
                 if matches!(self.network.route, HttpRoute::Tor(_)) && proxy_tcp_failed(&error) {
                     self.proxy_unreachable.store(true, Ordering::Relaxed);
                 }
-                return (Err(TransportError::Unavailable), None);
+                return RequestResult {
+                    body: Err(TransportError::Unavailable),
+                    cooldown: None,
+                    phase: observe_error(&error),
+                };
             }
         };
         let status = response.status();
@@ -236,20 +265,29 @@ impl HttpTransport {
                 StatusCode::SERVICE_UNAVAILABLE => retry,
                 _ => None,
             };
-            return (Err(TransportError::HttpStatus(status.as_u16())), cooldown);
+            return RequestResult {
+                body: Err(TransportError::HttpStatus(status.as_u16())),
+                cooldown,
+                phase: ResponsePhase::Responded,
+            };
         }
         let body = response
             .bytes()
             .await
             .map(|bytes| bytes.to_vec())
             .map_err(|_| TransportError::Unavailable);
-        (body, None)
+        RequestResult {
+            body,
+            cooldown: None,
+            phase: ResponsePhase::Responded,
+        }
     }
 
     async fn read_many(
         &self,
         paths: &[String],
         pace: &mut RequestPace,
+        cancelled: &AtomicBool,
         report: &mut dyn FnMut(ResponseBody) -> bool,
     ) {
         let mut paths = paths.iter();
@@ -262,23 +300,28 @@ impl HttpTransport {
                 .map(|path| (path, Some(Box::pin(self.read_response(path))), None))
                 .collect::<Vec<_>>();
             wait_for_pace(pace).await;
+            let group =
+                matches!(self.network.route, HttpRoute::Tor(_)).then(|| self.network.socks.begin());
+            let mut phase = ResponsePhase::Unknown;
+            let mut completed = true;
+            let mut keep_going = true;
             for index in 0..slots.len() {
                 poll_fn(|cx| {
                     for (_, pending, ready) in &mut slots[index..] {
                         if let Some(request) = pending
-                            && let Poll::Ready((body, cooldown)) = request.as_mut().poll(cx)
+                            && let Poll::Ready(result) = request.as_mut().poll(cx)
                         {
-                            if let Some(delay) = cooldown {
+                            if let Some(delay) = result.cooldown {
                                 pace.serial = true;
                                 pace.pause(delay.max(SERIAL_INTERVAL));
                             }
-                            *ready = Some((body, cooldown.is_some()));
+                            *ready = Some(result);
                             *pending = None;
                         }
                     }
                     match &slots[index].2 {
-                        Some((_, false)) => Poll::Ready(()),
-                        Some((_, true))
+                        Some(result) if result.cooldown.is_none() => Poll::Ready(()),
+                        Some(_)
                             if slots[index..]
                                 .iter()
                                 .all(|(_, pending, _)| pending.is_none()) =>
@@ -291,19 +334,42 @@ impl HttpTransport {
                 .await;
 
                 // A retry is ready only once the other in-flight requests have finished.
-                let (mut body, retry) = slots[index].2.take().expect("completed response");
-                if retry {
+                let mut result = slots[index].2.take().expect("completed response");
+                if result.cooldown.is_some() {
                     wait_for_pace(pace).await;
-                    let (retried, cooldown) = self.read_response(slots[index].0).await;
-                    body = retried;
-                    pace.pause(cooldown.unwrap_or(SERIAL_INTERVAL).max(SERIAL_INTERVAL));
+                    result = self.read_response(slots[index].0).await;
+                    pace.pause(
+                        result
+                            .cooldown
+                            .unwrap_or(SERIAL_INTERVAL)
+                            .max(SERIAL_INTERVAL),
+                    );
                 } else if pace.serial {
                     pace.pause(SERIAL_INTERVAL);
                 }
 
-                if !report(body) {
-                    return;
+                phase = phase.max(result.phase);
+                if !report(result.body) {
+                    keep_going = false;
+                    // The consumer can stop on a failed result. Count any neighbours
+                    // that already settled but discard the group if work is dropped.
+                    completed = slots[index + 1..].iter().all(|(_, _, ready)| {
+                        ready.as_ref().is_some_and(|result| {
+                            phase = phase.max(result.phase);
+                            result.cooldown.is_none()
+                        })
+                    });
+                    break;
                 }
+            }
+            if completed
+                && !cancelled.load(Ordering::Relaxed)
+                && let Some(group) = group
+            {
+                group.finish(phase);
+            }
+            if !keep_going {
+                return;
             }
         }
     }
@@ -349,7 +415,7 @@ impl Transport for HttpTransport {
         };
         self.network.runtime.block_on(async {
             let mut report_active = |body| !cancelled.load(Ordering::Relaxed) && report(body);
-            let mut batch = pin!(self.read_many(paths, &mut pace, &mut report_active));
+            let mut batch = pin!(self.read_many(paths, &mut pace, cancelled, &mut report_active));
             // Dropping the batch cancels its in-flight requests and any cooldown wait.
             while !cancelled.load(Ordering::Relaxed) {
                 if time::timeout(CANCEL_INTERVAL, batch.as_mut()).await.is_ok() {
@@ -426,6 +492,14 @@ fn parse_tor_api_url(base_url: &str) -> io::Result<Url> {
         ));
     }
     Ok(url)
+}
+
+fn observe_error(error: &reqwest::Error) -> ResponsePhase {
+    if error.is_connect() {
+        ResponsePhase::ConnectFailed
+    } else {
+        ResponsePhase::Unknown
+    }
 }
 
 fn proxy_tcp_failed(error: &reqwest::Error) -> bool {

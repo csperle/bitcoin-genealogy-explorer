@@ -445,6 +445,8 @@ Unter «Einstellungen / API-Abrufe» übernimmt der Benutzer für die Sitzung ei
 
 Eine ungültige Eingabe lässt die bisherige Einstellung bestehen. «Übernehmen» validiert die [Adressregeln](TOR-PLAN.md#21-adressen-und-http-client) ohne Netzwerkabruf. Stichtag, Historie, Layer-Schritte und erneute Abrufe bleiben an Anbieter und Route des [Online-Laufs](#9-einzelne-analyseläufe) gebunden. Ein Anbieterwechsel auf derselben Route gilt ab dem nächsten Lauf. Ein Routenwechsel setzt den Abschluss ausstehender Aufträge voraus und lässt den bisherigen Graphen samt Auswahl sichtbar. Weitere Abrufe für diesen Online-Graphen erfordern einen bestätigten neuen Lauf. Ein eindeutig unerreichbarer SOCKS-Endpunkt wird mit Adresse, Port und Zugang zu den Einstellungen angezeigt. [Umsetzungsstand](STATUS.md#tor-paket-2)
 
+Die [Statuszeile](TOR-PLAN.md#3-statuszeile) zeigt rechts die SOCKS-LED mit Tooltip und zugänglichem Namen. Im Tor-Modus stehen daneben das Ergebnis der [freiwilligen Tor-Prüfung](TOR-PLAN.md#31-manuelle-tor-prüfung) und gegebenenfalls die Analysesperre. «Tor-Verbindung prüfen» verwendet die übernommene Tor-Route ohne Analysedaten. Prüfung und Analyse schliessen sich bei ausstehenden Aufträgen aus. Ein negativer Befund sperrt weitere Online-Abrufe über den kanonischen SOCKS-Endpunkt in dieser Sitzung, bis eine erfolgreiche Wiederholungsprüfung ihn freigibt. Prüffehler erhalten die bestehende Sperre. [Umsetzungsstand](STATUS.md#tor-paket-3)
+
 «Blockchain-Explorer» ist eine eigene Auswahl in den Einstellungen. mempool.space ist der Standard und der einzige angebotene Explorer. Die Auswahl gilt nach «Übernehmen» für [Explorer-Links](#62-interaktionsmöglichkeiten) der laufenden Programmsitzung, auch im bereits geöffneten Lauf.
 
 ## 15. Datenschutz
@@ -541,6 +543,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Wechsel des Datenanbieters in den Einstellungen während eines Laufs | Der aktuelle Lauf verwendet seinen bisherigen Anbieter auch beim Fortsetzen. Der nächste neu gestartete Online-Lauf verwendet den neu eingestellten Anbieter innerhalb derselben Programmsitzung |
 | Eigene Esplora-URL für direkte Abrufe | Eine gültige öffentliche Esplora-URL oder eine URL mit privater LAN-IP wird übernommen. Eine ungültige URL wird im Dialog beanstandet. |
 | Eigene Esplora-URL für Abrufe über Tor | Die App akzeptiert ein externes Ziel und lehnt eine LAN-IP ab. |
+| Negative Tor-Prüfung, Timeout und erfolgreiche Wiederholung | Die Statuszeile zeigt Befund und Sperre. Start, erneuter Abruf und Fortsetzen sind gesperrt. Der Timeout erhält die Sperre auch nach Rückkehr zum selben Endpunkt. Die erfolgreiche Wiederholung gibt ihn frei. |
 | Erste Online-Analyse mit einem Anbieter je Verbindungsart | Der Datenschutzhinweis nennt den Anbieter und erscheint vor der ersten Datenübermittlung. Bei direkter Verbindung weist er auch auf die sichtbare IP-Adresse hin. |
 | Explorer-Auswahl und Output-Details | Die Einstellungen zeigen mempool.space als Standard. Ein Mainnet-Output mit eindeutiger TXID bietet getrennte Links zur Transaktion und zu ihrem Block. Bei Offline-Beispieldaten erscheint ein Hinweis |
 | Netzunterbrechung während einer Programmsitzung | Bereits ermittelte Daten sind untersuchbar. Fehlende Netzwerkdaten bleiben als offen erkennbar |

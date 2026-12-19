@@ -5,6 +5,10 @@ use std::{
     sync::mpsc,
 };
 
+use rustls::{
+    ServerConfig, ServerConnection, StreamOwned,
+    pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
+};
 use serde_json::{Value, json};
 
 use super::*;
@@ -243,6 +247,10 @@ fn requests_from_parallel_batch_and_retry_stay_on_tor() {
             });
             assert_eq!(results, vec![Ok(b"ok".to_vec()); 3]);
             assert_eq!(transport.batch_size(), 1);
+            assert_eq!(
+                transport.network.socks_status(),
+                Some(SocksStatus::Responded)
+            );
         },
     );
 }
@@ -250,8 +258,13 @@ fn requests_from_parallel_batch_and_retry_stay_on_tor() {
 #[test]
 fn reqwest_distinguishes_connection_errors_and_response_headers_over_socks() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let transport = tor_transport(&listener);
-    let url = transport.base_url.clone();
+    let mut transport = HttpNetwork::new(
+        HttpRoute::Tor(endpoint(&listener)),
+        Duration::from_millis(350),
+    )
+    .unwrap()
+    .esplora(&format!("http://{API_HOST}/api"))
+    .unwrap();
     let (finished, wait) = mpsc::channel();
     serve(
         listener,
@@ -269,49 +282,36 @@ fn reqwest_distinguishes_connection_errors_and_response_headers_over_socks() {
             wait.recv_timeout(TIMEOUT).unwrap();
         },
         || {
-            transport.network.runtime.block_on(async {
-                let response = transport
-                    .network
-                    .client
-                    .get(url.clone())
-                    .timeout(TIMEOUT)
-                    .send()
-                    .await
-                    .unwrap();
-                assert_eq!(response.status(), StatusCode::NOT_FOUND);
-                response.bytes().await.unwrap();
-
-                let response = transport
-                    .network
-                    .client
-                    .get(url.clone())
-                    .timeout(Duration::from_millis(250))
-                    .send()
-                    .await
-                    .unwrap();
-                assert_eq!(response.status(), StatusCode::OK);
-                let error = response.bytes().await.unwrap_err();
-                assert!(error.is_timeout());
-                assert!(!error.is_connect());
-            });
+            assert_eq!(
+                transport.network.socks_status(),
+                Some(SocksStatus::Unchecked)
+            );
+            assert_eq!(transport.get(""), Err(TransportError::HttpStatus(404)));
+            assert_eq!(
+                transport.network.socks_status(),
+                Some(SocksStatus::Responded)
+            );
+            assert_eq!(transport.get(""), Err(TransportError::Unavailable));
+            assert_eq!(
+                transport.network.socks_status(),
+                Some(SocksStatus::Responded)
+            );
             finished.send(()).unwrap();
         },
     );
 
-    let error = transport
-        .network
-        .runtime
-        .block_on(async { transport.network.client.get(url).send().await })
-        .unwrap_err();
-    assert!(error.is_connect());
-    assert!(!error.is_timeout());
-    assert!(proxy_tcp_failed(&error));
+    assert_eq!(transport.get(""), Err(TransportError::Unavailable));
+    assert_eq!(
+        transport.network.socks_status(),
+        Some(SocksStatus::ConnectFailed)
+    );
+    assert!(transport.take_unreachable_proxy().is_some());
 }
 
 #[test]
 fn https_sends_the_hostname_to_socks_and_reports_tls_failure_as_connect_error() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let transport = HttpTransport::via_tor(
+    let mut transport = HttpTransport::via_tor(
         &format!("https://{API_HOST}/api/"),
         endpoint(&listener),
         TIMEOUT,
@@ -336,21 +336,12 @@ fn https_sends_the_hostname_to_socks_and_reports_tls_failure_as_connect_error() 
             stream.write_all(&[21, 3, 3, 0, 2, 2, 40]).unwrap();
         },
         || {
-            let error = transport
-                .network
-                .runtime
-                .block_on(async {
-                    transport
-                        .network
-                        .client
-                        .get(transport.base_url.clone())
-                        .send()
-                        .await
-                })
-                .unwrap_err();
-            assert!(error.is_connect());
-            assert!(!error.is_timeout());
-            assert!(!proxy_tcp_failed(&error));
+            assert_eq!(transport.get(""), Err(TransportError::Unavailable));
+            assert_eq!(
+                transport.network.socks_status(),
+                Some(SocksStatus::ConnectFailed)
+            );
+            assert_eq!(transport.take_unreachable_proxy(), None);
         },
     );
 }
@@ -390,7 +381,13 @@ fn socks_rejecting_target_also_reports_connect_error() {
 #[test]
 fn timeout_before_headers_can_be_ambiguous() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let transport = tor_transport(&listener);
+    let mut transport = HttpNetwork::new(
+        HttpRoute::Tor(endpoint(&listener)),
+        Duration::from_millis(350),
+    )
+    .unwrap()
+    .esplora(&format!("http://{API_HOST}/api"))
+    .unwrap();
     let (finished, wait) = mpsc::channel();
     serve(
         listener,
@@ -401,21 +398,9 @@ fn timeout_before_headers_can_be_ambiguous() {
             wait.recv_timeout(TIMEOUT).unwrap();
         },
         || {
-            let error = transport
-                .network
-                .runtime
-                .block_on(async {
-                    transport
-                        .network
-                        .client
-                        .get(transport.base_url.clone())
-                        .timeout(Duration::from_millis(250))
-                        .send()
-                        .await
-                })
-                .unwrap_err();
-            assert!(error.is_timeout());
-            assert!(!error.is_connect());
+            assert_eq!(transport.get(""), Err(TransportError::Unavailable));
+            assert_eq!(transport.network.socks_status(), Some(SocksStatus::Unknown));
+            assert_eq!(transport.take_unreachable_proxy(), None);
             finished.send(()).unwrap();
         },
     );
@@ -575,17 +560,21 @@ fn socks_handshake(stream: &mut TcpStream, port: u16) {
 }
 
 fn read_socks_target(stream: &mut TcpStream, port: u16) {
+    read_named_socks_target(stream, API_HOST, port);
+}
+
+fn read_named_socks_target(stream: &mut TcpStream, hostname: &str, port: u16) {
     let mut greeting = [0; 3];
     stream.read_exact(&mut greeting).unwrap();
     assert_eq!(greeting, [5, 1, 0]);
     stream.write_all(&[5, 0]).unwrap();
     let mut header = [0; 5];
     stream.read_exact(&mut header).unwrap();
-    assert_eq!(header, [5, 1, 0, 3, API_HOST.len() as u8]);
-    let mut target = vec![0; API_HOST.len() + 2];
+    assert_eq!(header, [5, 1, 0, 3, hostname.len() as u8]);
+    let mut target = vec![0; hostname.len() + 2];
     stream.read_exact(&mut target).unwrap();
-    assert_eq!(&target[..API_HOST.len()], API_HOST.as_bytes());
-    assert_eq!(&target[API_HOST.len()..], &port.to_be_bytes());
+    assert_eq!(&target[..hostname.len()], hostname.as_bytes());
+    assert_eq!(&target[hostname.len()..], &port.to_be_bytes());
 }
 
 fn request_line(mut stream: &TcpStream) -> String {
@@ -623,4 +612,231 @@ fn throttle(stream: &mut TcpStream) {
     stream
         .write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
         .unwrap();
+}
+
+#[test]
+fn connect_failure_wins_over_http_response_in_either_batch_order() {
+    for reject_first in [false, true] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut transport = tor_transport(&listener);
+        serve(
+            listener,
+            move |listener| {
+                for reject in [reject_first, !reject_first] {
+                    let mut stream = accept(listener);
+                    read_socks_target(&mut stream, 80);
+                    if reject {
+                        stream.write_all(&[5, 4, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
+                    } else {
+                        stream.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0]).unwrap();
+                        request_line(&stream);
+                        reply_ok(&mut stream);
+                    }
+                }
+            },
+            || {
+                let mut results = Vec::new();
+                let paths = ["tx/a", "tx/b"].map(str::to_owned);
+                transport.get_many_cancellable(&paths, &AtomicBool::new(false), &mut |result| {
+                    results.push(result);
+                    true
+                });
+                assert!(results.contains(&Ok(b"ok".to_vec())));
+                assert!(results.contains(&Err(TransportError::Unavailable)));
+                assert_eq!(
+                    transport.network.socks_status(),
+                    Some(SocksStatus::ConnectFailed)
+                );
+                assert_eq!(transport.take_unreachable_proxy(), None);
+            },
+        );
+    }
+}
+
+#[test]
+fn a_retry_replaces_the_original_http_response_in_the_observation() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut transport = tor_transport(&listener);
+    serve(
+        listener,
+        |listener| {
+            let mut first = accept(listener);
+            socks_handshake(&mut first, 80);
+            request_line(&first);
+            throttle(&mut first);
+            let mut retry = accept(listener);
+            read_socks_target(&mut retry, 80);
+            retry.write_all(&[5, 4, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
+        },
+        || {
+            assert_eq!(transport.get("tx/a"), Err(TransportError::Unavailable));
+            assert_eq!(
+                transport.network.socks_status(),
+                Some(SocksStatus::ConnectFailed)
+            );
+        },
+    );
+}
+
+#[test]
+fn cancelled_group_keeps_the_last_published_observation() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut transport = tor_transport(&listener);
+    let network = transport.network.clone();
+    let cancelled = &AtomicBool::new(false);
+    serve(
+        listener,
+        |listener| {
+            let mut stream = accept(listener);
+            socks_handshake(&mut stream, 80);
+            request_line(&stream);
+            reply_ok(&mut stream);
+            let mut stream = accept(listener);
+            read_socks_target(&mut stream, 80);
+            stream.write_all(&[5, 4, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
+            let mut held = accept(listener);
+            socks_handshake(&mut held, 80);
+            request_line(&held);
+            assert_eq!(network.socks_status(), Some(SocksStatus::Responded));
+            cancelled.store(true, Ordering::Relaxed);
+        },
+        || {
+            assert_eq!(transport.get("first"), Ok(b"ok".to_vec()));
+            transport.get_many_cancellable(
+                &["second".to_owned(), "third".to_owned()],
+                cancelled,
+                &mut |_| true,
+            );
+            assert_eq!(
+                transport.network.socks_status(),
+                Some(SocksStatus::Responded)
+            );
+        },
+    );
+}
+
+#[test]
+fn tor_check_uses_https_get_through_the_shared_socks_route() {
+    const CA: &[u8] = include_bytes!("../../../tests/fixtures/tor-check/ca.pem");
+    const CERT: &[u8] = include_bytes!("../../../tests/fixtures/tor-check/server.pem");
+    const KEY: &[u8] = include_bytes!("../../../tests/fixtures/tor-check/server-key.pem");
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let socks = endpoint(&listener);
+    let network = HttpNetwork::with_builder(
+        HttpRoute::Tor(socks),
+        client_builder(Duration::from_millis(800))
+            .tls_certs_only([reqwest::Certificate::from_pem(CA).unwrap()]),
+    )
+    .unwrap();
+    let transport = network
+        .esplora(&format!("http://{API_HOST}/private-api-path"))
+        .unwrap();
+    let server = Arc::new(
+        ServerConfig::builder_with_provider(
+            Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+        )
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from_pem_slice(CERT).unwrap()],
+            PrivateKeyDer::from_pem_slice(KEY).unwrap(),
+        )
+        .unwrap(),
+    );
+    let cases = [
+        (
+            "200 OK",
+            r#"{"IsTor":true,"IP":"192.0.2.5"}"#,
+            TorCheckOutcome::Recognized,
+        ),
+        (
+            "200 OK",
+            r#"{"IsTor":false}"#,
+            TorCheckOutcome::NotRecognized,
+        ),
+        ("200 OK", r#"{"IsTor":"true"}"#, TorCheckOutcome::Failed),
+        (
+            "503 Service Unavailable",
+            r#"{"IsTor":true}"#,
+            TorCheckOutcome::Failed,
+        ),
+        ("302 Found", r#"{"IsTor":true}"#, TorCheckOutcome::Failed),
+    ];
+    let (timed_out, wait) = mpsc::channel();
+    let observed = network.clone();
+    serve(
+        listener,
+        move |listener| {
+            for (status, body, _) in cases {
+                let mut stream = accept(listener);
+                read_named_socks_target(&mut stream, "check.torproject.org", 443);
+                assert!(matches!(
+                    observed.socks_status(),
+                    Some(SocksStatus::Connecting | SocksStatus::Responded)
+                ));
+                stream.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0]).unwrap();
+                let mut tls =
+                    StreamOwned::new(ServerConnection::new(Arc::clone(&server)).unwrap(), stream);
+                let mut request = BufReader::new(&mut tls);
+                let mut line = String::new();
+                request.read_line(&mut line).unwrap();
+                assert_eq!(line, "GET /api/ip HTTP/1.1\r\n");
+                let mut host_seen = false;
+                loop {
+                    line.clear();
+                    assert_ne!(request.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    let header = line.to_ascii_lowercase();
+                    if header.starts_with("host:") {
+                        assert_eq!(header, "host: check.torproject.org\r\n");
+                        host_seen = true;
+                    }
+                    assert!(!header.starts_with("authorization:"));
+                    assert!(!header.starts_with("referer:"));
+                    assert!(!header.starts_with("transfer-encoding:"));
+                    assert!(
+                        !header.starts_with("content-length:") || header == "content-length: 0\r\n"
+                    );
+                    assert!(!header.contains("private-api-path"));
+                }
+                assert!(host_seen);
+                write!(tls, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nLocation: https://elsewhere.test/\r\n\r\n{body}", body.len()).unwrap();
+                tls.flush().unwrap();
+            }
+            let mut stream = accept(listener);
+            read_named_socks_target(&mut stream, "check.torproject.org", 443);
+            stream.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0]).unwrap();
+            wait.recv_timeout(TIMEOUT).unwrap();
+        },
+        || {
+            for (_, _, outcome) in cases {
+                assert_eq!(
+                    network.check_tor(),
+                    TorCheckReport {
+                        outcome,
+                        unreachable_proxy: None
+                    }
+                );
+                assert_eq!(
+                    transport.network.socks_status(),
+                    Some(SocksStatus::Responded)
+                );
+            }
+            assert_eq!(network.check_tor().outcome, TorCheckOutcome::Failed);
+            assert_eq!(transport.network.socks_status(), Some(SocksStatus::Unknown));
+            timed_out.send(()).unwrap();
+        },
+    );
+    assert_eq!(
+        network.check_tor(),
+        TorCheckReport {
+            outcome: TorCheckOutcome::Failed,
+            unreachable_proxy: Some(socks),
+        }
+    );
+    assert_eq!(network.socks_status(), Some(SocksStatus::ConnectFailed));
 }

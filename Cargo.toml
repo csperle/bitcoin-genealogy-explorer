@@ -27,3 +27,4 @@ tokio = { version = "1", features = ["net", "rt", "time"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38.0", features = ["eframe"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }

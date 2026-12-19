@@ -76,7 +76,7 @@ pub(super) fn show(
                         );
                         None
                     } else {
-                        layer_controls(ui, graph)
+                        layer_controls(ui, graph, display.can_fetch)
                     };
                     show_path_status(ui, graph);
                     ui.add_space(4.0);
@@ -261,15 +261,15 @@ fn empty(ui: &mut egui::Ui, title: &str, message: &str) {
     });
 }
 
-fn layer_controls(ui: &mut egui::Ui, graph: &Ancestry) -> Option<usize> {
+fn layer_controls(ui: &mut egui::Ui, graph: &Ancestry, can_fetch: bool) -> Option<usize> {
     let mut requested_layer = None;
     let next = graph.next_layer();
     if let Some(layer) = next
         && ui
-            .add(theme::primary(&format!(
-                "Layer {} untersuchen",
-                number(layer)
-            )))
+            .add_enabled(
+                can_fetch,
+                theme::primary(&format!("Layer {} untersuchen", number(layer))),
+            )
             .clicked()
     {
         requested_layer = Some(layer);
@@ -280,17 +280,21 @@ fn layer_controls(ui: &mut egui::Ui, graph: &Ancestry) -> Option<usize> {
         .filter(|&layer| Some(layer) != next)
         .collect();
     if !other_layers.is_empty() {
-        ui.menu_button("Offene Layer", |ui| {
-            for layer in other_layers {
-                if ui
-                    .button(format!("Layer {} untersuchen", number(layer)))
-                    .clicked()
-                {
-                    requested_layer = Some(layer);
-                    ui.close();
+        if can_fetch {
+            ui.menu_button("Offene Layer", |ui| {
+                for layer in other_layers {
+                    if ui
+                        .button(format!("Layer {} untersuchen", number(layer)))
+                        .clicked()
+                    {
+                        requested_layer = Some(layer);
+                        ui.close();
+                    }
                 }
-            }
-        });
+            });
+        } else {
+            ui.add_enabled(false, egui::Button::new("Offene Layer"));
+        }
     }
     requested_layer
 }

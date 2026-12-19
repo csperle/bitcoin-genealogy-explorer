@@ -93,7 +93,16 @@ Die [Desktop- und Transporttests](../src/desktop/tests/esplora.rs) prüfen die A
 
 In der gestarteten App unter Xvfb erreichte der direkte Blockstream-Abruf für die Adresse aus dem [früheren Testlauf](#blockstream-testlauf) Block 980’783 und eine vollständige Historie gemäss Datenquelle. Die Einstellungsseite wurde bei 1242 × 720 und 500 × 360 Pixeln geprüft. Alle [Cargo-Prüfungen](../AGENTS.md#arbeitsablauf) waren erfolgreich. Das [Architekturreview](../AGENTS.md#architekturreview) führte zu einer zusätzlichen Prüfung von Anbieter und gebundener Route beim Auflösen im Katalog.
 
+## Tor-Paket 3
+
+[Paket 3](TOR-PLAN.md#paket-3--statuszeile-und-tor-prüfung) ergänzt die feste Statuszeile, die manuelle Tor-Prüfung und die sitzungsbezogene Sperre weiterer Online-Abrufe für einen SOCKS-Endpunkt. [Produktverhalten](SPEC.md#14-datenanbieter) · [Prüfworker und Analysesperre](DECISIONS.md#prüfergebnis-und-analysesperre)
+
+Die [Transporttests](../src/esplora/http_transport/route_tests.rs) prüfen Aufbau- und TLS-Fehler, HTTP-Fehler, Body-Timeout nach Antwortheadern, Wiederverwendung, gemischte parallele Antworten, Retry und Abbruch. Ein lokaler HTTPS-Testdienst mit eigener Test-CA prüft den SOCKS-Zielnamen, den GET-Pfad, die Request-Header und die Auswertung der Prüfergebnisse. Die [GUI-Tests](../src/desktop/tests/esplora.rs) prüfen die zugängliche LED, die Startsperren in beiden Richtungen und die dauerhafte Analysesperre nach einem Prüffehler, bei Anbieterwechsel und nach der Rückkehr zum Endpunkt. Ein positiver Befund hebt die Sperre auf.
+
+Unter Xvfb mit Mesa-Software-Rendering wurden die Statuszeile bei 1242 × 720 und 500 × 360 Pixeln sowie Einstellungen, LED-Tooltip und Wiederholungsprüfung bedient. Der lokale SOCKS- und HTTPS-Testdienst lieferte einen negativen Befund, einen Timeout und einen positiven Befund. Die gestartete App zeigte beim Timeout den letzten negativen Befund und hielt den Analysestart bis zur erfolgreichen Wiederholungsprüfung gesperrt. Alle [Cargo-Prüfungen](../AGENTS.md#arbeitsablauf) waren erfolgreich.
+
+Das [Architekturreview](../AGENTS.md#architekturreview) führte zu einer Korrektur mit Regressionstest. Ein mehrdeutiger Prüffehler erhält die eindeutige Proxy-Fehlermeldung eines früheren Analyseschritts.
+
 ## Nächste Schritte
 
-- [Tor-Paket 3](TOR-PLAN.md#paket-3--statuszeile-und-tor-prüfung) verwendet den bereitgestellten Netzwerkzugang für die manuelle Tor-Prüfung und ergänzt die Statuszeile, die Analysesperre und die beidseitige Startsperre.
 - [Tor-Paket 4](TOR-PLAN.md#paket-4--browser-links-und-gesamtabnahme) ergänzt die Browser-Aktion für den Installationslink und die Explorer-Links. Es prüft die gestartete App mit echten Tor-Diensten, ausgehendem Netzwerkfilter und direktem LAN-Esplora.
