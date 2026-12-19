@@ -104,6 +104,11 @@ fn select_provider(app: &mut Harness<'_, ExplorerApp>, provider: &str) {
     app.get_by_role_and_label(Role::Button, settings::TITLE)
         .click();
     app.run();
+    if provider != DataProvider::OFFLINE_LABEL {
+        app.get_by_role_and_label(Role::RadioButton, settings::DIRECT_MODE)
+            .click();
+        app.run();
+    }
     app.get_by_role_and_label(Role::RadioButton, provider)
         .scroll_to_me();
     app.run();
@@ -846,12 +851,19 @@ fn displays_system_zone_and_local_block_times_across_the_desktop() {
 }
 
 #[test]
-fn starts_without_an_online_mode_and_loads_examples_offline() {
+fn starts_with_direct_blockstream_and_loads_examples_offline() {
     let mut app = app_harness(crate::create_app);
     let endpoint = "https://blockstream.info/api";
-    app.get_by_label("Kein Online-Modus aktiv");
-    assert!(app.state().preferences.route.is_none());
-    assert!(app.state().configured_provider.is_none());
+    app.get_by_label("Blockstream");
+    assert_eq!(app.state().preferences.route, Some(HttpRoute::Direct));
+    assert_eq!(
+        app.state()
+            .configured_provider
+            .as_ref()
+            .unwrap()
+            .online_endpoint(),
+        Some(endpoint)
+    );
     assert!(app.state().address.is_empty());
     assert!(app.state().analysis.is_none());
     assert!(matches!(app.state().history_load, HistoryLoad::Idle));
@@ -875,7 +887,7 @@ fn starts_without_an_online_mode_and_loads_examples_offline() {
     assert!(app.state().address.is_empty());
 
     assert!(
-        app.get_by_label(START_ANALYSIS)
+        !app.get_by_label(START_ANALYSIS)
             .accesskit_node()
             .is_disabled()
     );
@@ -888,19 +900,6 @@ fn starts_without_an_online_mode_and_loads_examples_offline() {
     app.get_by_label(ROOT_B);
 
     select_provider(&mut app, "Blockstream");
-    assert!(
-        app.get_by_label(RESTART_ANALYSIS)
-            .accesskit_node()
-            .is_disabled()
-    );
-    app.get_by_label("Online-Modus in den Netzwerkeinstellungen wählen")
-        .click();
-    app.run();
-    app.get_by_label("Externer Esplora-Anbieter über Tor")
-        .click();
-    app.run();
-    app.get_by_label(settings::APPLY).click();
-    app.run();
     submit_history(&mut app);
     app.run();
     app.get_by_label(privacy_notice::TITLE);
@@ -928,7 +927,10 @@ fn shows_offline_provider_and_settings_at_supported_window_sizes() {
         assert!(provider.bottom() < done.rect().top());
         let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
         assert!(viewport.contains_rect(provider.union(done.rect())));
-        app.get_by_role_and_label(Role::RadioButton, CUSTOM_ESPLORA_LABEL);
+        assert!(
+            app.query_by_role_and_label(Role::RadioButton, CUSTOM_ESPLORA_LABEL)
+                .is_none()
+        );
         assert!(app.query_by_label(settings::API_URL).is_none());
         let explorer = app.get_by_role_and_label(Role::ComboBox, settings::BLOCK_EXPLORER);
         assert_eq!(

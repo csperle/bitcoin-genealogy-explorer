@@ -533,7 +533,7 @@ fn changing_api_on_the_same_socks_route_preserves_the_running_provider() {
             assert!(error.bottom() < apply.top());
             app.key_press(egui::Key::Escape);
             app.run();
-            app.get_by_label(DataProvider::OFFLINE_LABEL);
+            app.get_by_label("Blockstream");
             assert!(app.query_by_label(settings::API_URL).is_none());
 
             apply_custom_url(&mut app, first_url);
@@ -597,6 +597,32 @@ fn changing_api_on_the_same_socks_route_preserves_the_running_provider() {
                 [block_path(10, "/txids"), tx_path(SECOND_COINBASE)]
             );
             assert_eq!(layer[5..], [block_path(9, "/txids")]);
+
+            open_network(&mut app);
+            app.get_by_label(settings::DIRECT_MODE).click();
+            app.run();
+            app.get_by_label(settings::APPLY).click();
+            app.run();
+            assert_eq!(app.state().preferences.route, Some(HttpRoute::Direct));
+            submit_history(&mut app);
+            app.run();
+            app.get_by_label(privacy_notice::TITLE);
+            app.get_by_label_contains(
+                "Bei einer direkten Verbindung kann der Anbieter deine IP-Adresse",
+            );
+            assert_eq!(*first_paths.lock().unwrap(), completed_paths);
+            app.key_press(egui::Key::Escape);
+            app.run();
+
+            open_network(&mut app);
+            app.get_by_label(TOR_MODE).click();
+            app.run();
+            assert_eq!(
+                app.get_by_role_and_label(Role::TextInput, "SOCKS-Port")
+                    .accesskit_node()
+                    .value(),
+                Some(proxy.port().to_string())
+            );
         },
     );
     held.unwrap().join().unwrap();
@@ -685,6 +711,8 @@ fn configures_a_custom_provider_only_on_apply_and_remembers_its_url() {
     app.get_by_role_and_label(Role::Button, settings::TITLE)
         .click();
     app.run();
+    app.get_by_label(settings::DIRECT_MODE).click();
+    app.run();
     app.get_by_role_and_label(Role::RadioButton, CUSTOM_ESPLORA_LABEL)
         .click();
     app.run();
@@ -702,15 +730,17 @@ fn edit_custom_url(app: &mut Harness<'_, ExplorerApp>, endpoint: &str) {
     app.get_by_role_and_label(Role::Button, settings::TITLE)
         .click();
     app.run();
+    if app.state().preferences.route.is_none() {
+        app.get_by_label(settings::DIRECT_MODE).click();
+        app.run();
+    }
+    app.get_by_role_and_label(Role::RadioButton, CUSTOM_ESPLORA_LABEL)
+        .scroll_to_me();
+    app.run();
     app.get_by_role_and_label(Role::RadioButton, CUSTOM_ESPLORA_LABEL)
         .click();
     app.run();
-    app.get_by_role_and_label(Role::TextInput, settings::API_URL)
-        .click();
-    app.run();
-    app.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    app.event(egui::Event::Text(endpoint.to_owned()));
-    app.run();
+    edit_network_field(app, settings::API_URL, endpoint);
 }
 
 fn apply_custom_url(app: &mut Harness<'_, ExplorerApp>, endpoint: &str) {
@@ -883,7 +913,7 @@ fn block_status(height: u32, block: u8) -> Value {
 }
 
 const TOR_API: &str = "http://esplora.test/api";
-const TOR_MODE: &str = "Externer Esplora-Anbieter über Tor";
+const TOR_MODE: &str = settings::TOR_MODE;
 
 #[test]
 fn tor_route_switch_waits_for_completion_and_invalidates_the_old_run_even_after_returning() {
@@ -953,8 +983,6 @@ fn tor_route_switch_waits_for_completion_and_invalidates_the_old_run_even_after_
                     submit_layer(&mut app, FIRST_LAYER);
                     blocked.recv_timeout(server::WAIT).unwrap();
                     app.get_by_label(settings::TITLE).click();
-                    app.run();
-                    app.get_by_label(settings::NETWORK).click();
                     app.run();
                     assert!(app.get_by_label(TOR_MODE).accesskit_node().is_disabled());
                     app.key_press(egui::Key::Escape);
@@ -1079,8 +1107,10 @@ fn tor_settings_validate_locally_show_help_and_report_the_unreachable_proxy() {
             .iter()
             .any(|command| matches!(command, egui::OutputCommand::OpenUrl(_)))
     );
-    app.get_by_label("Zurück zu Netzwerk").click();
+    app.get_by_label("Tor einrichten").scroll_to_me();
     app.run();
+    app.get_by_label("Tor einrichten").click();
+    app.run_steps(8);
     edit_network_field(&mut app, "SOCKS-Port", "0");
     app.get_by_label(settings::APPLY).click();
     app.run();
@@ -1090,9 +1120,10 @@ fn tor_settings_validate_locally_show_help_and_report_the_unreachable_proxy() {
     edit_network_field(&mut app, "SOCKS-Port", &endpoint.port().to_string());
     app.get_by_label(settings::APPLY).click();
     app.run();
-    assert!(app.state().network.is_some());
-    super::load_history(&mut app);
-    app.get_by_label(ROOT_A);
+    assert!(matches!(
+        app.state().preferences.route,
+        Some(HttpRoute::Tor(_))
+    ));
 
     edit_custom_url(&mut app, "http://[::ffff:c0a8:114]/api");
     app.get_by_label(settings::APPLY).click();
@@ -1107,7 +1138,7 @@ fn tor_settings_validate_locally_show_help_and_report_the_unreachable_proxy() {
     app.step();
     wait_for_history(&mut app);
     app.get_by_label_contains(&format!("SOCKS-Endpunkt {endpoint} ist nicht erreichbar."));
-    app.get_by_label("Netzwerkeinstellungen öffnen").click();
+    app.get_by_label("Einstellungen öffnen").click();
     app.run();
     assert_eq!(
         app.get_by_role_and_label(Role::TextInput, "SOCKS-Port")
@@ -1118,7 +1149,7 @@ fn tor_settings_validate_locally_show_help_and_report_the_unreachable_proxy() {
 }
 
 #[test]
-fn direct_lan_route_loads_history_and_layer_and_rejects_other_targets() {
+fn direct_mode_routes_a_private_ip_to_lan_and_loads_history_and_layer() {
     let ip: IpAddr = if let Ok(value) = std::env::var("ESPLORA_TEST_LAN_IP") {
         value.parse().unwrap()
     } else {
@@ -1152,24 +1183,11 @@ fn direct_lan_route_loads_history_and_layer_and_rejects_other_targets() {
         },
         |url| {
             select_provider(&mut app, DataProvider::OFFLINE_LABEL);
-            open_network(&mut app);
-            app.get_by_label("Esplora im LAN direkt").click();
-            app.run();
-            for invalid in [
-                "http://localhost/api",
-                "http://8.8.8.8/api",
-                "http://esplora.test/api",
-            ] {
-                edit_network_field(&mut app, settings::API_URL, invalid);
-                app.get_by_label(settings::APPLY).click();
-                app.run();
-                app.get_by_label_contains("numerischen privaten IPv4- oder IPv6-ULA-Adresse");
-                assert!(app.state().preferences.route.is_none());
-            }
-            edit_network_field(&mut app, settings::API_URL, url);
-            app.get_by_label(settings::APPLY).click();
-            app.run();
-            select_provider(&mut app, crate::data_provider::LAN_LABEL);
+            apply_custom_url(&mut app, url);
+            assert!(matches!(
+                app.state().preferences.route,
+                Some(HttpRoute::Lan(_))
+            ));
             confirm_custom_url(&mut app, url, &paths);
             trace_layer(&mut app, FIRST_LAYER);
             assert!(analysis(app.state()).graph().paths_complete());
@@ -1179,13 +1197,11 @@ fn direct_lan_route_loads_history_and_layer_and_rejects_other_targets() {
     submit_history(&mut app);
     wait_for_history(&mut app);
     app.get_by_label_contains("Stichtag konnte nicht ermittelt werden.");
-    assert!(app.query_by_label("Netzwerkeinstellungen öffnen").is_none());
+    assert!(app.query_by_label("Einstellungen öffnen").is_none());
 }
 
 fn open_network(app: &mut Harness<'_, ExplorerApp>) {
     app.get_by_label(settings::TITLE).click();
-    app.run();
-    app.get_by_label(settings::NETWORK).click();
     app.run();
 }
 
@@ -1201,6 +1217,9 @@ fn set_tor_route(app: &mut Harness<'_, ExplorerApp>, address: IpAddr, port: u16)
 }
 
 fn edit_network_field(app: &mut Harness<'_, ExplorerApp>, field: &str, value: &str) {
+    app.get_by_role_and_label(Role::TextInput, field)
+        .scroll_to_me();
+    app.run();
     app.get_by_role_and_label(Role::TextInput, field).click();
     app.run();
     app.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);

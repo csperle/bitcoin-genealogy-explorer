@@ -6,7 +6,8 @@ use std::{
 use bitcoin_genealogy_explorer::{
     AnalysisHistorySource, ChainCutoff, Source,
     esplora::{
-        Esplora, EsploraInputSource, HttpNetwork, HttpRoute, HttpTransport, TorSocksEndpoint,
+        Esplora, EsploraInputSource, HttpNetwork, HttpRoute, HttpTransport, LanApiEndpoint,
+        TorSocksEndpoint,
     },
 };
 
@@ -90,7 +91,7 @@ impl ProviderCatalog {
         &self,
         settings: &ProviderSettings,
         network: Option<&HttpNetwork>,
-    ) -> Result<Option<Arc<DataProvider>>, ProviderSelectionError> {
+    ) -> Result<Arc<DataProvider>, ProviderSelectionError> {
         if let ProviderSelection::Preset(id) = &settings.selection
             && *id != self.blockstream
         {
@@ -98,41 +99,51 @@ impl ProviderCatalog {
                 .presets
                 .iter()
                 .find(|(preset, _)| preset == id)
-                .map(|(_, provider)| Some(Arc::clone(provider)))
+                .filter(|(_, provider)| match provider.online_endpoint() {
+                    None => network.is_none(),
+                    Some(_) => matches!(network.map(HttpNetwork::route), Some(HttpRoute::Direct)),
+                })
+                .map(|(_, provider)| Arc::clone(provider))
                 .ok_or(ProviderSelectionError::Unavailable);
         }
 
         #[cfg(test)]
-        if network.is_none()
+        if matches!(network.map(HttpNetwork::route), Some(HttpRoute::Direct))
             && settings.selection == ProviderSelection::CustomEsplora
             && let Some(create_custom) = &self.create_test_custom
         {
             return create_custom(&settings.custom_esplora_url)
-                .map(|provider| Some(Arc::new(provider)))
+                .map(Arc::new)
                 .map_err(|error| match error.kind() {
                     io::ErrorKind::InvalidInput => ProviderSelectionError::InvalidCustomUrl,
                     _ => ProviderSelectionError::Unavailable,
                 });
         }
 
-        let Some(network) = network else {
-            return Ok(None);
-        };
+        let network = network.ok_or(ProviderSelectionError::Unavailable)?;
         let custom = settings.selection == ProviderSelection::CustomEsplora;
         let route = network.route();
         let (label, api) = match (route, custom) {
-            (Some(HttpRoute::Lan(endpoint)), _) => (LAN_LABEL, endpoint.as_str()),
+            (HttpRoute::Lan(endpoint), true)
+                if LanApiEndpoint::parse(&settings.custom_esplora_url)
+                    .as_ref()
+                    .ok()
+                    == Some(endpoint) =>
+            {
+                (LAN_LABEL, endpoint.as_str())
+            }
+            (HttpRoute::Lan(_), _) => return Err(ProviderSelectionError::Unavailable),
             (_, true) => (CUSTOM_ESPLORA_LABEL, settings.custom_esplora_url.trim()),
             (_, false) => (BLOCKSTREAM_LABEL, BLOCKSTREAM_URL),
         };
         let transport = network.esplora(api).map_err(|error| match error.kind() {
             io::ErrorKind::InvalidInput => match route {
-                Some(HttpRoute::Tor(_)) => ProviderSelectionError::InternalTorApi,
+                HttpRoute::Tor(_) => ProviderSelectionError::InternalTorApi,
                 _ => ProviderSelectionError::InvalidCustomUrl,
             },
             _ => ProviderSelectionError::Unavailable,
         })?;
-        Ok(Some(Arc::new(DataProvider::esplora(label, transport))))
+        Ok(Arc::new(DataProvider::esplora(label, transport)))
     }
 }
 

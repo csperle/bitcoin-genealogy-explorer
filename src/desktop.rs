@@ -8,13 +8,13 @@ use std::sync::{
 use bitcoin_genealogy_explorer::{
     Analysis, AnalysisStart, AnalysisStartProgress, ChainCutoff, HistoryIssue, HistoryProgress,
     HistoryStatus, MainnetAddressError,
-    esplora::{HttpNetwork, HttpRoute, HttpTransport, TorSocksEndpoint},
+    esplora::{HttpNetwork, HttpRoute, TorSocksEndpoint},
 };
 use eframe::egui;
 
 use crate::{
     data_provider::{DataProvider, ProviderCatalog},
-    preferences::{AppSettings, BlockExplorer, ProviderSelection, ProviderSelectionError},
+    preferences::{AppSettings, BlockExplorer, ProviderSelectionError},
 };
 
 mod analysis_statistics;
@@ -138,7 +138,7 @@ pub(crate) struct ExplorerApp {
     time_zone: DisplayTimeZone,
     settings_dialog: Option<settings::Dialog>,
     run: Option<AnalysisRun>,
-    acknowledged_endpoints: HashSet<String>,
+    acknowledged_endpoints: HashSet<(String, bool)>,
     pending_start: Option<PendingStart>,
     title_icon: egui::TextureHandle,
     welcome_icon: egui::TextureHandle,
@@ -168,11 +168,15 @@ impl ExplorerApp {
         let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/title-icon.png"))
             .expect("embedded title icon must be a valid PNG");
         let preferences = AppSettings::new(providers.default_selection());
+        let network = providers.network(HttpRoute::Direct).ok();
+        let configured_provider = providers
+            .resolve(&preferences.provider, network.as_ref())
+            .ok();
         Self {
             address: String::new(),
             providers,
-            configured_provider: None,
-            network: None,
+            configured_provider,
+            network,
             route_id: RouteId(0),
             next_run: 0,
             unreachable_proxy: None,
@@ -248,16 +252,20 @@ impl ExplorerApp {
     }
 
     fn start_with_privacy_notice(&mut self, mut pending: PendingStart, context: &egui::Context) {
-        if pending
-            .provider
-            .online_endpoint()
-            .is_some_and(|endpoint| !self.acknowledged_endpoints.contains(endpoint))
-        {
+        if pending.provider.online_endpoint().is_some_and(|endpoint| {
+            !self
+                .acknowledged_endpoints
+                .contains(&(endpoint.to_owned(), self.uses_tor()))
+        }) {
             pending.confirmation = StartConfirmation::OnlinePrivacy;
             self.pending_start = Some(pending);
         } else {
             self.start_history(pending, context);
         }
+    }
+
+    fn uses_tor(&self) -> bool {
+        matches!(self.preferences.route, Some(HttpRoute::Tor(_)))
     }
 
     fn show_start_confirmation(&mut self, ui: &egui::Ui) {
@@ -270,6 +278,7 @@ impl ExplorerApp {
                 ui,
                 pending.provider.label(),
                 pending.provider.online_endpoint().expect("online provider"),
+                self.uses_tor(),
             ),
         };
         if let Some(confirmed) = decision
@@ -281,8 +290,9 @@ impl ExplorerApp {
                         self.start_with_privacy_notice(pending, ui.ctx());
                     }
                     StartConfirmation::OnlinePrivacy => {
+                        let endpoint = pending.provider.online_endpoint().expect("online provider");
                         self.acknowledged_endpoints
-                            .extend(pending.provider.online_endpoint().map(str::to_owned));
+                            .insert((endpoint.to_owned(), self.uses_tor()));
                         self.start_history(pending, ui.ctx());
                     }
                 }
@@ -297,14 +307,6 @@ impl ExplorerApp {
             self.providers.presets(),
             self.providers.default_selection(),
         ));
-    }
-
-    fn open_network_settings(&mut self) {
-        self.open_settings();
-        self.settings_dialog
-            .as_mut()
-            .expect("settings opened")
-            .show_network();
     }
 
     fn show_settings(&mut self, ui: &egui::Ui) {
@@ -330,23 +332,13 @@ impl ExplorerApp {
     }
 
     fn apply_settings(&mut self, mut draft: AppSettings) -> Result<(), ProviderSelectionError> {
+        draft.normalize_provider(&self.preferences)?;
         let route_changed = draft.route != self.preferences.route;
         if route_changed && self.network_busy() {
             return Err(ProviderSelectionError::NetworkBusy);
         }
-
-        let is_custom = draft.provider.selection == ProviderSelection::CustomEsplora
-            && !matches!(draft.route, Some(HttpRoute::Lan(_)));
-        if !is_custom {
-            draft.provider.custom_esplora_url =
-                self.preferences.provider.custom_esplora_url.clone();
-        } else {
-            draft.provider.custom_esplora_url =
-                HttpTransport::normalize_api_url(draft.provider.custom_esplora_url.trim())
-                    .map_err(|_| ProviderSelectionError::InvalidCustomUrl)?;
-        }
-
-        let new_network = if route_changed {
+        let replace_network = route_changed || (draft.route.is_some() && self.network.is_none());
+        let new_network = if replace_network {
             draft
                 .route
                 .clone()
@@ -355,30 +347,31 @@ impl ExplorerApp {
         } else {
             None
         };
-        let network = if route_changed {
+        let network = if replace_network {
             new_network.as_ref()
         } else {
             self.network.as_ref()
         };
         let provider_changed = draft.provider != self.preferences.provider;
-        if route_changed || provider_changed {
+        if replace_network || provider_changed {
             let provider = self.providers.resolve(&draft.provider, network)?;
-            if is_custom && let Some(endpoint) = provider.as_ref().and_then(|p| p.online_endpoint())
+            if draft.uses_custom_esplora()
+                && let Some(endpoint) = provider.online_endpoint()
             {
                 draft.provider.custom_esplora_url = endpoint.to_owned();
             }
-            if provider_changed
-                && let Some(address) = provider.as_ref().and_then(|p| p.example_address())
-            {
+            if provider_changed && let Some(address) = provider.example_address() {
                 self.address = address.to_owned();
                 self.address_error = None;
             }
-            self.configured_provider = provider;
+            self.configured_provider = Some(provider);
         }
 
+        if replace_network {
+            self.network = new_network;
+        }
         if route_changed {
             self.route_id.0 += 1;
-            self.network = new_network;
             self.unreachable_proxy = None;
             if self.run.as_ref().is_some_and(|run| run.id.route.is_some()) {
                 self.history_loader = None;
@@ -596,8 +589,8 @@ impl ExplorerApp {
                 theme::ERROR,
                 format!("{step} · SOCKS-Endpunkt {endpoint} ist nicht erreichbar. {hint}"),
             );
-            if ui.button("Netzwerkeinstellungen öffnen").clicked() {
-                self.open_network_settings();
+            if ui.button("Einstellungen öffnen").clicked() {
+                self.open_settings();
             }
         });
     }
@@ -658,10 +651,10 @@ impl ExplorerApp {
                 }
                 if self.configured_provider.is_none()
                     && ui
-                        .link("Online-Modus in den Netzwerkeinstellungen wählen")
+                        .link("Datenanbieter in den Einstellungen wählen")
                         .clicked()
                 {
-                    self.open_network_settings();
+                    self.open_settings();
                 }
                 self.show_proxy_failure(ui);
                 match &self.history_load {
@@ -751,7 +744,7 @@ impl ExplorerApp {
                     .as_ref()
                     .map(|provider| provider.label())
             })
-            .unwrap_or("Kein Online-Modus aktiv");
+            .unwrap_or("Kein Datenanbieter verfügbar");
         let cutoff = match &self.history_load {
             HistoryLoad::Running { cutoff, .. } => *cutoff,
             _ => self.analysis.as_ref().map(|analysis| analysis.cutoff()),

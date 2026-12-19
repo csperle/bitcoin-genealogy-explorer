@@ -4,38 +4,33 @@ Die Umsetzung ist in [vier einzeln beauftragbare Pakete](#6-implementierungspake
 
 ## 1. Verhalten in der Anwendung
 
-Unter «Einstellungen → Netzwerk» kann pro Sitzung ein Online-Modus übernommen werden. Beim Programmstart ist keiner aktiv. Die Offline-Beispieldaten bleiben unabhängig von der Auswahl ohne Abruf beim Datenanbieter verfügbar.
-
-| Online-Modus | Datenanbieter | Verbindungsweg |
-| --- | --- | --- |
-| Externer Esplora-Anbieter über Tor | Blockstream oder eine eigene externe HTTP(S)-API | Ausschliesslich über den konfigurierten Tor-SOCKS-Endpunkt auf diesem Rechner oder im LAN |
-| Esplora im LAN direkt | Eigene HTTP(S)-API an einer numerischen privaten LAN-IP, etwa `http://192.168.1.20:3000/api/` | Direkt und ausschliesslich an diese API |
+Die [Datenanbieter-Spezifikation](SPEC.md#14-datenanbieter) definiert die gemeinsame Einstellungsseite und die drei Optionen. Über Tor gehen sämtliche Esplora-Anfragen über den konfigurierten SOCKS-Endpunkt auf diesem Rechner oder im LAN.
 
 Der gewählte Modus bindet sämtliche Abrufe eines Online-Laufs. Fehler erscheinen beim betroffenen Schritt. Der Benutzer kann über dieselbe Route erneut versuchen, und geladene Daten bleiben untersuchbar. Die App bietet keine Ausweichroute an. Vor dem ersten Online-Abruf gilt der bestehende Hinweis, dass der API-Anbieter abgefragte Adressen und Transaktions-IDs sehen kann. [Fehlerbehandlung](SPEC.md#12-fehlerbehandlung-und-vollständigkeit) · [Datenschutz](SPEC.md#15-datenschutz)
 
 ### 1.1 Tor-Dienst einrichten
 
-Bei der Moduswahl steht der Hinweis «Starte einen Tor-Dienst oder verwende einen vorhandenen Tor-Dienst im Netzwerk. Die App startet ihn nicht selbst.» Die Felder «SOCKS-Adresse» und «SOCKS-Port» sind vom API-Ziel getrennt. «Tor einrichten» öffnet die passende Hilfe.
+Bei «Über Tor» stehen die Felder «SOCKS-Adresse» und «SOCKS-Port» unter den Angaben zum API-Anbieter. «Tor einrichten» klappt die Hilfe auf. Der Dienst wird separat betrieben.
 
 - **Lokaler Dienst.** Das Paket `tor` gemäss der Anleitung für die Linux-Distribution installieren, den Dienst starten und den SOCKS-Port prüfen. Die Vorgabe ist `127.0.0.1:9050`. Der Installationslink nutzt die [Browser-Aktion](#4-warnhinweis-für-externe-browser-links). [Tor Project zur Installation](https://support.torproject.org/little-t-tor/getting-started/installing/)
 - **Tor Browser.** Den Browser geöffnet und mit Tor verbunden halten. Unter «Einstellungen → Verbindung → Tor-Protokoll anzeigen» den TCP-SOCKS-Endpunkt ablesen, falls vorhanden. Ein Unix-Socket genügt dieser Version nicht. [Tor-Protokoll](https://support.torproject.org/tor-browser/encountering-issues/troubleshooting/) · [Tor-Browser-Konfiguration](https://archives.seul.org/or/commits/Nov-2024/msg00125.html)
 - **Dienst im LAN.** IP und Port beim Betreiber erfragen. Der SOCKS-Port muss für diesen Rechner über ein vertrauenswürdiges Netz oder VPN erreichbar sein. Die Strecke zum Proxy liegt ausserhalb des Tor-Netzes und SOCKS verschlüsselt sie nicht selbst. Zieladressen und bei HTTP auch Inhalte können dort sichtbar sein. Den Port nur für berechtigte Rechner freigeben. [Tor-Handbuch zu `SocksPort` und `SocksPolicy`](https://manpages.debian.org/unstable/tor/torrc.5.en.html)
 
-Ist der SOCKS-Endpunkt nachweislich unerreichbar, nennt die Fehlermeldung Adresse und Port und bietet «Netzwerkeinstellungen öffnen» an. Der Hinweis verweist bei Loopback auf den laufenden Dienst und im LAN zusätzlich auf Erreichbarkeit und Zugriffsfreigabe.
+Ist der SOCKS-Endpunkt nachweislich unerreichbar, nennt die Fehlermeldung Adresse und Port und bietet «Einstellungen öffnen» an. Der Hinweis verweist bei Loopback auf den laufenden Dienst und im LAN zusätzlich auf Erreichbarkeit und Zugriffsfreigabe.
 
 ## 2. Transport und Wechsel des Netzwerkmodus
 
 ### 2.1 Adressen und HTTP-Client
 
-- **Tor.** Als SOCKS-Endpunkt numerische IPv4- oder IPv6-Adressen aus Loopback oder den unten genannten privaten Netzbereichen und Ports von 1 bis 65535 zulassen. Den reqwest-Client mit `socks` und explizitem `Proxy::all` über `socks5h` konfigurieren. API-Hostnamen nur an den SOCKS-Dienst übergeben. Offensichtlich interne API-Ziele wie private IPs, Loopback, `localhost` und Namen unter `.local` bereits beim Übernehmen ablehnen. Für eine private LAN-API auf den LAN-Modus verweisen. Tor weist interne Ziele standardmässig ab. [Tor-Handbuch zu `ClientRejectInternalAddresses`](https://manpages.debian.org/unstable/tor/torrc.5.en.html#ClientRejectInternalAddresses) · [Tor-SOCKS-Spezifikation](https://spec.torproject.org/socks-extensions.html)
-- **LAN.** Als API-Ziel nur IPv4-Adressen gemäss RFC 1918 oder IPv6-ULA (`fc00::/7`) akzeptieren. Die IP direkt verwenden und automatische Proxies mit `ClientBuilder::no_proxy()` deaktivieren. [IANA IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml) · [IANA IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml)
-- **Beide Modi.** Die bestehende [API-URL-Validierung](../src/esplora/http_transport.rs) ergänzen. IP-Literale vor der Prüfung normalisieren, einschliesslich IPv4-gemappter IPv6-Adressen. Beim SOCKS-Endpunkt denselben kanonischen `SocketAddr` für Validierung, Verbindung, Routenvergleich und [Analysesperre](#31-manuelle-tor-prüfung) verwenden. DNS-Auflösung durch die App, Umgebungsproxies, Ausnahmen über `NO_PROXY` und Weiterleitungen ausschliessen. HTTPS-Zertifikate weiterhin prüfen. [reqwest `ClientBuilder`](https://docs.rs/reqwest/0.13.5/reqwest/struct.ClientBuilder.html)
+- **Tor.** Als SOCKS-Endpunkt numerische IPv4- oder IPv6-Adressen aus Loopback oder den unten genannten privaten Netzbereichen und Ports von 1 bis 65535 zulassen. Den reqwest-Client mit `socks` und explizitem `Proxy::all` über `socks5h` konfigurieren. API-Hostnamen nur an den SOCKS-Dienst übergeben. Offensichtlich interne API-Ziele wie private IPs, Loopback, `localhost` und Namen unter `.local` bereits beim Übernehmen ablehnen. Für eine private LAN-API auf «Direkte Verbindung» verweisen. Tor weist interne Ziele standardmässig ab. [Tor-Handbuch zu `ClientRejectInternalAddresses`](https://manpages.debian.org/unstable/tor/torrc.5.en.html#ClientRejectInternalAddresses) · [Tor-SOCKS-Spezifikation](https://spec.torproject.org/socks-extensions.html)
+- **Direkte Verbindung.** Gültige HTTP(S)-Adressen zulassen. Numerische IPv4-Adressen gemäss RFC 1918 und IPv6-ULA (`fc00::/7`) automatisch als LAN-Ziel binden. Die IP für LAN-Ziele direkt verwenden und bei benannten Zielen im direkten Modus die System-DNS-Auflösung nutzen. [IANA IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml) · [IANA IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml)
+- **Online-Modi.** Die [API-URL-Validierung](../src/esplora/http_transport.rs) normalisiert IP-Literale einschliesslich IPv4-gemappter IPv6-Adressen. Beim SOCKS-Endpunkt denselben kanonischen `SocketAddr` für Validierung, Verbindung, Routenvergleich und [Analysesperre](#31-manuelle-tor-prüfung) verwenden. Umgebungsproxies, Ausnahmen über `NO_PROXY` und Weiterleitungen ausschliessen. Die lokale DNS-Auflösung bleibt für Tor und numerische LAN-Ziele gesperrt. HTTPS-Zertifikate weiterhin prüfen. [reqwest `ClientBuilder`](https://docs.rs/reqwest/0.13.5/reqwest/struct.ClientBuilder.html)
 
 ### 2.2 Verdrahtung und Lebensdauer
 
 - Die exklusive Auswahl in [`AppSettings`](../src/preferences.rs) typisieren. Am [Desktop-Einstieg](../src/main.rs) pro übernommener Route einen HTTP-Client samt Pool und Tokio-Laufzeit verdrahten. Im Tor-Modus teilen Esplora und die manuelle Prüfung diese Instanz. API-Basis-URL und Drosselung bleiben beim Esplora-Transport. Worker-Aufträge und Rückmeldungen verwenden typisierte Werte. Quellenschnittstellen der Engine, Abbruch, Zeitlimits, Fortschritt und Esplora-Batch-Parallelität bleiben erhalten. [Bestehender Transport](DECISIONS.md#adresshistorie-und-esplora-transport)
 - Analyse und Tor-Prüfung schliessen sich aus, solange ein Worker-Auftrag aussteht. Ein Wechsel von Modus, SOCKS- oder LAN-Endpunkt wartet auf die Fertigmeldung der Worker, auch nach einer Abbruchanforderung. Solange ein Analysestart zur Bestätigung ansteht, bleibt der Wechsel gesperrt.
-- «Übernehmen» validiert ohne Netzwerkzugriff. Nur bei Erfolg werden Einstellungen, Client und Anbieter gemeinsam gesetzt. Jede neue Route erhält eine Kennung. Alte Online-Quellen werden verworfen und verspätete Ereignisse ignoriert. Start, erneuter Abruf und Fortsetzen prüfen die Routenkennung und die [Analysesperre](#31-manuelle-tor-prüfung) vor dem Worker-Auftrag. Nach einem Routenwechsel bleibt der bisherige Graph samt Auswahl sichtbar. Weitere Abrufe erfordern einen bestätigten neuen Lauf, auch bei A → B → A. Ein Wechsel des externen Anbieters am selben SOCKS-Endpunkt folgt der [Anbieterbindung pro Lauf](DECISIONS.md#anbieterbindung-pro-lauf). Eine bloss andere Schreibweise desselben Endpunkts ändert die Route nicht.
+- «Übernehmen» validiert ohne Netzwerkzugriff. Nur bei Erfolg werden Einstellungen, Client und Anbieter gemeinsam gesetzt. Jede neue Route erhält eine Kennung. Alte Online-Quellen werden verworfen und verspätete Ereignisse ignoriert. Start, erneuter Abruf und Fortsetzen prüfen die Routenkennung und die [Analysesperre](#31-manuelle-tor-prüfung) vor dem Worker-Auftrag. Nach einem Routenwechsel bleibt der bisherige Graph samt Auswahl sichtbar. Weitere Abrufe erfordern einen bestätigten neuen Lauf, auch bei A → B → A. Ein Wechsel des Anbieters auf derselben Route folgt der [Anbieterbindung pro Lauf](DECISIONS.md#anbieterbindung-pro-lauf). Eine bloss andere Schreibweise desselben Endpunkts ändert die Route nicht.
 
 ## 3. Statuszeile
 
@@ -54,7 +49,7 @@ Pro paralleler Abrufgruppe zählt das Ergebnis jeder Anfrage nach ihrer möglich
 
 ### 3.1 Manuelle Tor-Prüfung
 
-«Tor-Verbindung prüfen» steht in den Netzwerkeinstellungen bei übernommenem Tor-Modus ohne unübernommene Netzwerkänderungen zur Verfügung. Ein Klick startet einen eigenen asynchronen HTTPS-GET-Auftrag an `check.torproject.org/api/ip` über den [gemeinsamen Tor-Client](#22-verdrahtung-und-lebensdauer), auch bei ausgewählten Offline-Beispieldaten. Die Anfrage enthält keine Analysedaten. [Tor Check API](https://lists.torproject.org/mailman3/hyperkitty/list/tor-dev%40lists.torproject.org/message/X7TS4C3C4X2EGVEJJJ3XKT4JSMTLWANY/)
+«Tor-Verbindung prüfen» steht unter «API-Abrufe» bei übernommenem Tor-Modus ohne unübernommene Netzwerkänderungen zur Verfügung. Ein Klick startet einen eigenen asynchronen HTTPS-GET-Auftrag an `check.torproject.org/api/ip` über den [gemeinsamen Tor-Client](#22-verdrahtung-und-lebensdauer). Die Anfrage enthält keine Analysedaten. [Tor Check API](https://lists.torproject.org/mailman3/hyperkitty/list/tor-dev%40lists.torproject.org/message/X7TS4C3C4X2EGVEJJJ3XKT4JSMTLWANY/)
 
 | Prüfstatus | Meldung | Wirkung auf die Online-Analyse |
 | --- | --- | --- |
@@ -64,7 +59,7 @@ Pro paralleler Abrufgruppe zählt das Ergebnis jeder Anfrage nach ihrer möglich
 | `IsTor: false` | «Tor-Ausgang nicht erkannt» | Sperrt Start, erneuten Abruf und Fortsetzen über diesen SOCKS-Endpunkt |
 | Timeout, HTTP-Fehler oder ungültige Antwort | «Tor-Prüfung fehlgeschlagen» | Bestehender Sperrstatus gilt weiter |
 
-Das Ergebnis beschreibt die einzelne Prüfanfrage. Die Prüfung ist freiwillig und ändert Modus und Anbieterwahl nicht. Prüfergebnis und Analysesperre gelten getrennt pro [kanonischem SOCKS-Endpunkt](#21-adressen-und-http-client) für die Sitzung. Bei einer Sperre zusätzlich «Online-Analyse für diesen SOCKS-Endpunkt gesperrt» anzeigen und Korrektur oder Wiederholungsprüfung anbieten. Das gilt auch nach einem Prüffehler, Anbieterwechsel oder Rückkehr zum selben Endpunkt. Ein bisher ungeprüfter Endpunkt ist ungesperrt. Im LAN-Modus verschwinden Prüfmeldung und Sperrhinweis.
+Das Ergebnis beschreibt die einzelne Prüfanfrage. Die Prüfung ist freiwillig und ändert Modus und Anbieterwahl nicht. Prüfergebnis und Analysesperre gelten getrennt pro [kanonischem SOCKS-Endpunkt](#21-adressen-und-http-client) für die Sitzung. Bei einer Sperre zusätzlich «Online-Analyse für diesen SOCKS-Endpunkt gesperrt» anzeigen und Korrektur oder Wiederholungsprüfung anbieten. Das gilt auch nach einem Prüffehler, Anbieterwechsel oder Rückkehr zum selben Endpunkt. Ein bisher ungeprüfter Endpunkt ist ungesperrt. Bei direkter Verbindung und Offline-Beispieldaten verschwinden Prüfmeldung und Sperrhinweis.
 
 ## 4. Warnhinweis für externe Browser-Links
 
@@ -78,8 +73,8 @@ Die [Explorer-Linkauswahl](../src/desktop/block_explorer.rs) bestimmt weiterhin 
 
 | Bereich | Prüffälle |
 | --- | --- |
-| [Modi und Einrichtung](#1-verhalten-in-der-anwendung) | Start ohne Online-Modus. Offline-Beispiele ohne Abruf. Einrichtungshilfe für Dienst, Tor Browser und LAN. Fehler nennt SOCKS-Endpunkt und bietet Einstellungen an. |
-| [Adressprüfung und Routing](#21-adressen-und-http-client) | Provider- und Modusmatrix, private Ziele im Tor-Modus und öffentliche oder namensbasierte Ziele im LAN-Modus. Alternative IPv6-Schreibweisen und IPv4-Mapping. Tatsächliche IPv4- und IPv6-SOCKS-Verbindungen, auch zu einem LAN-Listener. HTTP und HTTPS mit Zielhostname im SOCKS-Request. Sämtliche Esplora-Abrufe inklusive Wiederholungen sowie lokale DNS-Aktivität beobachten. Bei Endpunktausfall, gesetztem Umgebungsproxy, `NO_PROXY` und Redirect keine Verbindung ausserhalb der gewählten Route. |
+| [Modi und Einrichtung](#1-verhalten-in-der-anwendung) | Start mit Blockstream über die direkte Verbindung. Offline-Beispiele ohne Abruf. Einrichtungshilfe für Dienst, Tor Browser und LAN. Fehler nennt SOCKS-Endpunkt und bietet Einstellungen an. |
+| [Adressprüfung und Routing](#21-adressen-und-http-client) | Provider- und Modusmatrix, Ablehnung privater Ziele im Tor-Modus und direkte Aufrufe öffentlicher oder privater Ziele. Alternative IPv6-Schreibweisen und IPv4-Mapping. Tatsächliche IPv4- und IPv6-SOCKS-Verbindungen, auch zu einem LAN-Listener. HTTP und HTTPS mit Zielhostname im SOCKS-Request. Sämtliche Esplora-Abrufe inklusive Wiederholungen sowie lokale DNS-Aktivität beobachten. Bei Endpunktausfall, gesetztem Umgebungsproxy, `NO_PROXY` und Redirect keine Verbindung ausserhalb der gewählten Route. |
 | [Routenwechsel](#22-verdrahtung-und-lebensdauer) | Verzögerte Worker-Fertigmeldung nach Abbruch, beidseitige Startsperre, verspätete Ergebnisse, A → B → A und reiner Anbieterwechsel. Kein Neustart allein durch äquivalente Endpunkt-Schreibweise. |
 | [SOCKS-LED](#3-statuszeile) | HTTP-Fehler, Body-Timeout nach Antwortheadern, wiederverwendete Verbindung, Aufbau- und TLS-Fehler, mehrdeutiger Timeout, gemischte Batch-Ergebnisse in verschiedener Reihenfolge, erfolgreicher Retry und Abbruch. |
 | [Tor-Prüfung](#31-manuelle-tor-prüfung) | Injizierter HTTPS-Testdienst über SOCKS. Methode, Pfad und fehlende Analysedaten prüfen. Alle Antworten der Statustabelle, einschliesslich Fehler nach negativem Befund und erfolgreicher Wiederholungsprüfung. Sperre bei Start, Retry und Fortsetzen sowie nach Rückkehr zum selben Endpunkt prüfen. |
@@ -87,7 +82,7 @@ Die [Explorer-Linkauswahl](../src/desktop/block_explorer.rs) bestimmt weiterhin 
 
 Unter Linux je einen echten lokalen und einen im Testnetz erreichbaren Tor-Dienst verwenden. Den App-Prozess auf den jeweiligen SOCKS-Endpunkt als ausgehendes Ziel beschränken, Tor Check auslösen, einen Esplora-Lauf bis zum ersten Layer-Schritt durchführen und den Fehler nach Abschalten des Dienstes prüfen.
 
-Den gleichen Esplora-Ablauf im direkten LAN-Modus mit einem privaten Test-Endpunkt prüfen. Den ausgehenden Zugriff auf diesen Endpunkt beschränken und den Serverausfall ohne Fallback testen.
+Den gleichen Esplora-Ablauf bei direkter Verbindung mit einem privaten Test-Endpunkt prüfen. Den ausgehenden Zugriff auf diesen Endpunkt beschränken und den Serverausfall ohne Fallback testen.
 
 Semantische GUI-Tests ergänzen. Die gestartete App unter Xvfb in Standardgrösse und bei 500 × 360 Pixeln bedienen und Screenshots sowie Browser-Übergaben prüfen. Cargo-Prüfungen und Architekturreview nach dem [Arbeitsablauf](../AGENTS.md#arbeitsablauf) ausführen. Bei der Umsetzung [SPEC.md](SPEC.md#14-datenanbieter), [DECISIONS.md](DECISIONS.md#adresshistorie-und-esplora-transport) und [STATUS.md](STATUS.md#implementierung-und-prüfungen) an ihrer jeweils zuständigen Stelle aktualisieren.
 

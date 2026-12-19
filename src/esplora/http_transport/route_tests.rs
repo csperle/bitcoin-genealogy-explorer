@@ -60,6 +60,7 @@ fn validates_and_canonicalizes_route_addresses() {
             "{url}"
         );
         assert!(HttpTransport::direct_lan(url, TIMEOUT).is_err(), "{url}");
+        assert!(HttpTransport::new(url, TIMEOUT).is_ok(), "{url}");
     }
 
     for (input, canonical) in [
@@ -86,7 +87,7 @@ fn validates_and_canonicalizes_route_addresses() {
         let Err(error) = HttpTransport::via_tor(input, endpoint, TIMEOUT) else {
             panic!("{input} was allowed through Tor");
         };
-        assert!(error.to_string().contains("direct LAN mode"));
+        assert!(error.to_string().contains("direct connection"));
     }
     assert_eq!(
         HttpTransport::via_tor("http://[::ffff:8.8.8.8]:8080/api/", endpoint, TIMEOUT)
@@ -100,6 +101,9 @@ fn validates_and_canonicalizes_route_addresses() {
         "sub.localhost.",
         "%6cocalhost",
         "node.LOCAL.",
+        "node.lan",
+        "esplora.internal",
+        "intranet",
         "home.arpa",
         "127.1",
         "[::1]",

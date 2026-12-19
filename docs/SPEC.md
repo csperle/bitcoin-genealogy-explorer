@@ -435,11 +435,15 @@ Die Desktop-App ermittelt beim Start die Systemzeitzone. Sie zeigt Blockdaten un
 
 ## 14. Datenanbieter
 
-Beim Programmstart ist kein Online-Modus aktiv und das Adressfeld ist leer. Blockstream (`https://blockstream.info/api/`) ist für einen externen Online-Lauf vorausgewählt. Die Offline-Beispieldaten lassen sich unabhängig von der Netzwerkroute verwenden. Wenn der Benutzer die Beispieldaten übernimmt, füllt die App das Adressfeld mit der Taproot-Beispieladresse.
+Beim Programmstart ist «Direkte Verbindung» mit Blockstream (`https://blockstream.info/api/`) aktiv. Das Adressfeld ist leer. Der erste Abruf erfolgt nach dem Start einer Analyse und der Bestätigung des Datenschutzhinweises.
 
-Unter «Einstellungen / Netzwerk» übernimmt der Benutzer für die Sitzung einen [Online-Modus](TOR-PLAN.md#1-verhalten-in-der-anwendung). Über Tor sind Blockstream und externe HTTP(S)-Esplora-APIs ausschliesslich über den konfigurierten SOCKS-Endpunkt erreichbar. Im direkten LAN-Modus ist ausschliesslich die konfigurierte eigene Esplora-API an einer numerischen privaten IP erreichbar. «Tor einrichten» zeigt die Einrichtung für einen lokalen Dienst, Tor Browser und einen Dienst im LAN. Die App validiert die [Adressregeln](TOR-PLAN.md#21-adressen-und-http-client) bei «Übernehmen». Eine ungültige Konfiguration lässt die bisherige Einstellung bestehen.
+Unter «Einstellungen / API-Abrufe» übernimmt der Benutzer für die Sitzung eine von drei Optionen:
 
-Stichtag, Historie, Layer-Schritte und erneute Abrufe verwenden dieselbe Route und denselben Datenanbieter wie beim Start des [Online-Laufs](#9-einzelne-analyseläufe). Eine geänderte Auswahl des externen Anbieters auf derselben Tor-Route gilt ab dem nächsten Lauf. Ein Wechsel der Netzwerkroute setzt den Abschluss ausstehender Aufträge voraus. Der bisherige Graph bleibt samt Auswahl sichtbar. Weitere Abrufe für einen Online-Graphen erfordern einen bestätigten neuen Lauf. Bei einem Ausfall kann der Benutzer die betroffenen Abrufe über die gewählte Route erneut versuchen. Ein eindeutig unerreichbarer SOCKS-Endpunkt wird mit Adresse, Port und Zugang zu den Netzwerkeinstellungen angezeigt. [Umsetzungsstand](STATUS.md#tor-paket-2)
+- **Direkte Verbindung.** Blockstream oder eine eigene HTTP(S)-Esplora-URL im Internet oder LAN. Eine numerische private IP in der URL wird automatisch als LAN-Ziel verwendet.
+- **Über Tor.** Blockstream oder eine eigene externe HTTP(S)-Esplora-URL über den konfigurierten SOCKS-Endpunkt. Private und andere offensichtlich interne API-Ziele werden abgelehnt. Die SOCKS-Felder und «Tor einrichten» erscheinen bei dieser Auswahl.
+- **Offline-Beispieldaten.** Die App verwendet lokale Beispieldaten und füllt das Adressfeld bei «Übernehmen» mit der Taproot-Beispieladresse.
+
+Eine ungültige Eingabe lässt die bisherige Einstellung bestehen. «Übernehmen» validiert die [Adressregeln](TOR-PLAN.md#21-adressen-und-http-client) ohne Netzwerkabruf. Stichtag, Historie, Layer-Schritte und erneute Abrufe bleiben an Anbieter und Route des [Online-Laufs](#9-einzelne-analyseläufe) gebunden. Ein Anbieterwechsel auf derselben Route gilt ab dem nächsten Lauf. Ein Routenwechsel setzt den Abschluss ausstehender Aufträge voraus und lässt den bisherigen Graphen samt Auswahl sichtbar. Weitere Abrufe für diesen Online-Graphen erfordern einen bestätigten neuen Lauf. Ein eindeutig unerreichbarer SOCKS-Endpunkt wird mit Adresse, Port und Zugang zu den Einstellungen angezeigt. [Umsetzungsstand](STATUS.md#tor-paket-2)
 
 «Blockchain-Explorer» ist eine eigene Auswahl in den Einstellungen. mempool.space ist der Standard und der einzige angebotene Explorer. Die Auswahl gilt nach «Übernehmen» für [Explorer-Links](#62-interaktionsmöglichkeiten) der laufenden Programmsitzung, auch im bereits geöffneten Lauf.
 
@@ -449,7 +453,7 @@ Die Anwendung benötigt ausschliesslich öffentlich verfügbare Blockchain-Infor
 
 Private Schlüssel, Seed-Phrasen oder andere vertrauliche Wallet-Informationen dürfen weder erforderlich sein noch abgefragt werden.
 
-Vor der ersten Datenübermittlung an den [eingestellten Anbieter](#14-datenanbieter) erscheint ein Hinweis, der den Anbieter nennt und erklärt, dass ihm die abgefragten Adressen und Transaktions-IDs bekannt werden können.
+Vor der ersten Datenübermittlung an den [eingestellten Anbieter](#14-datenanbieter) erscheint pro Verbindungsart ein Hinweis. Er nennt den Anbieter und erklärt, dass ihm die abgefragten Adressen und Transaktions-IDs sowie bei direkter Verbindung die IP-Adresse bekannt werden können.
 
 Die bereits ermittelten Daten des aktuellen Laufs bleiben auch ohne Netzwerkverbindung untersuchbar. Für Schritte, die zusätzliche Daten benötigen, gelten die [Regeln zur Fehlerbehandlung](#12-fehlerbehandlung-und-vollständigkeit).
 
@@ -526,7 +530,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Neuer Lauf für dieselbe oder eine andere Adresse | Beim Start verschwindet der bisherige Graph samt Auswahl und Ansichtsposition. Der neue Lauf erhält seinen eigenen Stichtagsblock und Altersbezugspunkt und ermittelt Layer 0 neu |
 | Neuer Lauf bei sichtbaren Analyseergebnissen | Klick und Eingabetaste öffnen nach gültiger Eingabe die Warnung. Abbrechen oder Escape erhält den bisherigen Analysestand samt Auswahl und Ansichtsposition. Nach Bestätigung und einem gegebenenfalls erforderlichen Datenschutzhinweis startet der neue Lauf |
 | Der Abruf für einen neuen Lauf schlägt fehl oder wird abgebrochen | Die Ansicht zeigt den Fehler oder Abbruch und die gegebenenfalls bereits ermittelten Outputs des neuen Laufs |
-| Anwendung starten oder nach einer Analyse erneut öffnen | Kein Online-Modus ist aktiv. Blockstream ist für den externen Modus vorausgewählt, das Adressfeld ist leer und es läuft keine Analyse |
+| Anwendung starten oder nach einer Analyse erneut öffnen | Blockstream ist als direkter Anbieter aktiv. Das Adressfeld ist leer und es läuft keine Analyse. |
 | In den Einstellungen auf Offline-Beispieldaten wechseln | «Übernehmen» füllt das Adressfeld mit der Taproot-Beispieladresse. Nach dem Analysestart erscheinen die Ausgangs-Outputs des Referenzgraphs |
 | Fortsetzen einer unterbrochenen Untersuchung im selben Lauf | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
 | Blockierter Esplora-Abruf in einem Layer-Schritt | Der Fortschrittsbalken bleibt sichtbar und der Input-Zähler bleibt bis zum Ende des Bearbeitungsversuchs gleich. Nach Abbruch und Fortsetzen ergibt sich derselbe Graph wie im ununterbrochenen Lauf |
@@ -535,8 +539,9 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Coinbase-Extremwerte bei fehlenden oder nicht mit der Blockhöhe ansteigenden Zeitstempeln | Die zeitlichen Extremwerte verwenden die bekannten Blockzeiten. Alle erreichten Coinbase-Vorkommen gehen in die Blockhöhengrenzen ein. Im Offline-Referenzgraph stimmen nach dem zweiten Layer-Schritt beide zeitlichen Extremwerte überein und beide Blockhöhengrenzen zeigen 840’000 |
 | Vollständige Rückverfolgung | Alle Endpunkte des ermittelten Graphen sind Coinbase-Outputs, sämtliche Nicht-Coinbase-Knoten sind untersucht und alle Input-Referenzen sind aufgelöst |
 | Wechsel des Datenanbieters in den Einstellungen während eines Laufs | Der aktuelle Lauf verwendet seinen bisherigen Anbieter auch beim Fortsetzen. Der nächste neu gestartete Online-Lauf verwendet den neu eingestellten Anbieter innerhalb derselben Programmsitzung |
-| Eigene Esplora-URL in den Einstellungen | Eine ungültige URL wird im Dialog beanstandet. Eine gültige URL wird übernommen und beim ersten Lauf im Datenschutzhinweis angezeigt |
-| Erste Online-Analyse mit einem Anbieter | Der Datenschutzhinweis nennt den Anbieter und erscheint vor der ersten Datenübermittlung |
+| Eigene Esplora-URL für direkte Abrufe | Eine gültige öffentliche Esplora-URL oder eine URL mit privater LAN-IP wird übernommen. Eine ungültige URL wird im Dialog beanstandet. |
+| Eigene Esplora-URL für Abrufe über Tor | Die App akzeptiert ein externes Ziel und lehnt eine LAN-IP ab. |
+| Erste Online-Analyse mit einem Anbieter je Verbindungsart | Der Datenschutzhinweis nennt den Anbieter und erscheint vor der ersten Datenübermittlung. Bei direkter Verbindung weist er auch auf die sichtbare IP-Adresse hin. |
 | Explorer-Auswahl und Output-Details | Die Einstellungen zeigen mempool.space als Standard. Ein Mainnet-Output mit eindeutiger TXID bietet getrennte Links zur Transaktion und zu ihrem Block. Bei Offline-Beispieldaten erscheint ein Hinweis |
 | Netzunterbrechung während einer Programmsitzung | Bereits ermittelte Daten sind untersuchbar. Fehlende Netzwerkdaten bleiben als offen erkennbar |
 

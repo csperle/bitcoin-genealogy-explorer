@@ -5,7 +5,7 @@ use super::theme;
 pub(super) const TITLE: &str = "Datenschutz bei der Online-Analyse";
 pub(super) const CONTINUE: &str = "Online-Analyse starten";
 
-pub(super) fn show(ui: &egui::Ui, provider: &str, endpoint: &str) -> Option<bool> {
+pub(super) fn show(ui: &egui::Ui, provider: &str, endpoint: &str, via_tor: bool) -> Option<bool> {
     let modal = egui::Modal::new(ui.scope_id().with("privacy_notice"))
         .frame(theme::panel(theme::SURFACE).inner_margin(20))
         .backdrop_color(egui::Color32::from_black_alpha(150))
@@ -14,9 +14,11 @@ pub(super) fn show(ui: &egui::Ui, provider: &str, endpoint: &str) -> Option<bool
             contents.set_width((ui.ctx().content_rect().width() - 72.0).min(396.0));
             contents.heading(RichText::new(TITLE).size(20.0).strong());
             contents.add_space(4.0);
-            contents.label(
-                "Der Anbieter kann die abgefragten Bitcoin-Adressen und Transaktions-IDs sehen.",
-            );
+            contents.label(if via_tor {
+                "Der Anbieter kann die über Tor abgefragten Bitcoin-Adressen und Transaktions-IDs sehen."
+            } else {
+                "Bei einer direkten Verbindung kann der Anbieter deine IP-Adresse, die abgefragten Bitcoin-Adressen und Transaktions-IDs sehen."
+            });
             contents.add_space(6.0);
             theme::panel(theme::CANVAS).show(contents, |ui| {
                 ui.set_min_width(ui.available_width());

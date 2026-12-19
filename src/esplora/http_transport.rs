@@ -99,6 +99,7 @@ impl PartialEq for LanApiEndpoint {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum HttpRoute {
+    Direct,
     Tor(TorSocksEndpoint),
     Lan(LanApiEndpoint),
 }
@@ -106,23 +107,23 @@ pub enum HttpRoute {
 /// Owns the HTTP connection pool and runtime for one configured route.
 #[derive(Clone)]
 pub struct HttpNetwork {
-    route: Option<HttpRoute>,
+    route: HttpRoute,
     client: Client,
     runtime: Arc<runtime::Runtime>,
 }
 
 impl HttpNetwork {
     pub fn new(route: HttpRoute, request_timeout: Duration) -> io::Result<Self> {
-        let mut builder = routed_client_builder(request_timeout);
-        if let HttpRoute::Tor(endpoint) = &route {
-            let proxy = Proxy::all(format!("socks5h://{}", endpoint.socket_addr()))
-                .map_err(io::Error::other)?;
-            builder = builder.proxy(proxy);
-        }
-        Self::build(Some(route), builder)
-    }
-
-    fn build(route: Option<HttpRoute>, builder: ClientBuilder) -> io::Result<Self> {
+        let builder = client_builder(request_timeout).no_proxy();
+        let builder = match &route {
+            HttpRoute::Direct => builder,
+            HttpRoute::Lan(_) => builder.dns_resolver(RejectLocalDns),
+            HttpRoute::Tor(endpoint) => {
+                let proxy = Proxy::all(format!("socks5h://{}", endpoint.socket_addr()))
+                    .map_err(io::Error::other)?;
+                builder.dns_resolver(RejectLocalDns).proxy(proxy)
+            }
+        };
         let client = builder.build().map_err(io::Error::other)?;
         let runtime = runtime::Builder::new_current_thread()
             .enable_all()
@@ -135,16 +136,16 @@ impl HttpNetwork {
     }
 
     /// Returns the route bound to this HTTP client.
-    pub fn route(&self) -> Option<&HttpRoute> {
-        self.route.as_ref()
+    pub fn route(&self) -> &HttpRoute {
+        &self.route
     }
 
     /// Uses the shared network with Esplora-specific API URL and throttling state.
     pub fn esplora(&self, api: &str) -> io::Result<HttpTransport> {
         let base_url = match &self.route {
-            Some(HttpRoute::Tor(_)) => parse_tor_api_url(api)?,
-            Some(HttpRoute::Lan(endpoint)) => endpoint.0.clone(),
-            None => parse_base_url(api)?,
+            HttpRoute::Tor(_) => parse_tor_api_url(api)?,
+            HttpRoute::Lan(endpoint) => endpoint.0.clone(),
+            HttpRoute::Direct => parse_base_url(api)?,
         };
         Ok(HttpTransport {
             base_url,
@@ -176,7 +177,7 @@ impl HttpTransport {
     /// Uses the given API base URL and a deadline covering each entire HTTP request.
     pub fn new(base_url: &str, request_timeout: Duration) -> io::Result<Self> {
         parse_base_url(base_url)?;
-        HttpNetwork::build(None, client_builder(request_timeout))?.esplora(base_url)
+        HttpNetwork::new(HttpRoute::Direct, request_timeout)?.esplora(base_url)
     }
 
     /// Uses only the given SOCKS endpoint, with API hostname resolution by the proxy.
@@ -199,9 +200,7 @@ impl HttpTransport {
     /// Read at the boundaries of a worker operation using this transport.
     pub fn take_unreachable_proxy(&self) -> Option<TorSocksEndpoint> {
         match self.network.route {
-            Some(HttpRoute::Tor(endpoint))
-                if self.proxy_unreachable.swap(false, Ordering::Relaxed) =>
-            {
+            HttpRoute::Tor(endpoint) if self.proxy_unreachable.swap(false, Ordering::Relaxed) => {
                 Some(endpoint)
             }
             _ => None,
@@ -220,8 +219,7 @@ impl HttpTransport {
         let response = match self.network.client.get(url).send().await {
             Ok(response) => response,
             Err(error) => {
-                if matches!(self.network.route, Some(HttpRoute::Tor(_))) && proxy_tcp_failed(&error)
-                {
+                if matches!(self.network.route, HttpRoute::Tor(_)) && proxy_tcp_failed(&error) {
                     self.proxy_unreachable.store(true, Ordering::Relaxed);
                 }
                 return (Err(TransportError::Unavailable), None);
@@ -415,15 +413,16 @@ fn parse_tor_api_url(base_url: &str) -> io::Result<Url> {
                 .host_str()
                 .expect("validated API host")
                 .trim_end_matches('.');
-            matches!(name, "localhost" | "local" | "home.arpa")
-                || [".localhost", ".local", ".home.arpa"]
+            !name.contains('.')
+                || name == "home.arpa"
+                || [".localhost", ".local", ".home.arpa", ".lan", ".internal"]
                     .iter()
                     .any(|suffix| name.ends_with(suffix))
         }
     };
     if internal {
         return Err(invalid_input(
-            "Tor requires an external API target. Use direct LAN mode for a private LAN API.",
+            "Tor requires an external API target. Use a direct connection for a private LAN API.",
         ));
     }
     Ok(url)
@@ -484,12 +483,6 @@ fn client_builder(request_timeout: Duration) -> ClientBuilder {
     Client::builder()
         .timeout(request_timeout)
         .redirect(Policy::none())
-}
-
-fn routed_client_builder(request_timeout: Duration) -> ClientBuilder {
-    client_builder(request_timeout)
-        .no_proxy()
-        .dns_resolver(RejectLocalDns)
 }
 
 struct RejectLocalDns;

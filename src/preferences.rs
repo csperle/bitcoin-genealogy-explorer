@@ -1,4 +1,6 @@
-use bitcoin_genealogy_explorer::esplora::HttpRoute;
+use bitcoin_genealogy_explorer::esplora::{
+    HttpRoute, HttpTransport, LanApiEndpoint, TorSocksEndpoint,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ProviderId(String);
@@ -28,7 +30,6 @@ pub(crate) struct ProviderPreset {
 pub(crate) enum ProviderSelectionError {
     InvalidCustomUrl,
     InternalTorApi,
-    InvalidLanApi,
     InvalidSocks,
     NetworkBusy,
     Unavailable,
@@ -61,6 +62,7 @@ pub(crate) struct AppSettings {
     pub(crate) provider: ProviderSettings,
     pub(crate) block_explorer: BlockExplorer,
     pub(crate) route: Option<HttpRoute>,
+    pub(crate) last_tor_endpoint: Option<TorSocksEndpoint>,
 }
 
 impl AppSettings {
@@ -71,7 +73,33 @@ impl AppSettings {
                 custom_esplora_url: String::new(),
             },
             block_explorer: BlockExplorer::default(),
-            route: None,
+            route: Some(HttpRoute::Direct),
+            last_tor_endpoint: None,
         }
+    }
+
+    pub(crate) fn normalize_provider(
+        &mut self,
+        previous: &Self,
+    ) -> Result<(), ProviderSelectionError> {
+        if self.uses_custom_esplora() {
+            let url = HttpTransport::normalize_api_url(self.provider.custom_esplora_url.trim())
+                .map_err(|_| ProviderSelectionError::InvalidCustomUrl)?;
+            if matches!(self.route, Some(HttpRoute::Direct | HttpRoute::Lan(_))) {
+                self.route =
+                    Some(LanApiEndpoint::parse(&url).map_or(HttpRoute::Direct, HttpRoute::Lan));
+            }
+            self.provider.custom_esplora_url = url;
+        } else {
+            self.provider.custom_esplora_url = previous.provider.custom_esplora_url.clone();
+        }
+        if let Some(HttpRoute::Tor(endpoint)) = self.route {
+            self.last_tor_endpoint = Some(endpoint);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn uses_custom_esplora(&self) -> bool {
+        self.route.is_some() && self.provider.selection == ProviderSelection::CustomEsplora
     }
 }
