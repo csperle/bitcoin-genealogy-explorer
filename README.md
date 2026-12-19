@@ -22,9 +22,7 @@ cargo run --locked
 
 ## Eigene Adresse untersuchen
 
-Gib eine öffentliche Bitcoin-Mainnet-Adresse ein und starte die Analyse. Unter «Einstellungen / Netzwerk» wählst du für Online-Abrufe eine externe Esplora-API über Tor oder eine eigene Esplora-API an einer privaten LAN-IP. Blockstream ist für den Tor-Modus vorausgewählt. Die Einrichtungshilfe steht unter «Tor einrichten». Beim Programmstart ist kein Online-Modus aktiv.
-
-Bei Online-Analysen kann der gewählte Anbieter erfahren, welche Adressen und Transaktionen du untersuchst. Die App zeigt vor dem ersten Abruf beim jeweiligen Endpunkt einen Datenschutzhinweis. Für die Analyse genügt die öffentliche Adresse. [Datenschutz](docs/SPEC.md#15-datenschutz)
+Prüfe vor dem Start unter «Einstellungen / API-Abrufe» den [Datenanbieter und die Verbindungsart](docs/SPEC.md#14-datenanbieter). Die App startet mit direkter Verbindung zu Blockstream. Für Tor findest du dort die [Einrichtungshilfe](docs/SPEC.md#142-tor-einrichten). Gib deine öffentliche Mainnet-Adresse ein und beachte den [Datenschutzhinweis](docs/SPEC.md#15-datenschutz), bevor du die Anfrage bestätigst.
 
 ## Entwicklung
 
@@ -35,7 +33,7 @@ cargo test --workspace --locked
 ```
 
 - [Fachliche Spezifikation](docs/SPEC.md)
-- [Umsetzungsstand und offene Punkte](docs/STATUS.md)
+- [Offene Punkte](docs/STATUS.md)
 - [Technische Entscheidungen](docs/DECISIONS.md)
 - [Arbeitsregeln und Prüfkommandos](AGENTS.md#arbeitsablauf)
 

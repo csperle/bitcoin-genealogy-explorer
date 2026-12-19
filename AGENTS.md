@@ -2,14 +2,17 @@
 
 ## Konvention für Coding Docs
 
-- [AGENTS.md](AGENTS.md) enthält die Arbeitsregeln für das Repository, einschließlich Stack, Architektur und verbindlicher Prüfkommandos.
-- [SPEC.md](docs/SPEC.md) definiert das abgestimmte Produktverhalten, alle fachlichen Anforderungen und die Abnahmekriterien.
-- [STATUS.md](docs/STATUS.md) zeigt den aktuellen Umsetzungsstand, sowie die nächsten Schritte und Blocker.
-- [DECISIONS.md](docs/DECISIONS.md) hält technische Entscheidungen, ihre Gründe und Belege sowie technische Prüfaufträge fest.
+Jede Information hat einen verbindlichen Ablageort. Verweise aus anderen Dokumenten direkt auf den zuständigen Abschnitt.
 
-Lies vor Produktänderungen den aktuellen Stand und die relevanten Abschnitte der Spezifikation samt Abnahmekriterien. Ermittle sie über Überschriften, Verweise und gezielte Suche. Lies Entscheidungen, Pläne, Archiv, Quelltext und Logs nach Bedarf in Ausschnitten. Erweitere den Kontext bei unklaren Abhängigkeiten. Lies unveränderte Inhalte im selben Kontext nur bei Bedarf erneut.
+- [AGENTS.md](AGENTS.md) regelt Arbeitsweise, Stack, Architektur und Prüfungen.
+- [SPEC.md](docs/SPEC.md) ändert sich bei neuem oder geändertem Produktverhalten und fachlichen Abnahmekriterien. Beschreibe jede Regel einmal. Ergänze bei der Abnahme konkrete Fälle und erwartete Werte, die über die Regel hinausgehen.
+- [DECISIONS.md](docs/DECISIONS.md) hält nur langfristig relevante technische Entscheidungen mit Grund, Konsequenz und gegebenenfalls Beleg fest.
+- [STATUS.md](docs/STATUS.md) enthält nur laufende und nächste Arbeiten, offene Fragen, Einschränkungen und Blocker. Entferne Erledigtes.
+- Implementierungsdetails gehören in den Code, ausführbare Prüfungen in Tests und die Änderungshistorie in Git. Halte gewöhnliche Testläufe und erfolgreiche Standardprüfungen nicht dauerhaft fest.
 
-Halte STATUS.md als kurze Übergabe für das nächste Arbeitspaket aktuell. Archiviere umfangreiche abgeschlossene Prüfnachweise unter `docs/archive/`. Pflege jede Information an ihrer zuständigen Stelle und verlinke aus anderen Dateien direkt auf den passenden Abschnitt. Die Dokumentation soll schlank und frei von Duplikationen sein. Aktualisiere beim Abschluss die betroffenen Einträge und prüfe geänderte Verweise.
+Lies vor Produktänderungen die offenen Punkte und die relevanten Abschnitte der Spezifikation samt Abnahmekriterien. Ermittle sie über Überschriften, Verweise und gezielte Suche. Lies Entscheidungen, Pläne, Archiv, Quelltext und Logs nach Bedarf in Ausschnitten. Erweitere den Kontext bei unklaren Abhängigkeiten. Lies unveränderte Inhalte im selben Kontext nur bei Bedarf erneut.
+
+Eine Codeänderung allein erfordert keine Dokumentationsänderung. Suche vor Ergänzungen nach vorhandenen Aussagen und aktualisiere diese. Lege Kapitel nur für eigenständige Themen an. Überführe vor dem Archivieren abgeschlossener Pläne bleibende Vorgaben und Erkenntnisse an ihren Ablageort. Aktive Regeln müssen ohne Archiv verständlich sein. Prüfe zum Abschluss betroffene Aussagen auf Redundanz, Aktualität und gültige Verweise.
 
 ## Sprachkonvention
 
