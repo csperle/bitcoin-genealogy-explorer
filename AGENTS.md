@@ -27,6 +27,9 @@ Halte STATUS.md als kurze Übergabe für das nächste Arbeitspaket aktuell. Arch
 - Nutze klare Typen, kleine Module und bei Bedarf Cargo-Workspaces. Vermeide unnötiges `unsafe`, globale Zustände, blockierende UI-Operationen und unnötige Abstraktionen. Unterstütze Undo/Redo, falls fachlich sinnvoll.
 - Kapsle die Kommunikation zwischen Modulen, Komponenten und Services hinter klaren Schnittstellen, die austauschbare Implementierungen erlauben. Über diese Schnittstellen werden ausschliesslich Value-Objekte als Daten ausgetauscht.
 - Halte den Abhängigkeitsgraphen gerichtet und frei von Zyklen. Verwende bei Bedarf Dependency Injection und verdrahte die Implementierungen am Einstiegspunkt der Anwendung.
+- Halte fachliche Erweiterungen möglichst lokal. Bündle zusammengehörige Regeln und Daten, trenne unabhängig veränderliche Verantwortlichkeiten und halte öffentliche Schnittstellen klein. Fachlogik soll sich ohne Netzwerk und GUI testen lassen.
+- Gib jedem veränderlichen Zustand einen eindeutigen Eigentümer. Mache gültige Zustandsübergänge und Fehler durch Typen sichtbar. Berücksichtige bei Hintergrundarbeit Abbruch, verspätete Ergebnisse und Ressourcenfreigabe.
+- Bevorzuge die einfachste tragfähige Lösung. Vermeide mehrfach gepflegte Fachregeln. Führe zusätzliche Abstraktionen nur bei konkretem Nutzen ein und verbessere die Struktur schrittweise.
 
 ## Arbeitsablauf
 
@@ -54,6 +57,13 @@ Eine Änderung gilt als grösser, wenn sie mindestens eines dieser Kriterien erf
 - Sie ändert einen fachlichen Ablauf über mehrere Komponenten hinweg, etwa zwischen GUI, Engine und Datenanbieter.
 
 Nach Umsetzung und Prüfungen muss der Hauptagent bei jeder solchen Änderung den Subagenten [`architecture_reviewer`](.codex/agents/architecture_reviewer.toml) starten. Starte ihn mit eigenem Kontext ohne Gesprächshistorie (`fork_turns="none"`). Übergib Ziel, Diff-Basis, betroffene Pfade einschliesslich neuer Dateien und bei Bedarf relevante Anforderungen. Warte vor der Abschlussantwort auf das Ergebnis, berücksichtige die Befunde und fasse sie samt Umgang damit zusammen. Wenn infolge des Reviews erneut Modulgrenzen, Schnittstellen oder Abhängigkeiten geändert werden, lass den überarbeiteten Diff nochmals prüfen, mit Fokus auf die seit dem Review geänderten Grenzen und deren Auswirkungen. Falls die benannte Rolle nicht verfügbar ist, delegiere die Prüfung an einen allgemeinen Subagenten mit den Anweisungen aus der verlinkten Datei. Ist keine Delegation möglich, weise im Abschluss auf das ausstehende Architekturreview hin.
+
+Priorisiere bestätigte [Architekturbefunde](.codex/agents/architecture_reviewer.toml) nach ihrer Auswirkung.
+
+- **P1 – Kritisch**. Schwerwiegende Architekturverletzungen vor Abschluss beheben.
+- **P2 – Hoch**. Konkrete Probleme mit erheblichen Folgen für Wartbarkeit oder Erweiterbarkeit im aktuellen Arbeitspaket beheben.
+- **P3 – Mittel**. Bei begrenztem strukturellem Nutzen Aufwand und Wirkung abwägen.
+- **P4 – Hinweis**. Langfristiges Verbesserungspotenzial bei Bedarf dokumentieren.
 
 ## GUI-Tests
 
