@@ -1,20 +1,11 @@
 # AGENTS.md
 
-## Konvention für Coding Docs
+## Dokumentation
 
-Jede Information hat einen verbindlichen Ablageort. Verweise aus anderen Dokumenten direkt auf den zuständigen Abschnitt.
-
-- [AGENTS.md](AGENTS.md) regelt Arbeitsweise, Stack, Architektur und Prüfungen.
-- [SPEC.md](docs/SPEC.md) ändert sich bei neuem oder geändertem Produktverhalten und fachlichen Abnahmekriterien. Beschreibe jede Regel einmal. Ergänze bei der Abnahme konkrete Fälle und erwartete Werte, die über die Regel hinausgehen.
-- [DECISIONS.md](docs/DECISIONS.md#übersicht) dokumentiert langfristig relevante technische Entscheidungen als kompakte Architecture Decision Records (ADR). Vergib fortlaufende, stabile Kennungen (`ADR-001`, `ADR-002`, …) und verlinke jeden Eintrag mit Titel und Status in der Übersicht. Halte im Eintrag Status, Kontext, Entscheidung mit Begründung und Konsequenzen einschliesslich relevanter Nachteile fest. Ergänze belegte Alternativen und Referenzen bei Bedarf. Verweise für Produktregeln auf die Spezifikation. Verwende «Vorgeschlagen», «Akzeptiert» oder «Ersetzt». Bei einem Richtungswechsel bleibt der bisherige ADR mit Status «Ersetzt» und einem Link auf seinen Nachfolger erhalten.
-- [STATUS.md](docs/STATUS.md) enthält nur laufende und nächste Arbeiten, offene Fragen, Einschränkungen und Blocker. Entferne umgesetzte Features aus dem Status und archiviere sie unter [docs/archive/](docs/archive/) in `YYYY-MM-DD-IMPLEMENTED.md` mit dem Abschlussdatum. Fasse die am selben Tag abgeschlossenen Features in einer Datei zusammen. Beschreibe je Feature kurz das Ergebnis und verlinke die zuständigen Abschnitte der Spezifikation und gegebenenfalls die ADRs. Entferne sonstige erledigte Punkte.
-- Implementierungsdetails gehören in den Code, ausführbare Prüfungen in Tests und die Änderungshistorie in Git. Halte gewöhnliche Testläufe und erfolgreiche Standardprüfungen nicht dauerhaft fest.
-
-Lies vor Produktänderungen die offenen Punkte und die relevanten Abschnitte der Spezifikation samt Abnahmekriterien. Ermittle sie über Überschriften, Verweise und gezielte Suche. Lies Entscheidungen, aktive Pläne, Quelltext und Logs nach Bedarf in Ausschnitten. Erweitere den Kontext bei unklaren Abhängigkeiten. Lies unveränderte Inhalte im selben Kontext nur bei Bedarf erneut.
-
-Schliesse `docs/archive/` standardmässig aus der Kontextsuche und aus routinemässigen Dokumentationsprüfungen aus (bei `rg` mit `-g '!docs/archive/**'`). Lies Archivdokumente nur bei einem konkreten Archivauftrag oder wenn eine historische Frage anhand der aktiven Dokumentation offenbleibt. Beschränke dich dann auf die benötigten Dateien und Abschnitte. Beim Archivieren eines Features genügt die betroffene Tagesdatei.
-
-Eine Codeänderung allein erfordert keine Dokumentationsänderung. Suche vor Ergänzungen nach vorhandenen Aussagen und aktualisiere diese. Lege Kapitel nur für eigenständige Themen an. Überführe vor dem Archivieren von Features und abgeschlossenen Plänen bleibende Vorgaben und Erkenntnisse an ihren Ablageort. Bewahre bestehende Archivdokumente bei der Bereinigung aktiver Dokumente als historische Stände auf. Aktive Regeln müssen ohne Archiv verständlich sein. Prüfe zum Abschluss betroffene Aussagen auf Redundanz, Aktualität und gültige Verweise.
+- Lies vor Produktänderungen die offenen Punkte in [STATUS.md](docs/STATUS.md) und die relevanten Abschnitte von [SPEC.md](docs/SPEC.md) samt Abnahmekriterien. Nutze Überschriften, Verweise und gezielte Suche. Lies weitere Quellen in Ausschnitten, erweitere den Kontext bei unklaren Abhängigkeiten und lies Unverändertes nur bei Bedarf erneut.
+- Schliesse `docs/archive/` bei Suchen und Routineprüfungen aus (`rg -g '!docs/archive/**'`). Lies nur die benötigten Archivabschnitte bei einem Archivauftrag oder einer sonst ungeklärten historischen Frage.
+- Beauftrage als Hauptagent nach jeder Änderung den [documentation_maintainer](.codex/agents/documentation_maintainer.toml) ohne Gesprächshistorie (`fork_turns="none"`), möglichst parallel zum Prüflauf. Übergib Ziel, Diff-Basis, neue Dateien, fachliche Änderungen und technische Entscheidungen samt Begründungen. Falls die Rolle fehlt, nutze einen allgemeinen Agenten mit den Vorgaben der Rollendatei.
+- Prüfe vor Abschluss die fachlichen Änderungen an der Dokumentation, kläre Widersprüche und berücksichtige spätere Korrekturen. Ohne Delegationsmöglichkeit übernimm die Pflege gemäss Rollendatei selbst.
 
 ## Sprachkonvention
 
