@@ -6,7 +6,7 @@ use eframe::egui::{
 use bitcoin_genealogy_explorer::{Analysis, Ancestry, Inspection, Node, PathStatistics};
 
 use super::{
-    DisplayOptions, analysis_statistics, display_time::DisplayTimeZone,
+    DisplayOptions, analysis_statistics, browser::Link, display_time::DisplayTimeZone,
     graph_layer_filter::GraphLayerFilter, graph_layout::GraphLayout, graph_minimap::GraphMinimap,
     graph_search::GraphSearch, output_details, output_format, theme,
 };
@@ -71,7 +71,7 @@ impl GraphView {
         analysis: &Analysis,
         dismissible: bool,
         display: DisplayOptions<'_>,
-    ) -> bool {
+    ) -> (bool, Option<Link>) {
         let selected = self.selected.map(|index| {
             (
                 &analysis.graph().nodes()[index],
@@ -194,7 +194,7 @@ impl GraphView {
         compact: bool,
         target: Option<usize>,
         display: DisplayOptions<'_>,
-    ) {
+    ) -> Option<Link> {
         let graph = analysis.graph();
         let previous_camera = self.camera;
         let hint = !compact;
@@ -301,18 +301,26 @@ impl GraphView {
         }
         if compact && self.details_open {
             let style = ui.style().clone();
+            let enabled = ui.is_enabled();
             let modal = egui::Modal::new(ui.scope_id().with("output_details"))
                 .frame(theme::panel(theme::SURFACE))
                 .show(ui.ctx(), |ui| {
                     ui.set_style(style);
+                    if !enabled {
+                        ui.disable();
+                    }
                     ui.set_width(350.0);
                     ui.set_max_height((ui.ctx().content_rect().height() - 70.0).max(180.0));
                     self.show_details(ui, analysis, true, display)
                 });
-            self.details_open = !(modal.inner || modal.should_close());
+            if enabled {
+                self.details_open = !(modal.inner.0 || modal.should_close());
+                return modal.inner.1;
+            }
         } else if !compact {
             self.details_open = false;
         }
+        None
     }
 
     fn show_transaction_group_toggle(&mut self, ui: &mut egui::Ui, rect: Rect, graph: &Ancestry) {

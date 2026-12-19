@@ -457,6 +457,8 @@ Private Schlüssel, Seed-Phrasen oder andere vertrauliche Wallet-Informationen d
 
 Vor der ersten Datenübermittlung an den [eingestellten Anbieter](#14-datenanbieter) erscheint pro Verbindungsart ein Hinweis. Er nennt den Anbieter und erklärt, dass ihm die abgefragten Adressen und Transaktions-IDs sowie bei direkter Verbindung die IP-Adresse bekannt werden können.
 
+Explorer-Links und der Installationslink der Tor-Hilfe öffnen den Standardbrowser. Bei übernommenem Tor-Modus zeigt die App zuerst «Externen Link öffnen» mit der konkreten URL und einem Hinweis auf die Netzwerkeinstellungen und sichtbare IP-Adresse des Browsers. Bei Explorer-Links nennt der Dialog auch die übertragenen Transaktions- oder Blockdaten. Nur der Link im Dialog übergibt das Ziel an den Browser. [Browser-Aktion](TOR-PLAN.md#4-warnhinweis-für-externe-browser-links)
+
 Die bereits ermittelten Daten des aktuellen Laufs bleiben auch ohne Netzwerkverbindung untersuchbar. Für Schritte, die zusätzliche Daten benötigen, gelten die [Regeln zur Fehlerbehandlung](#12-fehlerbehandlung-und-vollständigkeit).
 
 ## 16. Nicht Bestandteil der Anwendung
@@ -546,6 +548,7 @@ Die Anwendung gilt als fachlich erfolgreich implementiert, wenn insbesondere fol
 | Negative Tor-Prüfung, Timeout und erfolgreiche Wiederholung | Die Statuszeile zeigt Befund und Sperre. Start, erneuter Abruf und Fortsetzen sind gesperrt. Der Timeout erhält die Sperre auch nach Rückkehr zum selben Endpunkt. Die erfolgreiche Wiederholung gibt ihn frei. |
 | Erste Online-Analyse mit einem Anbieter je Verbindungsart | Der Datenschutzhinweis nennt den Anbieter und erscheint vor der ersten Datenübermittlung. Bei direkter Verbindung weist er auch auf die sichtbare IP-Adresse hin. |
 | Explorer-Auswahl und Output-Details | Die Einstellungen zeigen mempool.space als Standard. Ein Mainnet-Output mit eindeutiger TXID bietet getrennte Links zur Transaktion und zu ihrem Block. Bei Offline-Beispieldaten erscheint ein Hinweis |
+| Externer Link bei aktivem Tor-Modus | Explorer- und Installationslinks zeigen die konkrete URL im Warnhinweis. Abbrechen und Escape schliessen ihn. Die Aktivierung des Dialog-Links übergibt die URL einmal an den Browser. Das gilt auch für einen vor dem Routenwechsel geladenen Graphen. |
 | Netzunterbrechung während einer Programmsitzung | Bereits ermittelte Daten sind untersuchbar. Fehlende Netzwerkdaten bleiben als offen erkennbar |
 
 ## 18. Übergeordnete fachliche Prinzipien

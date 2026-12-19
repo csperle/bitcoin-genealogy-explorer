@@ -123,18 +123,20 @@ pub(super) fn toolbar_toggle(text: &str, selected: bool) -> egui::Button<'_> {
     }
 }
 
-pub(super) fn detail_section(
+pub(super) fn detail_section<T>(
     ui: &mut egui::Ui,
     title: &str,
     open: bool,
-    content: impl FnOnce(&mut egui::Ui),
-) {
+    content: impl FnOnce(&mut egui::Ui) -> T,
+) -> Option<T> {
     ui.separator();
     egui::CollapsingHeader::new(RichText::new(title).strong())
         .default_open(open)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
-            content(ui);
+            let result = content(ui);
             ui.add_space(4.0);
-        });
+            result
+        })
+        .body_returned
 }

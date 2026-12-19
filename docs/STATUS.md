@@ -103,6 +103,14 @@ Unter Xvfb mit Mesa-Software-Rendering wurden die Statuszeile bei 1242 × 720 un
 
 Das [Architekturreview](../AGENTS.md#architekturreview) führte zu einer Korrektur mit Regressionstest. Ein mehrdeutiger Prüffehler erhält die eindeutige Proxy-Fehlermeldung eines früheren Analyseschritts.
 
-## Nächste Schritte
+## Tor-Paket 4
 
-- [Tor-Paket 4](TOR-PLAN.md#paket-4--browser-links-und-gesamtabnahme) ergänzt die Browser-Aktion für den Installationslink und die Explorer-Links. Es prüft die gestartete App mit echten Tor-Diensten, ausgehendem Netzwerkfilter und direktem LAN-Esplora.
+[Paket 4](TOR-PLAN.md#paket-4--browser-links-und-gesamtabnahme) ergänzt die [zentrale Browser-Aktion](DECISIONS.md#externe-explorer-links). Die [GUI-Tests](../src/desktop/tests/esplora.rs) erfassen URL-Übergaben in der Seitenleiste, im Detaildialog und in der Tor-Hilfe. Sie prüfen Maus, Tastatur, Mittelklick, Modifikatortaste und AccessKit sowie Abbrechen, Escape, erneutes Öffnen der Einstellungen und den Moduswechsel bei geladenem Graphen.
+
+In der gestarteten App unter Xvfb mit Mesa-Software-Rendering wurden bei 1242 × 720 und 500 × 360 Pixeln die Moduswahl, die Warnhinweise und die URL-Übergaben an einen protokollierenden Testbrowser geprüft. Pro bestätigter Öffnung ging eine URL an den Testbrowser. Ohne Tor erfolgte die Übergabe beim ersten Klick.
+
+Zwei echte Tor-Prozesse auf demselben Linux-Testsystem lauschten getrennt an Loopback und an der privaten Schnittstelle des Container-Testnetzes. Über beide Routen meldete Tor Check Erfolg, und der Blockstream-Lauf für `bc1q3qf6wth9t6da45g2lx2nkufzmcrq7ll4m3650s` erreichte am Stichtag Block 980’801 den ersten Layer-Schritt. Nach Abschalten erschien beim lokalen Dienst der Fehler in der Tor-Prüfung und beim privaten Endpunkt im nächsten Layer-Schritt. Die Meldungen nannten den betroffenen SOCKS-Endpunkt und boten die Einstellungen an.
+
+Der direkte Lauf über einen HTTP-Esplora-Testserver an der privaten Schnittstelle erreichte am Stichtag Block 200 die Coinbase. Nach Abschalten scheiterte die nächste Stichtagsermittlung. Ein ausgehender Testfilter und `strace` prüften in den drei Online-Szenarien die Bindung an den jeweiligen IP-Port-Endpunkt, auch beim Ausfall. Der anschliessende Offline-Beispiellauf erzeugte keine Netzverbindung. Alle [vorgeschriebenen Cargo-Prüfungen](../AGENTS.md#arbeitsablauf) waren erfolgreich.
+
+Das [Architekturreview](../AGENTS.md#architekturreview) führte dazu, dass die Output-Details Linkaktivierungen als typisierte Rückgabewerte weitergeben und die Anzeigeoptionen rein lesend bleiben. Das Nachreview ergab keine weiteren relevanten Befunde.

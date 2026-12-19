@@ -130,7 +130,9 @@ Die Fensterbreite bestimmt, ob der Detailbereich neben dem Graphen oder als Dial
 
 ### Externe Explorer-Links
 
-Die [Desktop-Linkauswahl](../src/desktop/block_explorer.rs) verwendet den in der historischen Output-Kennung gespeicherten Block-Hash für die Blockseite von mempool.space und bildet eindeutige TXIDs auf die Transaktionsseite ab. Für die vier bekannten BIP30-Vorkommen verwendet sie dieselbe Erkennung wie die [Esplora-Input-Auflösung](#esplora-input-auflösung). Die [Output-Details](../src/desktop/output_details.rs) übergeben den geklickten Link an die Browser-Integration von eframe. Die Linkauswahl verwendet die Daten des geladenen Graphen. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten)
+Die [Desktop-Linkauswahl](../src/desktop/block_explorer.rs) verwendet den in der historischen Output-Kennung gespeicherten Block-Hash für die Blockseite von mempool.space und bildet eindeutige TXIDs auf die Transaktionsseite ab. Für die vier bekannten BIP30-Vorkommen verwendet sie dieselbe Erkennung wie die [Esplora-Input-Auflösung](#esplora-input-auflösung). Die Linkauswahl verwendet die Daten des geladenen Graphen. [Interaktionsmöglichkeiten](SPEC.md#62-interaktionsmöglichkeiten)
+
+[Output-Details](../src/desktop/output_details.rs) und [Tor-Einrichtungshilfe](../src/desktop/settings.rs) melden eine typisierte Linkaktivierung an die [zentrale Browser-Aktion](../src/desktop/browser.rs). Der Desktop entscheidet anhand der übernommenen Route, ob die Aktion sofort an eframe übergibt oder den Warnhinweis öffnet. Link-Widgets erfassen dieselben Aktivierungen wie egui-Hyperlinks, einschliesslich Mittelklick und Modifikatortasten. Der Dialog hält genau ein Ziel und verbraucht es bei der bestätigten Übergabe. [Browser-Verhalten](SPEC.md#15-datenschutz)
 
 ### Layer-Filter
 

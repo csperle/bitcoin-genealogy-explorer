@@ -20,6 +20,7 @@ use crate::{
 mod analysis_statistics;
 mod analysis_view;
 mod block_explorer;
+mod browser;
 mod display_time;
 mod graph_layer_filter;
 mod graph_layout;
@@ -141,6 +142,7 @@ pub(crate) struct ExplorerApp {
     preferences: AppSettings,
     time_zone: DisplayTimeZone,
     settings_dialog: Option<settings::Dialog>,
+    browser: browser::Browser,
     run: Option<AnalysisRun>,
     acknowledged_endpoints: HashSet<(String, bool)>,
     pending_start: Option<PendingStart>,
@@ -189,6 +191,7 @@ impl ExplorerApp {
             preferences,
             time_zone,
             settings_dialog: None,
+            browser: browser::Browser::default(),
             run: None,
             acknowledged_endpoints: HashSet::new(),
             pending_start: None,
@@ -216,6 +219,7 @@ impl ExplorerApp {
         self.history_load.can_start()
             && !self.network_busy()
             && self.settings_dialog.is_none()
+            && !self.browser.is_pending()
             && self.configured_provider.is_some()
             && !self.tor_analysis_blocked()
     }
@@ -347,6 +351,10 @@ impl ExplorerApp {
             &self.preferences,
         ) {
             settings::Action::KeepOpen => return,
+            settings::Action::OpenLink(link) => {
+                self.browser.request(ui, link, self.uses_tor());
+                return;
+            }
             settings::Action::Cancel => {}
             settings::Action::CheckTor => self.start_tor_check(ui.ctx()),
             settings::Action::Apply(draft) => {
@@ -888,7 +896,7 @@ impl eframe::App for ExplorerApp {
                 .map(|endpoint| self.tor_checks.status(endpoint)),
             self.tor_analysis_blocked(),
         );
-        if open_settings && self.pending_start.is_none() {
+        if open_settings && self.pending_start.is_none() && !self.browser.is_pending() {
             self.open_settings();
         }
         egui::CentralPanel::default()
@@ -903,6 +911,9 @@ impl eframe::App for ExplorerApp {
                     }),
             )
             .show(ui, |ui| {
+                if self.browser.is_pending() {
+                    ui.disable();
+                }
                 let source = self.source_status();
                 let wide_header = ui.available_width() >= 720.0;
                 ui.horizontal(|ui| {
@@ -943,7 +954,7 @@ impl eframe::App for ExplorerApp {
                             .run
                             .as_ref()
                             .is_some_and(|run| self.allows_fetch(run.id.route));
-                    let requested_layer = analysis_view::show(
+                    let (requested_layer, browser_link) = analysis_view::show(
                         ui,
                         analysis,
                         self.address.trim(),
@@ -956,6 +967,9 @@ impl eframe::App for ExplorerApp {
                             can_fetch,
                         },
                     );
+                    if let Some(link) = browser_link {
+                        self.browser.request(ui, link, self.uses_tor());
+                    }
                     if let Some(layer) = requested_layer {
                         self.trace_layer(layer);
                         ui.ctx().request_repaint();
@@ -971,6 +985,7 @@ impl eframe::App for ExplorerApp {
                 }
                 self.show_settings(ui);
                 self.show_start_confirmation(ui);
+                self.browser.show_confirmation(ui);
             });
     }
 }

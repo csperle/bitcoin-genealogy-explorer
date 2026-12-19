@@ -6,6 +6,7 @@ use eframe::egui::{self, RichText};
 
 use super::{
     DisplayOptions,
+    browser::{Link, LinkKind},
     graph_layout::EdgeCounts,
     output_format::{self, UNKNOWN, number, quantity},
     theme::{self, detail_section},
@@ -18,7 +19,7 @@ pub(super) fn show(
     paths: Option<&PathStatistics>,
     dismissible: bool,
     display: DisplayOptions<'_>,
-) -> bool {
+) -> (bool, Option<Link>) {
     let closed = ui
         .horizontal(|ui| {
             ui.label(RichText::new("Output-Details").size(17.0).strong());
@@ -33,7 +34,7 @@ pub(super) fn show(
         })
         .inner;
     ui.separator();
-    if let Some((node, edges)) = selected {
+    let link = if let Some((node, edges)) = selected {
         ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
         egui::ScrollArea::vertical()
             .id_salt(node.output.id)
@@ -41,11 +42,13 @@ pub(super) fn show(
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 show_details(ui, analysis, node, edges, paths, display)
-            });
+            })
+            .inner
     } else {
         ui.weak("Wähle einen Output im Graphen aus.");
-    }
-    closed
+        None
+    };
+    (closed, link)
 }
 
 fn show_details(
@@ -55,16 +58,17 @@ fn show_details(
     edges: EdgeCounts,
     paths: Option<&PathStatistics>,
     display: DisplayOptions<'_>,
-) {
+) -> Option<Link> {
     ui.spacing_mut().item_spacing.y = 2.0;
     ui.spacing_mut().interact_size.y = 24.0;
     show_summary(ui, node, paths.is_some_and(|paths| paths.roots.len() > 1));
     detail_section(ui, "Output-Eigenschaften", true, |ui| {
         show_output(ui, analysis, node)
     });
-    detail_section(ui, "Transaktion und Block", false, |ui| {
+    let link = detail_section(ui, "Transaktion und Block", false, |ui| {
         show_transaction(ui, analysis, node, display)
-    });
+    })
+    .flatten();
     detail_section(ui, "Untersuchungsstatus", true, |ui| {
         show_inspection(ui, node, edges)
     });
@@ -76,6 +80,7 @@ fn show_details(
     detail_section(ui, "Technische Details", false, |ui| {
         show_technical_details(ui, node)
     });
+    link
 }
 
 fn show_summary(ui: &mut egui::Ui, node: &Node, shared: bool) {
@@ -164,19 +169,31 @@ fn show_transaction(
     analysis: &Analysis,
     node: &Node,
     display: DisplayOptions<'_>,
-) {
+) -> Option<Link> {
     let output = &node.output;
     let metadata = &output.metadata;
     copyable(ui, "Transaktions-ID", hex::encode(output.txid));
-    if let Some(explorer) = display.explorer {
+    let link = if let Some(explorer) = display.explorer {
         let links = explorer.output_links(output);
-        if let Some(url) = links.transaction {
-            ui.hyperlink_to(format!("Transaktion in {} öffnen", explorer.label()), url);
-        }
-        ui.hyperlink_to(format!("Block in {} öffnen", explorer.label()), links.block);
+        let transaction = links.transaction.and_then(|url| {
+            Link::show(
+                ui,
+                format!("Transaktion in {} öffnen", explorer.label()),
+                url,
+                LinkKind::Transaction,
+            )
+        });
+        let block = Link::show(
+            ui,
+            format!("Block in {} öffnen", explorer.label()),
+            links.block,
+            LinkKind::Block,
+        );
+        transaction.or(block)
     } else {
         ui.weak("Für Beispieldaten ist kein Explorer-Link verfügbar.");
-    }
+        None
+    };
     let input_count = metadata
         .input_count
         .or_else(|| node.inputs().map(<[_]>::len))
@@ -217,6 +234,7 @@ fn show_transaction(
             |time| output_format::age_at(time, analysis.started_at().into()),
         ),
     );
+    link
 }
 
 fn show_technical_details(ui: &mut egui::Ui, node: &Node) {

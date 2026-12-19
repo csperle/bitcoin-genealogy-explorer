@@ -9,7 +9,10 @@ use crate::{
     },
 };
 
-use super::theme;
+use super::{
+    browser::{Link, LinkKind},
+    theme,
+};
 
 pub(super) const TITLE: &str = "Einstellungen";
 pub(super) const APPLY: &str = "Übernehmen";
@@ -48,6 +51,7 @@ pub(super) enum Action {
     Cancel,
     Apply(AppSettings),
     CheckTor,
+    OpenLink(Link),
 }
 
 impl Dialog {
@@ -135,6 +139,9 @@ impl Dialog {
             .backdrop_color(egui::Color32::from_black_alpha(150))
             .show(ui.ctx(), |contents| {
                 contents.set_style(ui.style().clone());
+                if !ui.is_enabled() {
+                    contents.disable();
+                }
                 let viewport = ui.ctx().content_rect();
                 contents.set_width((viewport.width() - 64.0).min(460.0));
                 contents.horizontal(|ui| {
@@ -147,7 +154,7 @@ impl Dialog {
                 let panel =
                     theme::panel(theme::CANVAS).inner_margin(egui::Margin::symmetric(12, 10));
                 let reserved_height = if self.error.is_some() { 168.0 } else { 122.0 };
-                let check = panel
+                let (check, link) = panel
                     .show(contents, |ui| {
                         ui.set_min_width(ui.available_width());
                         let top = ui.cursor().top();
@@ -163,13 +170,14 @@ impl Dialog {
                         let scroll = &mut ui.spacing_mut().scroll;
                         scroll.floating = false;
                         scroll.bar_width = 6.0;
-                        egui::ScrollArea::vertical()
+                        let link = egui::ScrollArea::vertical()
                             .id_salt("api-settings")
                             .max_height(
                                 (viewport.height() - reserved_height - mode_height).max(80.0),
                             )
-                            .show(ui, |ui| self.api_details(ui, busy));
-                        check && self.matches_applied_network(applied)
+                            .show(ui, |ui| self.api_details(ui, busy))
+                            .inner;
+                        (check && self.matches_applied_network(applied), link)
                     })
                     .inner;
 
@@ -190,9 +198,12 @@ impl Dialog {
                         },
                     )
                     .inner;
-                (apply, cancel, check)
+                (apply, cancel, check, link)
             });
-        let (apply, cancel, check) = modal.inner;
+        if !ui.is_enabled() {
+            return Action::KeepOpen;
+        }
+        let (apply, cancel, check, _) = modal.inner;
         if apply {
             match self.submitted_settings() {
                 Ok(draft) => return Action::Apply(draft),
@@ -206,6 +217,8 @@ impl Dialog {
             Action::Cancel
         } else if check {
             Action::CheckTor
+        } else if let Some(link) = modal.inner.3 {
+            Action::OpenLink(link)
         } else {
             Action::KeepOpen
         }
@@ -228,7 +241,7 @@ impl Dialog {
         });
     }
 
-    fn api_details(&mut self, ui: &mut egui::Ui, busy: bool) {
+    fn api_details(&mut self, ui: &mut egui::Ui, busy: bool) -> Option<Link> {
         ui.spacing_mut().item_spacing.y = 3.0;
         if busy {
             ui.weak(
@@ -245,9 +258,11 @@ impl Dialog {
             ui.add_space(3.0);
             self.online_provider(ui);
         }
-        if self.mode == Mode::Tor {
-            self.tor_settings(ui, busy);
-        }
+        let link = if self.mode == Mode::Tor {
+            self.tor_settings(ui, busy)
+        } else {
+            None
+        };
 
         ui.separator();
         ui.horizontal(|ui| {
@@ -266,6 +281,7 @@ impl Dialog {
                 .response
                 .labelled_by(label.id);
         });
+        link
     }
 
     fn matches_applied_network(&self, applied: &AppSettings) -> bool {
@@ -327,7 +343,7 @@ impl Dialog {
         }
     }
 
-    fn tor_settings(&mut self, ui: &mut egui::Ui, busy: bool) {
+    fn tor_settings(&mut self, ui: &mut egui::Ui, busy: bool) -> Option<Link> {
         ui.add_space(3.0);
         ui.horizontal(|ui| {
             ui.strong("Tor-Dienst");
@@ -356,24 +372,28 @@ impl Dialog {
             });
         });
         if self.tor_help_open {
-            ui.indent("tor-help", tor_help);
+            ui.indent("tor-help", tor_help).inner
+        } else {
+            None
         }
     }
 }
 
-fn tor_help(ui: &mut egui::Ui) {
+fn tor_help(ui: &mut egui::Ui) -> Option<Link> {
     ui.weak("Die App verwendet einen separat gestarteten Tor-Dienst.");
     ui.strong("Lokaler Dienst");
     ui.label("Installiere das Paket tor gemäss der Anleitung für deine Linux-Distribution, starte den Dienst und prüfe den SOCKS-Port. Die Vorgabe ist 127.0.0.1:9050.");
-    ui.add(
-        egui::Label::new("support.torproject.org/little-t-tor/getting-started/installing/")
-            .selectable(true)
-            .wrap(),
+    let link = Link::show(
+        ui,
+        "Installationsanleitung des Tor Projects",
+        "https://support.torproject.org/little-t-tor/getting-started/installing/",
+        LinkKind::TorInstallation,
     );
     ui.strong("Tor Browser");
     ui.label("Lass den Tor Browser geöffnet und mit Tor verbunden. Lies unter «Einstellungen / Verbindung / Tor-Protokoll anzeigen» den TCP-SOCKS-Endpunkt ab, falls vorhanden. Ein Unix-Socket genügt nicht.");
     ui.strong("Dienst im LAN");
     ui.label("Erfrage IP und Port beim Betreiber. Verwende ein vertrauenswürdiges Netz oder VPN und gib den Port nur für berechtigte Rechner frei. SOCKS verschlüsselt den Weg zum Proxy nicht. Zieladressen und bei HTTP auch Inhalte können dort sichtbar sein.");
+    link
 }
 
 fn text_field(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str) -> egui::Response {

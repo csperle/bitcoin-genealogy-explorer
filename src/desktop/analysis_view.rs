@@ -7,6 +7,7 @@ use eframe::egui::{self, RichText, vec2};
 
 use super::{
     DisplayOptions, DisplayTimeZone, analysis_statistics,
+    browser::Link,
     graph_view::GraphView,
     layer_worker::LayerTrace,
     output_format::{number, quantity},
@@ -25,7 +26,7 @@ pub(super) fn show(
     trace: &LayerTrace,
     statistics_open: &mut bool,
     display: DisplayOptions<'_>,
-) -> Option<usize> {
+) -> (Option<usize>, Option<Link>) {
     let graph = analysis.graph();
     let can_trace = analysis.can_trace();
     if draft_address != analysis.address() {
@@ -105,8 +106,8 @@ pub(super) fn show(
         );
     }
 
-    workspace(ui, analysis, view, trace, statistics_open, display);
-    requested_layer
+    let link = workspace(ui, analysis, view, trace, statistics_open, display);
+    (requested_layer, link)
 }
 
 fn show_layer_progress(
@@ -174,7 +175,7 @@ fn workspace(
     trace: &LayerTrace,
     statistics_open: &mut bool,
     display: DisplayOptions<'_>,
-) {
+) -> Option<Link> {
     let width = ui.available_width();
     let height = ui.available_height().max(88.0);
     let columns_width = width - ui.spacing().item_spacing.x;
@@ -188,54 +189,67 @@ fn workspace(
         } else {
             columns_width - inspector_width
         };
-        ui.allocate_ui_with_layout(
-            vec2(graph_width, height),
-            egui::Layout::top_down(egui::Align::LEFT),
-            |ui| {
-                let target = view.show_toolbar(ui, analysis.graph(), compact, statistics_open);
-                if has_graph {
-                    view.show(ui, analysis, compact, target, display);
-                } else if analysis.can_trace() {
-                    empty(
-                        ui,
-                        "Keine historischen Treffer.",
-                        "Für diese Adresse wurden am Stichtag keine Outputs gefunden.",
-                    );
-                } else {
-                    empty(
-                        ui,
-                        "Adresshistorie offen",
-                        "Versuche es mit «Neue Analyse starten» erneut.",
-                    );
-                }
-                if compact && *statistics_open {
-                    analysis_statistics::show_modal(
-                        ui,
-                        analysis,
-                        trace,
-                        statistics_open,
-                        display.time_zone,
-                    );
-                }
-            },
-        );
-        if !single_pane {
+        let compact_link = ui
+            .allocate_ui_with_layout(
+                vec2(graph_width, height),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    let target = view.show_toolbar(ui, analysis.graph(), compact, statistics_open);
+                    let link = if has_graph {
+                        view.show(ui, analysis, compact, target, display)
+                    } else {
+                        if analysis.can_trace() {
+                            empty(
+                                ui,
+                                "Keine historischen Treffer.",
+                                "Für diese Adresse wurden am Stichtag keine Outputs gefunden.",
+                            );
+                        } else {
+                            empty(
+                                ui,
+                                "Adresshistorie offen",
+                                "Versuche es mit «Neue Analyse starten» erneut.",
+                            );
+                        }
+                        None
+                    };
+                    if compact && *statistics_open {
+                        analysis_statistics::show_modal(
+                            ui,
+                            analysis,
+                            trace,
+                            statistics_open,
+                            display.time_zone,
+                        );
+                    }
+                    link
+                },
+            )
+            .inner;
+        if single_pane {
+            compact_link
+        } else {
             ui.allocate_ui_with_layout(
                 vec2(inspector_width, height),
                 egui::Layout::top_down(egui::Align::LEFT),
                 |ui| {
                     if *statistics_open {
                         statistics_panel(ui, analysis, trace, display.time_zone);
-                    } else if has_graph {
-                        theme::panel(theme::SURFACE).show(ui, |ui| {
-                            ui.set_min_size(ui.available_size());
-                            view.show_details(ui, analysis, false, display);
-                        });
+                        None
+                    } else {
+                        theme::panel(theme::SURFACE)
+                            .show(ui, |ui| {
+                                ui.set_min_size(ui.available_size());
+                                view.show_details(ui, analysis, false, display).1
+                            })
+                            .inner
                     }
                 },
-            );
+            )
+            .inner
         }
-    });
+    })
+    .inner
 }
 
 fn statistics_panel(
