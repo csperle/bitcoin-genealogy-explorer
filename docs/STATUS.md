@@ -17,5 +17,5 @@ Stand vom 19. Dezember 2026.
 
 ## Implementierung und Prüfungen
 
-- [Cargo-Prüfungen](../AGENTS.md#arbeitsablauf) und [GUI-Abläufe](../AGENTS.md#gui-tests) laufen über Skripte. Die [Desktop-Tests](../src/desktop/tests) sind nach Themen aufgeteilt, die [Testhilfen](../src/desktop/tests.rs) bleiben gemeinsam.
+- Der [test_runner](../AGENTS.md#testdurchführung) übernimmt vollständige Cargo-Prüfungen und [GUI-Läufe](../AGENTS.md#gui-tests). Die [Desktop-Tests](../src/desktop/tests) sind nach Themen aufgeteilt, die [Testhilfen](../src/desktop/tests.rs) bleiben gemeinsam.
 - Frühere [Prüfnachweise](archive/2026-12-19.md#implementierung-und-prüfungen), [Blockstream-Testlauf](archive/2026-12-19.md#blockstream-testlauf) und [Tor-Gesamtabnahme](archive/2026-12-19.md#tor-paket-4) liegen im Archiv.

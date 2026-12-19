@@ -32,12 +32,18 @@ Halte STATUS.md als kurze Übergabe für das nächste Arbeitspaket aktuell. Arch
 
 1. Anforderungen und Akzeptanzkriterien klären; vorhandenen Code und Dokumentation prüfen. Kritische GUI-Funktionen zuerst prototypisieren.
 2. Kleine, testbare, in sich gekapselte Änderungen implementieren. Neue Funktionen und Fehlerkorrekturen mit Tests absichern.
-3. Nach Änderungen [scripts/verify.sh](scripts/verify.sh) ausführen. Es führt `cargo fmt --all`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` und `cargo build --workspace` aus. Bei Fehlern das betroffene Log gezielt prüfen und nach der Korrektur erneut ausführen. Optional `cargo nextest run`, `cargo audit`, `cargo deny check`.
+3. Nach Änderungen als Hauptagent `cargo fmt --all` ausführen und den [vollständigen Prüflauf](#testdurchführung) beauftragen. Optional `cargo nextest run`, `cargo audit`, `cargo deny check`.
 4. Bei UI-Änderungen die echte App starten, relevante Abläufe bedienen, Screenshots prüfen und Fehler selbstständig korrigieren. Tests wiederholen, bis Akzeptanzkriterien erfüllt sind.
 5. Bei grösseren Änderungen vor dem Abschluss das [Architekturreview](#architekturreview) durchführen.
 6. Änderungen zur Prüfung im Arbeitsbaum belassen. Einen Commit erst erstellen, wenn der Benutzer ausdrücklich darum bittet.
 
 Berichte abschliessend kurz über Ergebnis, Prüfungen, relevante Entscheidungen, Reviewbefunde und offene Punkte. Vermeide vollständige Logs und Wiederholungen.
+
+### Testdurchführung
+
+- Gezielte Einzeltests führt der Hauptagent selbst aus. Für vollständige Prüfungen und [GUI-Läufe](#gui-tests) startet er den [test_runner](.codex/agents/test_runner.toml) ohne Gesprächshistorie (`fork_turns="none"`). Übergib nur Prüfumfang, benötigte Testdaten und GUI-Schritte. Bündle zusammengehörige Läufe.
+- Der Runner führt [scripts/verify.sh --check](scripts/verify.sh) aus. Es prüft die Formatierung ohne Änderungen und führt mit festem Lockfile (`--locked`) `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` und `cargo build --workspace` aus. GUI-Läufe erfolgen bei Bedarf zusätzlich.
+- Der Hauptagent wartet auf den Kurzbericht, übergibt die Bildpfade zur Sichtprüfung, korrigiert Fehler und beauftragt die erneute Prüfung. Vollständige Logs bleiben lokal. Falls die Rolle fehlt, nutze einen allgemeinen Agenten mit Modell, Aufwand und Anweisungen aus der Rollendatei. Ohne Delegationsmöglichkeit führt der Hauptagent die Prüfungen selbst aus.
 
 ### Architekturreview
 

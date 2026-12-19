@@ -15,8 +15,15 @@ check() {
         exit 1
     fi
 }
-check fmt fmt --all
-check check check --workspace --all-targets
-check clippy clippy --workspace --all-targets -- -D warnings
-check test test --workspace
-check build build --workspace
+locked=()
+case "${1:-}" in
+    --check) locked=(--locked); check fmt fmt --all -- --check ;;
+    "") check fmt fmt --all ;;
+    *) echo "Usage: $0 [--check]" >&2; exit 2 ;;
+esac
+check check check --workspace "${locked[@]}" --all-targets
+check clippy clippy --workspace "${locked[@]}" --all-targets -- -D warnings
+check test test --workspace "${locked[@]}"
+awk '/^test result: ok[.]/ { passed += $4; ignored += $8; filtered += $12 }
+     END { printf "Tests: %d passed, %d ignored, %d filtered out\n", passed, ignored, filtered }' "$logs/test.log"
+check build build --workspace "${locked[@]}"
