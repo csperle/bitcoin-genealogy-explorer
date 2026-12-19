@@ -58,13 +58,18 @@ pub(super) fn show(
                 progress,
             } = trace
             {
-                let progress = *progress.lock().expect("layer progress lock");
-                show_layer_progress(ui, *layer, cancelled, progress);
+                show_layer_progress(ui, *layer, cancelled, *progress);
                 return None;
             }
             ui.horizontal_wrapped(|ui| {
+                let route_changed = matches!(trace, LayerTrace::RouteChanged);
+                if route_changed {
+                    ui.weak("Netzwerkroute geändert. Starte eine neue Analyse für weitere Abrufe.");
+                }
                 if can_trace && !graph.nodes().is_empty() {
-                    let requested = if matches!(trace, LayerTrace::Unavailable) {
+                    let requested = if route_changed {
+                        None
+                    } else if matches!(trace, LayerTrace::Unavailable) {
                         ui.colored_label(
                             theme::ERROR,
                             "Die Layer-Untersuchung ist nicht verfügbar.",

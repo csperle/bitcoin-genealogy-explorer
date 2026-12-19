@@ -32,7 +32,9 @@ Der [HTTP-Transport](../src/esplora/http_transport.rs) verwendet eine konfigurie
 
 ### Tor- und LAN-Transport
 
-Die [Transportkonstruktoren](../src/esplora/http_transport.rs) prüfen vor dem Clientaufbau die [Adressregeln der Route](TOR-PLAN.md#21-adressen-und-http-client). Der Tor-Konstruktor setzt nach `ClientBuilder::no_proxy()` genau einen expliziten `Proxy::all` mit `socks5h`. Der kanonische `SocketAddr` steckt im Werttyp `TorSocksEndpoint` und bestimmt Gleichheit, Hash und Proxy-Adresse. Der LAN-Konstruktor belässt den Client ohne Proxy. Beide Clientkonfigurationen verweigern lokale DNS-Auflösung, verwenden die bestehende Redirect-Sperre und lassen Rustls Zertifikatskette und Zielnamen prüfen.
+Der [Desktop-Einstieg](../src/main.rs) verdrahtet den [Anbieterkatalog](../src/data_provider.rs) mit der Factory für `HttpNetwork`. Jede neu übernommene Route erhält einen eigenen reqwest-Client samt Pool und Tokio-Laufzeit. Beim Wechsel des externen Anbieters am selben SOCKS-Endpunkt bleibt dieser Netzwerkzugang erhalten. Die Basis-URL und Drosselung liegen im [Esplora-Transport](../src/esplora/http_transport.rs), der den Netzwerkzugang mit der späteren Tor-Prüfung teilen kann. Der Desktop erstellt beim Start keinen HTTP-Client.
+
+Die [Adressregeln der Route](TOR-PLAN.md#21-adressen-und-http-client) verwenden kanonische Werte für Tor-SOCKS und LAN-API. Der Tor-Client setzt nach `ClientBuilder::no_proxy()` genau einen expliziten `Proxy::all` mit `socks5h`. Der LAN-Client bleibt ohne Proxy. Beide verweigern lokale DNS-Auflösung, sperren Redirects und lassen Rustls Zertifikatskette und Zielnamen prüfen.
 
 ### Beobachtungen für die SOCKS-Statusanzeige
 
@@ -44,7 +46,9 @@ Die [Transporttests](../src/esplora/http_transport/route_tests.rs) mit reqwest 0
 | `send().await` liefert `is_connect()` | TCP-Verbindungsverweigerung am SOCKS-Endpunkt, Ablehnung des Ziels durch SOCKS und ein TLS-Handshakefehler fallen unter dieselbe Klasse. Für die Anzeige ist der Aufbaufehler belegt. Die konkrete Erreichbarkeit des Proxys lässt sich aus diesem Merkmal allein nicht ableiten. |
 | `is_timeout()` vor den Antwortheadern | Ein Timeout nach akzeptiertem SOCKS-Tunnel und empfangener HTTP-Anfrage wurde ohne `is_connect()` gemeldet. Ein solcher Fehler bleibt für die Statusanzeige mehrdeutig. |
 
-Für die spätere Anzeige muss der Transport die Beobachtung vor der bestehenden Abbildung auf `TransportError` erfassen. Die Auswertung am Gruppenende verwendet die Beobachtung je Anfrage nach einem möglichen Retry. Abgebrochene Gruppen publizieren keinen neuen Zustand. [Gruppenregeln](TOR-PLAN.md#3-statuszeile)
+Die Desktop-Fehlermeldung für einen unerreichbaren SOCKS-Endpunkt erfordert einen eindeutigen Fehler des TCP-Verbindungsaufbaus. Der Transport prüft in der gebundenen reqwest/hyper-util-Version, ob die Fehlerkette den fehlgeschlagenen Verbindungsaufbau zum numerischen Proxy meldet. Der SOCKS-Fehler unterscheidet diese Phase von der Aushandlung, reicht den zugrunde liegenden Betriebssystemfehler jedoch nicht über `Error::source` weiter. SOCKS-Zielabweisung, TLS-Fehler und mehrdeutige Timeouts lösen diese Meldung nicht aus. Der Worker meldet den beobachteten Endpunkt mit dem Abschluss des betroffenen Auftrags.
+
+Für die spätere Statuszeile muss der Transport die Beobachtung vor der bestehenden Abbildung auf `TransportError` erfassen. Die Auswertung am Gruppenende verwendet die Beobachtung je Anfrage nach einem möglichen Retry. Abgebrochene Gruppen publizieren keinen neuen Zustand. [Gruppenregeln](TOR-PLAN.md#3-statuszeile)
 
 ### Parallelabruf und Drosselung
 
@@ -76,7 +80,7 @@ Beim Blockstream-Test am 15. Dezember 2026 lieferten die blockbezogenen Coinbase
 
 ## Analyseablauf und Desktop-Start
 
-Der [Desktop-Einstieg](../src/main.rs) übergibt den [Anbieterkatalog](../src/data_provider.rs) an die App. Der Katalog stellt die eingebauten Anbieter bereit und erhält eine Factory für eigene Esplora-Anbieter. Voreingestellte und eigene Esplora-Anbieter verwenden dieselbe Transportkonfiguration. Der [lokale Datensatz](../src/example.rs) liefert den Beispielstichtag, die Historie und die Input-Auflösung. Seine Beispieladresse dient der [Desktop-App](../src/desktop.rs) beim Anbieterwechsel zugleich als Kennzeichen für synthetische Daten. Für andere gültige Adressen ist die Abdeckung im Offline-Beispiel nicht überprüfbar.
+Der [lokale Datensatz](../src/example.rs) liefert den Beispielstichtag, die Historie und die Input-Auflösung. Seine Beispieladresse dient der [Desktop-App](../src/desktop.rs) beim Anbieterwechsel zugleich als Kennzeichen für synthetische Daten. Für andere gültige Adressen ist die Abdeckung im Offline-Beispiel nicht überprüfbar.
 
 Der [fensterlose Analyseablauf](../src/analysis.rs) hält die Adresse, den Stichtag, den zeitlichen Bezugspunkt für das Output-Alter, den Historienstatus und den Graphen. Er stellt auch vorläufige Outputs lesend bereit und prüft bei jedem Layer-Befehl die Freigabe. Graph und Quellen werden über Bibliothekstypen und die vorhandenen Quellenschnittstellen verwendet. [Vollständigkeit der Adresshistorie](SPEC.md#121-vollständigkeit-der-adresshistorie)
 
@@ -88,7 +92,7 @@ Die Engine liefert für den [Fortschrittsbalken](SPEC.md#13-performance-und-benu
 
 ### Einstellungen und Anbieterauswahl
 
-[`AppSettings`](../src/preferences.rs) bündelt die bestätigten Einstellungswerte. Voreinstellungen haben feste Kennungen unabhängig von Anzeigename und Reihenfolge. Der [Einstellungsdialog](../src/desktop/settings.rs) bearbeitet eine Kopie der Einstellungen und erhält die Anbieteroptionen als Anzeigedaten. «Übernehmen» gibt den Entwurf an die App zurück. Sie löst Änderungen der Anbieterauswahl über den Katalog auf und übernimmt die Einstellungen erst nach erfolgreicher Einrichtung. Die letzte bestätigte eigene URL bleibt beim Wechsel auf eine Voreinstellung verfügbar. [Datenanbieter](SPEC.md#14-datenanbieter)
+[`AppSettings`](../src/preferences.rs) bündelt die bestätigten Einstellungswerte. Voreinstellungen haben feste Kennungen unabhängig von Anzeigename und Reihenfolge. Der [Einstellungsdialog](../src/desktop/settings.rs) bearbeitet eine Kopie der Einstellungen und erhält die Anbieteroptionen als Anzeigedaten. «Übernehmen» gibt den Entwurf an die App zurück. Sie löst die Anbieterauswahl und den [Netzwerkzugang](#tor--und-lan-transport) über den Katalog auf und übernimmt beides gemeinsam mit dem Einstellungswert. Die Validierung sendet keine Netzwerkanfragen. Die letzte bestätigte eigene URL bleibt beim Wechsel auf eine Voreinstellung verfügbar. [Datenanbieter](SPEC.md#14-datenanbieter)
 
 Die App hält `AppSettings` für die laufende Sitzung. Weitere Optionen können den typisierten Einstellungen hinzugefügt werden. Wenn Einstellungen über Neustarts erhalten bleiben sollen, kann der Desktop-Einstieg sie aus einem versionierten Speicherformat laden und die App sie nach erfolgreicher Übernahme speichern. Das Speicherformat verwendet stabile Kennungen und Standardwerte für später hinzugefügte Felder. Der Dialog arbeitet weiterhin mit Einstellungswerten, während der Katalog die gewählte Anbieterinstanz bereitstellt.
 
@@ -100,9 +104,9 @@ Für die [lokale Anzeige der Blockzeiten](SPEC.md#131-anzeige-der-systemzeitzone
 
 Beim eigenen Esplora-Anbieter validiert der HTTP-Transport die API-Basis-URL bei der Einrichtung. Er akzeptiert HTTP(S)-URLs ohne Zugangsdaten, Query oder Fragment. Die normalisierte URL bindet Historien- und Input-Quelle an denselben Endpunkt und dient als Schlüssel für die Datenschutzbestätigung. Der Anwendungskopf zeigt für einen begonnenen Lauf weiterhin dessen Anbieter und, sobald er feststeht, den Stichtag.
 
-Der [Desktop](../src/desktop.rs) übernimmt beim Start eines gültigen Laufs eine Referenz auf den eingestellten Anbieter. Diese Referenz enthält den Anzeigenamen sowie die Historienquelle und die Erzeugungsfunktion für die Input-Quelle. Beide Worker erhalten die Referenz des Laufs mit ihrem Auftrag.
+Beim bestätigten Start bindet der [Desktop](../src/desktop.rs) die Historien- und Layer-Worker an den gewählten Anbieter. Die Worker erhalten ihre Quelle bei der Einrichtung, ihre Aufträge und Meldungen tragen die Kennung des Laufs und bei einem Online-Lauf die der Route. Der Layer-Worker erstellt die Input-Quelle beim ersten Layer-Auftrag und behält sie für Fortsetzungen desselben Laufs. Ein neuer Lauf erhält neue Worker und einen leeren Input-Cache.
 
-Bei jedem neuen Lauf verwirft der Layer-Worker die vorherige Input-Quelle. Für den ersten Layer-Schritt erstellt er sie mit dem Anbieter und dem Stichtag des neuen Laufs. Weitere Schritte und Fortsetzungen verwenden dieselbe Instanz. So kann die [Esplora-Input-Quelle](#esplora-input-auflösung) die geprüfte Input-Liste auch nach einem Abbruch wiederverwenden.
+Ein Routenwechsel ist bis zur Fertigmeldung eines Auftrags und während der Startbestätigung gesperrt. Der Desktop verwirft beim Wechsel die Online-Worker des alten Laufs und behält den lesbaren Graphen. Er akzeptiert nur Meldungen des aktuellen Laufs und prüft dessen Routenkennung vor weiteren Abrufen. Eine neue Route erhält eine neue Kennung, auch bei Rückkehr zu einem früheren Endpunkt. Äquivalente Endpunktschreibweisen behalten ihre Kennung. Die Einstellung eines anderen externen Anbieters am selben SOCKS-Endpunkt ändert die Anbieterbindung des laufenden Graphen nicht. [Routenlebensdauer](TOR-PLAN.md#22-verdrahtung-und-lebensdauer)
 
 ### Datenschutzhinweis vor dem Online-Lauf
 

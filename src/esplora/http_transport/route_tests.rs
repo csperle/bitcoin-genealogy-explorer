@@ -265,8 +265,9 @@ fn reqwest_distinguishes_connection_errors_and_response_headers_over_socks() {
             wait.recv_timeout(TIMEOUT).unwrap();
         },
         || {
-            transport.runtime.block_on(async {
+            transport.network.runtime.block_on(async {
                 let response = transport
+                    .network
                     .client
                     .get(url.clone())
                     .timeout(TIMEOUT)
@@ -277,6 +278,7 @@ fn reqwest_distinguishes_connection_errors_and_response_headers_over_socks() {
                 response.bytes().await.unwrap();
 
                 let response = transport
+                    .network
                     .client
                     .get(url.clone())
                     .timeout(Duration::from_millis(250))
@@ -293,11 +295,13 @@ fn reqwest_distinguishes_connection_errors_and_response_headers_over_socks() {
     );
 
     let error = transport
+        .network
         .runtime
-        .block_on(async { transport.client.get(url).send().await })
+        .block_on(async { transport.network.client.get(url).send().await })
         .unwrap_err();
     assert!(error.is_connect());
     assert!(!error.is_timeout());
+    assert!(proxy_tcp_failed(&error));
 }
 
 #[test]
@@ -329,9 +333,11 @@ fn https_sends_the_hostname_to_socks_and_reports_tls_failure_as_connect_error() 
         },
         || {
             let error = transport
+                .network
                 .runtime
                 .block_on(async {
                     transport
+                        .network
                         .client
                         .get(transport.base_url.clone())
                         .send()
@@ -340,6 +346,7 @@ fn https_sends_the_hostname_to_socks_and_reports_tls_failure_as_connect_error() 
                 .unwrap_err();
             assert!(error.is_connect());
             assert!(!error.is_timeout());
+            assert!(!proxy_tcp_failed(&error));
         },
     );
 }
@@ -358,9 +365,11 @@ fn socks_rejecting_target_also_reports_connect_error() {
         },
         || {
             let error = transport
+                .network
                 .runtime
                 .block_on(async {
                     transport
+                        .network
                         .client
                         .get(transport.base_url.clone())
                         .send()
@@ -369,6 +378,7 @@ fn socks_rejecting_target_also_reports_connect_error() {
                 .unwrap_err();
             assert!(error.is_connect());
             assert!(!error.is_timeout());
+            assert!(!proxy_tcp_failed(&error));
         },
     );
 }
@@ -388,9 +398,11 @@ fn timeout_before_headers_can_be_ambiguous() {
         },
         || {
             let error = transport
+                .network
                 .runtime
                 .block_on(async {
                     transport
+                        .network
                         .client
                         .get(transport.base_url.clone())
                         .timeout(Duration::from_millis(250))

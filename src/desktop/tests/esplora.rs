@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
-    io::{ErrorKind, Read},
+    io::{ErrorKind, Read, Write},
+    net::{IpAddr, SocketAddr, TcpListener, TcpStream},
 };
 
 use bitcoin::{Address, Network};
@@ -13,7 +14,7 @@ use super::*;
 
 #[path = "../../../tests/support/esplora_http.rs"]
 mod server;
-use server::{reply, reply_header, with_server};
+use server::{reply, reply_header, with_listener, with_server};
 
 const OLD_CUTOFF: ChainCutoff = ChainCutoff {
     height: 200,
@@ -415,15 +416,18 @@ fn resumes_an_esplora_layer_at_its_original_cutoff_after_http_cancellation() {
             assert_eq!(bar.accesskit_node().numeric_value(), Some(50.0));
             app.get_by_label("1 von 2 Inputs bearbeitet");
             assert_eq!(analysis(app.state()).graph().edges().count(), 0);
-            let LayerTrace::Running { progress, .. } = &app.state().layer_trace else {
-                panic!("expected a running layer");
-            };
-            let progress = Arc::clone(progress);
+            assert!(app.state().layer_trace.is_running());
             app.get_by_role_and_label(Role::Button, "Abbrechen").click();
             app.step();
             finish_layer(&mut app);
             assert!(app.query_by_role(Role::ProgressIndicator).is_none());
-            let progress = progress.lock().unwrap().unwrap();
+            let progress = app
+                .state()
+                .layer_worker
+                .as_ref()
+                .unwrap()
+                .progress()
+                .unwrap();
             assert_eq!(
                 (progress.total, progress.processed, progress.unresolved),
                 (Some(2), 2, 1)
@@ -472,7 +476,7 @@ fn resumes_an_esplora_layer_at_its_original_cutoff_after_http_cancellation() {
 }
 
 #[test]
-fn custom_url_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
+fn changing_api_on_the_same_socks_route_preserves_the_running_provider() {
     let responses = fixture();
     let tip = hex::encode(OLD_CUTOFF.hash);
     let response = |path: &str| {
@@ -487,8 +491,13 @@ fn custom_url_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
     let (started, blocked) = mpsc::channel();
     let mut started = Some(started);
     let mut held = None;
-    with_server(
+    with_socks(
         |path, stream| {
+            if let Some(path) = path.strip_prefix("/second") {
+                second_paths.lock().unwrap().push(path.to_owned());
+                reply(stream, response(path));
+                return;
+            }
             first_paths.lock().unwrap().push(path.to_owned());
             let body = response(path);
             if path == tx_path(SECOND_COINBASE)
@@ -500,97 +509,94 @@ fn custom_url_changes_take_effect_on_the_next_run_even_at_the_same_cutoff() {
                 reply(stream, body);
             }
         },
-        |first_url| {
-            with_server(
-                |path, stream| {
-                    second_paths.lock().unwrap().push(path.to_owned());
-                    reply(stream, response(path));
-                },
-                |second_url| {
-                    let mut app = app_harness(|context| crate::create_app(context).unwrap());
-                    select_provider(&mut app, DataProvider::OFFLINE_LABEL);
-                    app.set_size(vec2(500.0, 360.0));
-                    app.run();
-                    edit_custom_url(&mut app, "ftp://example.test/api");
-                    app.get_by_label(settings::APPLY).click();
-                    app.run();
-                    let error = app
-                        .get_by_label_contains("Gib eine vollständige HTTP- oder HTTPS-URL")
-                        .rect();
-                    let apply = app.get_by_label(settings::APPLY).rect();
-                    let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(500.0, 360.0));
-                    assert!(
-                        viewport.contains_rect(error.union(apply)),
-                        "error {error:?}, apply {apply:?}"
-                    );
-                    assert!(error.bottom() < apply.top());
-                    app.key_press(egui::Key::Escape);
-                    app.run();
-                    app.get_by_label(DataProvider::OFFLINE_LABEL);
-                    assert!(app.query_by_label(settings::API_URL).is_none());
-
-                    apply_custom_url(&mut app, first_url);
-                    confirm_custom_url(&mut app, first_url, &first_paths);
-                    let history_paths = first_paths.lock().unwrap().clone();
-                    assert_eq!(history_paths[0], "/blocks/tip/hash");
-                    assert!(
-                        history_paths
-                            .iter()
-                            .any(|path| path.ends_with("/txs/chain"))
-                    );
-                    assert_eq!(analysis(app.state()).cutoff(), OLD_CUTOFF);
-
-                    submit_layer(&mut app, FIRST_LAYER);
-                    blocked.recv_timeout(server::WAIT).unwrap();
-                    wait_for_progress(&mut app, "1 von 2 Inputs bearbeitet");
-                    apply_custom_url(&mut app, second_url);
-                    app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
-                    app.get_by_role_and_label(Role::Button, "Abbrechen").click();
-                    app.step();
-                    finish_layer(&mut app);
-                    assert_eq!(
-                        edges(analysis(app.state()).graph()),
-                        [(FIRST_PAYMENT, FIRST_COINBASE)]
-                    );
-
-                    let retry_start = first_paths.lock().unwrap().len();
-                    trace_layer(&mut app, FIRST_LAYER);
-                    assert!(analysis(app.state()).graph().paths_complete());
-                    let completed_paths = first_paths.lock().unwrap().clone();
-                    assert_eq!(
-                        completed_paths[retry_start..],
-                        [tx_path(SECOND_COINBASE), block_path(9, "/txids")]
-                    );
-                    assert!(second_paths.lock().unwrap().is_empty());
-
-                    confirm_custom_url(&mut app, second_url, &second_paths);
-                    app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
-                    assert_eq!(analysis(app.state()).cutoff(), OLD_CUTOFF);
-                    assert_eq!(*second_paths.lock().unwrap(), history_paths);
-                    apply_custom_url(&mut app, first_url);
-                    trace_layer(&mut app, FIRST_LAYER);
-                    app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
-                    assert!(analysis(app.state()).graph().paths_complete());
-                    assert_eq!(*first_paths.lock().unwrap(), completed_paths);
-                    let paths = second_paths.lock().unwrap();
-                    let layer = &paths[history_paths.len()..];
-                    assert_eq!(
-                        layer[..3],
-                        [
-                            block_path(20, "/txid/1"),
-                            tx_path(FIRST_PAYMENT),
-                            tx_path(FIRST_COINBASE),
-                        ]
-                    );
-                    let mut parallel = layer[3..5].to_vec();
-                    parallel.sort();
-                    assert_eq!(
-                        parallel,
-                        [block_path(10, "/txids"), tx_path(SECOND_COINBASE)]
-                    );
-                    assert_eq!(layer[5..], [block_path(9, "/txids")]);
-                },
+        |proxy| {
+            let first_url = TOR_API;
+            let second_url = "http://esplora.test/api/second";
+            let mut app = app_harness(crate::create_app);
+            select_provider(&mut app, DataProvider::OFFLINE_LABEL);
+            set_tor_route(&mut app, proxy.ip(), proxy.port());
+            let route = app.state().route_id;
+            app.set_size(vec2(500.0, 360.0));
+            app.run();
+            edit_custom_url(&mut app, "ftp://example.test/api");
+            app.get_by_label(settings::APPLY).click();
+            app.run();
+            let error = app
+                .get_by_label_contains("Gib eine vollständige HTTP- oder HTTPS-URL")
+                .rect();
+            let apply = app.get_by_label(settings::APPLY).rect();
+            let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(500.0, 360.0));
+            assert!(
+                viewport.contains_rect(error.union(apply)),
+                "error {error:?}, apply {apply:?}"
             );
+            assert!(error.bottom() < apply.top());
+            app.key_press(egui::Key::Escape);
+            app.run();
+            app.get_by_label(DataProvider::OFFLINE_LABEL);
+            assert!(app.query_by_label(settings::API_URL).is_none());
+
+            apply_custom_url(&mut app, first_url);
+            confirm_custom_url(&mut app, first_url, &first_paths);
+            let history_paths = first_paths.lock().unwrap().clone();
+            assert_eq!(history_paths[0], "/blocks/tip/hash");
+            assert!(
+                history_paths
+                    .iter()
+                    .any(|path| path.ends_with("/txs/chain"))
+            );
+            assert_eq!(analysis(app.state()).cutoff(), OLD_CUTOFF);
+
+            submit_layer(&mut app, FIRST_LAYER);
+            blocked.recv_timeout(server::WAIT).unwrap();
+            wait_for_progress(&mut app, "1 von 2 Inputs bearbeitet");
+            apply_custom_url(&mut app, second_url);
+            assert_eq!(app.state().route_id, route);
+            app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
+            app.get_by_role_and_label(Role::Button, "Abbrechen").click();
+            app.step();
+            finish_layer(&mut app);
+            assert_eq!(
+                edges(analysis(app.state()).graph()),
+                [(FIRST_PAYMENT, FIRST_COINBASE)]
+            );
+
+            let retry_start = first_paths.lock().unwrap().len();
+            trace_layer(&mut app, FIRST_LAYER);
+            assert!(analysis(app.state()).graph().paths_complete());
+            let completed_paths = first_paths.lock().unwrap().clone();
+            assert_eq!(
+                completed_paths[retry_start..],
+                [tx_path(SECOND_COINBASE), block_path(9, "/txids")]
+            );
+            assert!(second_paths.lock().unwrap().is_empty());
+
+            confirm_custom_url(&mut app, second_url, &second_paths);
+            app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
+            assert_eq!(analysis(app.state()).cutoff(), OLD_CUTOFF);
+            assert_eq!(*second_paths.lock().unwrap(), history_paths);
+            apply_custom_url(&mut app, first_url);
+            trace_layer(&mut app, FIRST_LAYER);
+            app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
+            assert!(analysis(app.state()).graph().paths_complete());
+            assert_eq!(*first_paths.lock().unwrap(), completed_paths);
+            let paths = second_paths.lock().unwrap();
+            let layer = &paths[history_paths.len()..];
+            assert_eq!(
+                layer[..3],
+                [
+                    block_path(20, "/txid/1"),
+                    tx_path(FIRST_PAYMENT),
+                    tx_path(FIRST_COINBASE),
+                ]
+            );
+            let mut parallel = layer[3..5].to_vec();
+            parallel.sort();
+            assert_eq!(
+                parallel,
+                [block_path(10, "/txids"), tx_path(SECOND_COINBASE)]
+            );
+            assert_eq!(layer[5..], [block_path(9, "/txids")]);
         },
     );
     held.unwrap().join().unwrap();
@@ -626,10 +632,6 @@ fn configures_a_custom_provider_only_on_apply_and_remembers_its_url() {
         ExplorerApp::new(
             context,
             ProviderCatalog::new(
-                (
-                    ProviderId::new("blockstream"),
-                    DataProvider::blockstream().unwrap(),
-                ),
                 [(
                     ProviderId::new("offline-example"),
                     DataProvider::offline_example(),
@@ -663,7 +665,11 @@ fn configures_a_custom_provider_only_on_apply_and_remembers_its_url() {
         endpoint
     );
     assert_eq!(
-        app.state().configured_provider.online_endpoint(),
+        app.state()
+            .configured_provider
+            .as_ref()
+            .unwrap()
+            .online_endpoint(),
         Some(endpoint)
     );
 
@@ -874,4 +880,350 @@ fn block_status(height: u32, block: u8) -> Value {
         "block_hash": hash(block),
         "block_time": 1_713_571_767
     })
+}
+
+const TOR_API: &str = "http://esplora.test/api";
+const TOR_MODE: &str = "Externer Esplora-Anbieter über Tor";
+
+#[test]
+fn tor_route_switch_waits_for_completion_and_invalidates_the_old_run_even_after_returning() {
+    let responses = fixture();
+    let tip = hex::encode(OLD_CUTOFF.hash);
+    let response = |path: &str| {
+        if path == "/blocks/tip/hash" {
+            tip.as_bytes()
+        } else {
+            &responses[path]
+        }
+    };
+    let first_paths = Mutex::new(Vec::new());
+    let second_paths = Mutex::new(Vec::new());
+    let (started, blocked) = mpsc::channel();
+    let mut started = Some(started);
+    let mut held = None;
+    with_socks(
+        |path, stream| {
+            first_paths.lock().unwrap().push(path.to_owned());
+            let body = response(path);
+            if path == tx_path(SECOND_COINBASE)
+                && let Some(started) = started.take()
+            {
+                held = Some(hold_response(stream, body.len()));
+                started.send(()).unwrap();
+            } else {
+                reply(stream, body);
+            }
+        },
+        |first| {
+            with_socks(
+                |path, stream| {
+                    second_paths.lock().unwrap().push(path.to_owned());
+                    reply(stream, response(path));
+                },
+                |second| {
+                    let mut app = app_harness(crate::create_app);
+                    select_provider(&mut app, DataProvider::OFFLINE_LABEL);
+                    apply_custom_url(&mut app, TOR_API);
+                    set_tor_route(&mut app, first.ip(), first.port());
+                    assert!(first_paths.lock().unwrap().is_empty());
+
+                    submit_history(&mut app);
+                    app.run();
+                    let route = app.state().route_id;
+                    let mut draft = app.state().preferences.clone();
+                    draft.route = Some(HttpRoute::Tor(
+                        TorSocksEndpoint::new(second.ip(), second.port()).unwrap(),
+                    ));
+                    assert_eq!(
+                        app.state_mut().apply_settings(draft.clone()),
+                        Err(ProviderSelectionError::NetworkBusy)
+                    );
+                    assert!(first_paths.lock().unwrap().is_empty());
+                    app.get_by_label(privacy_notice::CONTINUE).click();
+                    app.step();
+                    finish_history(&mut app);
+                    let old_run = app.state().run.as_ref().unwrap().id;
+                    let root = app.get_by_label_contains("Output #0 · Block 200");
+                    let root_label = root.accesskit_node().label().unwrap().to_owned();
+                    root.click();
+                    app.run();
+
+                    set_tor_route(&mut app, "::ffff:127.0.0.1".parse().unwrap(), first.port());
+                    assert_eq!(app.state().route_id, route);
+                    submit_layer(&mut app, FIRST_LAYER);
+                    blocked.recv_timeout(server::WAIT).unwrap();
+                    app.get_by_label(settings::TITLE).click();
+                    app.run();
+                    app.get_by_label(settings::NETWORK).click();
+                    app.run();
+                    assert!(app.get_by_label(TOR_MODE).accesskit_node().is_disabled());
+                    app.key_press(egui::Key::Escape);
+                    app.run();
+
+                    app.get_by_label("Abbrechen").click();
+                    app.step();
+                    // Receiving the completion, not setting the cancellation flag, releases the route.
+                    assert_eq!(
+                        app.state_mut().apply_settings(draft),
+                        Err(ProviderSelectionError::NetworkBusy)
+                    );
+                    finish_layer(&mut app);
+                    assert!(!analysis(app.state()).graph().paths_complete());
+                    let old_analysis = Arc::clone(app.state().analysis.as_ref().unwrap());
+                    let first_count = first_paths.lock().unwrap().len();
+
+                    set_tor_route(&mut app, second.ip(), second.port());
+                    app.get_by_label_contains("Netzwerkroute geändert");
+                    assert!(
+                        app.get_by_label(&root_label).accesskit_node().toggled()
+                            == Some(egui::accesskit::Toggled::True)
+                    );
+                    app.state_mut().trace_layer(0);
+                    set_tor_route(&mut app, first.ip(), first.port());
+                    assert_ne!(app.state().route_id, route);
+                    assert!(!app.state().accepts_event(old_run));
+                    app.state_mut().trace_layer(0);
+                    assert!(app.query_by_label(FIRST_LAYER).is_none());
+                    assert_eq!(first_paths.lock().unwrap().len(), first_count);
+                    assert!(second_paths.lock().unwrap().is_empty());
+                    assert!(Arc::ptr_eq(
+                        app.state().analysis.as_ref().unwrap(),
+                        &old_analysis
+                    ));
+
+                    request_history(&mut app);
+                    app.run();
+                    app.get_by_label(restart_notice::CONTINUE);
+                    assert_eq!(first_paths.lock().unwrap().len(), first_count);
+                    app.get_by_label(restart_notice::CONTINUE).click();
+                    app.step();
+                    let (send, receive) = mpsc::channel();
+                    send.send((
+                        old_run,
+                        HistoryEvent::Finished {
+                            result: Ok(Arc::clone(&old_analysis)),
+                            unreachable_proxy: None,
+                        },
+                    ))
+                    .unwrap();
+                    let app_state = app.state_mut();
+                    let loader = app_state.history_loader.as_mut().unwrap();
+                    let real_events = std::mem::replace(&mut loader.events, receive);
+                    app_state.poll_history(&egui::Context::default());
+                    assert!(app_state.history_load.is_running());
+                    assert!(app_state.analysis.is_none());
+                    app_state.history_loader.as_mut().unwrap().events = real_events;
+                    finish_history(&mut app);
+                    submit_layer(&mut app, FIRST_LAYER);
+                    let (send, receive) = mpsc::channel();
+                    send.send((
+                        old_run,
+                        LayerEvent::Finished {
+                            analysis: old_analysis,
+                            unreachable_proxy: None,
+                        },
+                    ))
+                    .unwrap();
+                    let app_state = app.state_mut();
+                    let real_events = std::mem::replace(
+                        &mut app_state.layer_worker.as_mut().unwrap().results,
+                        receive,
+                    );
+                    app_state.poll_layer(&egui::Context::default());
+                    assert!(app_state.layer_trace.is_running());
+                    app_state.layer_worker.as_mut().unwrap().results = real_events;
+                    finish_layer(&mut app);
+                    assert!(analysis(app.state()).graph().paths_complete());
+                    assert!(first_paths.lock().unwrap().len() > first_count);
+                    assert!(second_paths.lock().unwrap().is_empty());
+                },
+            );
+        },
+    );
+    held.unwrap().join().unwrap();
+}
+
+#[test]
+fn tor_settings_validate_locally_show_help_and_report_the_unreachable_proxy() {
+    let unused = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = unused.local_addr().unwrap();
+    drop(unused);
+    let mut app = app_harness(crate::create_app);
+    select_provider(&mut app, DataProvider::OFFLINE_LABEL);
+    open_network(&mut app);
+    app.get_by_label(TOR_MODE).click();
+    app.run();
+    app.get_by_label("Tor einrichten").scroll_to_me();
+    app.run();
+    app.get_by_label("Tor einrichten").click();
+    app.run_steps(8);
+    app.get_by_label("Lokaler Dienst");
+    app.get_by_label("Tor Browser");
+    app.get_by_label("Dienst im LAN");
+    app.set_size(vec2(500.0, 360.0));
+    app.run();
+    let title = app
+        .get_by_role_and_label(Role::Label, settings::TITLE)
+        .rect();
+    let apply = app.get_by_label(settings::APPLY).rect();
+    let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(500.0, 360.0));
+    assert!(
+        viewport.contains_rect(title.union(apply)),
+        "{title:?} {apply:?}"
+    );
+
+    assert!(
+        !app.output()
+            .platform_output
+            .commands
+            .iter()
+            .any(|command| matches!(command, egui::OutputCommand::OpenUrl(_)))
+    );
+    app.get_by_label("Zurück zu Netzwerk").click();
+    app.run();
+    edit_network_field(&mut app, "SOCKS-Port", "0");
+    app.get_by_label(settings::APPLY).click();
+    app.run();
+    app.get_by_label_contains("SOCKS-Port von 1 bis 65535");
+    assert!(app.state().network.is_none());
+
+    edit_network_field(&mut app, "SOCKS-Port", &endpoint.port().to_string());
+    app.get_by_label(settings::APPLY).click();
+    app.run();
+    assert!(app.state().network.is_some());
+    super::load_history(&mut app);
+    app.get_by_label(ROOT_A);
+
+    edit_custom_url(&mut app, "http://[::ffff:c0a8:114]/api");
+    app.get_by_label(settings::APPLY).click();
+    app.run();
+    app.get_by_label_contains("Wähle für eine private LAN-API");
+    app.key_press(egui::Key::Escape);
+    app.run();
+    apply_custom_url(&mut app, TOR_API);
+    submit_history(&mut app);
+    app.run();
+    app.get_by_label(privacy_notice::CONTINUE).click();
+    app.step();
+    wait_for_history(&mut app);
+    app.get_by_label_contains(&format!("SOCKS-Endpunkt {endpoint} ist nicht erreichbar."));
+    app.get_by_label("Netzwerkeinstellungen öffnen").click();
+    app.run();
+    assert_eq!(
+        app.get_by_role_and_label(Role::TextInput, "SOCKS-Port")
+            .accesskit_node()
+            .value(),
+        Some(endpoint.port().to_string())
+    );
+}
+
+#[test]
+fn direct_lan_route_loads_history_and_layer_and_rejects_other_targets() {
+    let ip: IpAddr = if let Ok(value) = std::env::var("ESPLORA_TEST_LAN_IP") {
+        value.parse().unwrap()
+    } else {
+        let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        if socket.connect("192.0.2.1:9").is_err() {
+            return;
+        }
+        let ip = socket.local_addr().unwrap().ip();
+        if bitcoin_genealogy_explorer::esplora::LanApiEndpoint::parse(&format!("http://{ip}/"))
+            .is_err()
+        {
+            return;
+        }
+        ip
+    };
+    let paths = Mutex::new(Vec::new());
+    let responses = fixture();
+    let tip = hex::encode(OLD_CUTOFF.hash);
+    let mut app = app_harness(crate::create_app);
+    with_listener(
+        TcpListener::bind((ip, 0)).unwrap(),
+        |_| {},
+        |path, stream| {
+            paths.lock().unwrap().push(path.to_owned());
+            let body = if path == "/blocks/tip/hash" {
+                tip.as_bytes()
+            } else {
+                &responses[path]
+            };
+            reply(stream, body);
+        },
+        |url| {
+            select_provider(&mut app, DataProvider::OFFLINE_LABEL);
+            open_network(&mut app);
+            app.get_by_label("Esplora im LAN direkt").click();
+            app.run();
+            for invalid in [
+                "http://localhost/api",
+                "http://8.8.8.8/api",
+                "http://esplora.test/api",
+            ] {
+                edit_network_field(&mut app, settings::API_URL, invalid);
+                app.get_by_label(settings::APPLY).click();
+                app.run();
+                app.get_by_label_contains("numerischen privaten IPv4- oder IPv6-ULA-Adresse");
+                assert!(app.state().preferences.route.is_none());
+            }
+            edit_network_field(&mut app, settings::API_URL, url);
+            app.get_by_label(settings::APPLY).click();
+            app.run();
+            select_provider(&mut app, crate::data_provider::LAN_LABEL);
+            confirm_custom_url(&mut app, url, &paths);
+            trace_layer(&mut app, FIRST_LAYER);
+            assert!(analysis(app.state()).graph().paths_complete());
+            assert!(paths.lock().unwrap().contains(&tx_path(SECOND_COINBASE)));
+        },
+    );
+    submit_history(&mut app);
+    wait_for_history(&mut app);
+    app.get_by_label_contains("Stichtag konnte nicht ermittelt werden.");
+    assert!(app.query_by_label("Netzwerkeinstellungen öffnen").is_none());
+}
+
+fn open_network(app: &mut Harness<'_, ExplorerApp>) {
+    app.get_by_label(settings::TITLE).click();
+    app.run();
+    app.get_by_label(settings::NETWORK).click();
+    app.run();
+}
+
+fn set_tor_route(app: &mut Harness<'_, ExplorerApp>, address: IpAddr, port: u16) {
+    open_network(app);
+    app.get_by_label(TOR_MODE).click();
+    app.run();
+    edit_network_field(app, "SOCKS-Adresse", &address.to_string());
+    edit_network_field(app, "SOCKS-Port", &port.to_string());
+    app.get_by_label(settings::APPLY).click();
+    app.run();
+    assert!(app.state().settings_dialog.is_none());
+}
+
+fn edit_network_field(app: &mut Harness<'_, ExplorerApp>, field: &str, value: &str) {
+    app.get_by_role_and_label(Role::TextInput, field).click();
+    app.run();
+    app.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    app.event(egui::Event::Text(value.to_owned()));
+    app.run();
+}
+
+fn with_socks(handle: impl FnMut(&str, &mut TcpStream) + Send, run: impl FnOnce(SocketAddr)) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = listener.local_addr().unwrap();
+    with_listener(listener, accept_socks, handle, |_| run(endpoint));
+}
+
+fn accept_socks(stream: &mut TcpStream) {
+    let mut greeting = [0; 3];
+    stream.read_exact(&mut greeting).unwrap();
+    assert_eq!(greeting, [5, 1, 0]);
+    stream.write_all(&[5, 0]).unwrap();
+    let mut header = [0; 5];
+    stream.read_exact(&mut header).unwrap();
+    assert_eq!(header[..4], [5, 1, 0, 3]);
+    let mut target = vec![0; usize::from(header[4]) + 2];
+    stream.read_exact(&mut target).unwrap();
+    assert_eq!(target, b"esplora.test\0P");
+    stream.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
 }

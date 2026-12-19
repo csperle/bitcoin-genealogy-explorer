@@ -9,10 +9,12 @@ use std::{
     time::Duration,
 };
 
-use bitcoin_genealogy_explorer::{Analysis, LayerInputProgress, LayerUpdate};
+use bitcoin_genealogy_explorer::{
+    Analysis, LayerInputProgress, LayerUpdate, esplora::TorSocksEndpoint,
+};
 use eframe::egui;
 
-use super::DataProvider;
+use super::{DataProvider, RunId};
 
 const PROGRESS_REPAINT_DELAY: Duration = Duration::from_millis(50);
 
@@ -21,9 +23,10 @@ pub(super) enum LayerTrace {
     Running {
         layer: usize,
         cancelled: Arc<AtomicBool>,
-        progress: Arc<Mutex<Option<LayerInputProgress>>>,
+        progress: Option<LayerInputProgress>,
     },
     Unavailable,
+    RouteChanged,
 }
 
 impl LayerTrace {
@@ -33,48 +36,47 @@ impl LayerTrace {
 }
 
 pub(super) struct LayerRequest {
+    pub(super) run: RunId,
     pub(super) analysis: Arc<Analysis>,
-    pub(super) provider: Arc<DataProvider>,
     pub(super) layer: usize,
     pub(super) cancelled: Arc<AtomicBool>,
-    pub(super) progress: Arc<Mutex<Option<LayerInputProgress>>>,
-}
-
-pub(super) enum LayerCommand {
-    ResetSource,
-    Trace(LayerRequest),
 }
 
 pub(super) enum LayerEvent {
-    Finished(Arc<Analysis>),
+    Finished {
+        analysis: Arc<Analysis>,
+        unreachable_proxy: Option<TorSocksEndpoint>,
+    },
     SourceUnavailable,
 }
 
 pub(super) struct LayerWorker {
-    pub(super) commands: Sender<LayerCommand>,
-    pub(super) results: Receiver<LayerEvent>,
+    requests: Sender<LayerRequest>,
+    progress: Arc<Mutex<Option<LayerInputProgress>>>,
+    pub(super) results: Receiver<(RunId, LayerEvent)>,
 }
 
 impl LayerWorker {
-    pub(super) fn new(context: egui::Context) -> std::io::Result<Self> {
-        let (commands, pending) = mpsc::channel();
+    pub(super) fn new(
+        context: egui::Context,
+        provider: Arc<DataProvider>,
+    ) -> std::io::Result<Self> {
+        let (requests, pending) = mpsc::channel::<LayerRequest>();
         let (completed, results) = mpsc::channel();
+        let progress = Arc::new(Mutex::new(None));
+        let latest_progress = Arc::clone(&progress);
         thread::Builder::new()
             .name("ancestry-layer".to_owned())
             .spawn(move || {
                 let mut source = None;
-                for command in pending {
-                    let LayerCommand::Trace(LayerRequest {
-                        mut analysis,
-                        provider,
-                        layer,
-                        cancelled,
-                        progress,
-                    }) = command
-                    else {
-                        source = None;
-                        continue;
-                    };
+                for LayerRequest {
+                    run,
+                    mut analysis,
+                    layer,
+                    cancelled,
+                } in pending
+                {
+                    provider.take_unreachable_proxy();
                     let result = catch_unwind(AssertUnwindSafe(|| {
                         if source.is_none() {
                             source = provider.input_source(analysis.cutoff()).ok();
@@ -88,24 +90,41 @@ impl LayerWorker {
                             &cancelled,
                             |update| {
                                 if let LayerUpdate::InputProgress(update) = update {
-                                    *progress.lock().expect("layer progress lock") = Some(update);
+                                    *latest_progress.lock().expect("layer progress lock") =
+                                        Some(update);
                                     context.request_repaint_after(PROGRESS_REPAINT_DELAY);
                                 }
                             },
                         );
-                        LayerEvent::Finished(analysis)
+                        LayerEvent::Finished {
+                            analysis,
+                            unreachable_proxy: provider.take_unreachable_proxy(),
+                        }
                     }));
                     let Ok(event) = result else {
                         drop(completed);
                         context.request_repaint();
                         return;
                     };
-                    if completed.send(event).is_err() {
+                    if completed.send((run, event)).is_err() {
                         return;
                     }
                     context.request_repaint();
                 }
             })?;
-        Ok(Self { commands, results })
+        Ok(Self {
+            requests,
+            results,
+            progress,
+        })
+    }
+
+    pub(super) fn submit(&self, request: LayerRequest) -> bool {
+        *self.progress.lock().expect("layer progress lock") = None;
+        self.requests.send(request).is_ok()
+    }
+
+    pub(super) fn progress(&self) -> Option<LayerInputProgress> {
+        *self.progress.lock().expect("layer progress lock")
     }
 }

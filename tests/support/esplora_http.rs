@@ -8,8 +8,21 @@ use std::{
 
 pub const WAIT: Duration = Duration::from_secs(5);
 
-pub fn with_server(mut handle: impl FnMut(&str, &mut TcpStream) + Send, run: impl FnOnce(&str)) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+pub fn with_server(handle: impl FnMut(&str, &mut TcpStream) + Send, run: impl FnOnce(&str)) {
+    with_listener(
+        TcpListener::bind("127.0.0.1:0").unwrap(),
+        |_| {},
+        handle,
+        run,
+    );
+}
+
+pub fn with_listener(
+    listener: TcpListener,
+    mut prepare: impl FnMut(&mut TcpStream) + Send,
+    mut handle: impl FnMut(&str, &mut TcpStream) + Send,
+    run: impl FnOnce(&str),
+) {
     let address = listener.local_addr().unwrap();
     listener.set_nonblocking(true).unwrap();
     thread::scope(|scope| {
@@ -20,6 +33,7 @@ pub fn with_server(mut handle: impl FnMut(&str, &mut TcpStream) + Send, run: imp
                     Ok((mut stream, _)) => {
                         stream.set_read_timeout(Some(WAIT)).unwrap();
                         stream.set_write_timeout(Some(WAIT)).unwrap();
+                        prepare(&mut stream);
                         let path = request_path(&stream);
                         handle(
                             path.strip_prefix("/api").expect("missing API prefix"),

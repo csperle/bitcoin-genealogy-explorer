@@ -86,14 +86,7 @@ fn build_app_with_providers(
     app_harness(|context| {
         ExplorerApp::new(
             context,
-            ProviderCatalog::new(
-                (
-                    ProviderId::new("blockstream"),
-                    DataProvider::blockstream().unwrap(),
-                ),
-                additional_providers,
-                DataProvider::custom_esplora,
-            ),
+            ProviderCatalog::new(additional_providers, DataProvider::custom_esplora),
             DisplayTimeZone::named("UTC"),
         )
     })
@@ -147,7 +140,7 @@ fn single_source(
 const WORKER_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn request_history(app: &mut Harness<'_, ExplorerApp>) {
-    let button = if app.state().run_provider.is_some() {
+    let button = if app.state().run.is_some() {
         RESTART_ANALYSIS
     } else {
         START_ANALYSIS
@@ -730,7 +723,7 @@ fn example_harness_in(zone: &str) -> Harness<'static, ExplorerApp> {
     let mut app = app_harness(|context| {
         ExplorerApp::new(
             context,
-            ProviderCatalog::built_in().unwrap(),
+            crate::provider_catalog(),
             DisplayTimeZone::named(zone),
         )
     });
@@ -853,10 +846,12 @@ fn displays_system_zone_and_local_block_times_across_the_desktop() {
 }
 
 #[test]
-fn starts_with_blockstream_and_fills_the_address_when_switching_to_example_data() {
-    let mut app = app_harness(|context| crate::create_app(context).unwrap());
+fn starts_without_an_online_mode_and_loads_examples_offline() {
+    let mut app = app_harness(crate::create_app);
     let endpoint = "https://blockstream.info/api";
-    app.get_by_label("Blockstream");
+    app.get_by_label("Kein Online-Modus aktiv");
+    assert!(app.state().preferences.route.is_none());
+    assert!(app.state().configured_provider.is_none());
     assert!(app.state().address.is_empty());
     assert!(app.state().analysis.is_none());
     assert!(matches!(app.state().history_load, HistoryLoad::Idle));
@@ -879,9 +874,11 @@ fn starts_with_blockstream_and_fills_the_address_when_switching_to_example_data(
     app.run();
     assert!(app.state().address.is_empty());
 
-    submit_history(&mut app);
-    app.run();
-    app.get_by_label("Ungültige Bitcoin-Adresse.");
+    assert!(
+        app.get_by_label(START_ANALYSIS)
+            .accesskit_node()
+            .is_disabled()
+    );
     select_provider(&mut app, DataProvider::OFFLINE_LABEL);
     assert_eq!(app.state().address, example::ADDRESS);
     assert!(app.query_by_label("Ungültige Bitcoin-Adresse.").is_none());
@@ -891,6 +888,19 @@ fn starts_with_blockstream_and_fills_the_address_when_switching_to_example_data(
     app.get_by_label(ROOT_B);
 
     select_provider(&mut app, "Blockstream");
+    assert!(
+        app.get_by_label(RESTART_ANALYSIS)
+            .accesskit_node()
+            .is_disabled()
+    );
+    app.get_by_label("Online-Modus in den Netzwerkeinstellungen wählen")
+        .click();
+    app.run();
+    app.get_by_label("Externer Esplora-Anbieter über Tor")
+        .click();
+    app.run();
+    app.get_by_label(settings::APPLY).click();
+    app.run();
     submit_history(&mut app);
     app.run();
     app.get_by_label(privacy_notice::TITLE);
@@ -1247,16 +1257,19 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
         .width();
     assert!(zoomed > initial_width);
 
-    let LayerTrace::Running { progress, .. } = &app.state().layer_trace else {
-        panic!("expected a running layer");
-    };
-    let progress = Arc::clone(progress);
+    assert!(app.state().layer_trace.is_running());
     app.get_by_role_and_label(Role::Button, "Abbrechen").click();
     app.step();
     finish_layer(&mut app);
     drop(release);
 
-    let progress = progress.lock().unwrap().unwrap();
+    let progress = app
+        .state()
+        .layer_worker
+        .as_ref()
+        .unwrap()
+        .progress()
+        .unwrap();
     assert_eq!(
         (progress.total, progress.processed, progress.unresolved),
         (Some(4), 2, 1)

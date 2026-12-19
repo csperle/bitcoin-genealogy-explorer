@@ -1,4 +1,5 @@
 use std::{
+    error::Error,
     future::{Future, poll_fn},
     io,
     net::{IpAddr, SocketAddr},
@@ -69,19 +70,113 @@ impl TorSocksEndpoint {
     }
 }
 
+/// A validated and canonical HTTP(S) endpoint in a private LAN.
+#[derive(Clone, Debug, Eq)]
+pub struct LanApiEndpoint(Url);
+
+impl LanApiEndpoint {
+    pub fn parse(input: &str) -> io::Result<Self> {
+        let mut url = parse_base_url(input)?;
+        if !canonical_host_ip(&mut url)?.is_some_and(is_private_lan) {
+            return Err(invalid_input(
+                "expected a numeric private LAN API address (RFC 1918 or IPv6 ULA)",
+            ));
+        }
+        Ok(Self(url))
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl PartialEq for LanApiEndpoint {
+    fn eq(&self, other: &Self) -> bool {
+        // Esplora joins API paths after removing trailing slashes.
+        self.as_str().trim_end_matches('/') == other.as_str().trim_end_matches('/')
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum HttpRoute {
+    Tor(TorSocksEndpoint),
+    Lan(LanApiEndpoint),
+}
+
+/// Owns the HTTP connection pool and runtime for one configured route.
+#[derive(Clone)]
+pub struct HttpNetwork {
+    route: Option<HttpRoute>,
+    client: Client,
+    runtime: Arc<runtime::Runtime>,
+}
+
+impl HttpNetwork {
+    pub fn new(route: HttpRoute, request_timeout: Duration) -> io::Result<Self> {
+        let mut builder = routed_client_builder(request_timeout);
+        if let HttpRoute::Tor(endpoint) = &route {
+            let proxy = Proxy::all(format!("socks5h://{}", endpoint.socket_addr()))
+                .map_err(io::Error::other)?;
+            builder = builder.proxy(proxy);
+        }
+        Self::build(Some(route), builder)
+    }
+
+    fn build(route: Option<HttpRoute>, builder: ClientBuilder) -> io::Result<Self> {
+        let client = builder.build().map_err(io::Error::other)?;
+        let runtime = runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        Ok(Self {
+            route,
+            client,
+            runtime: Arc::new(runtime),
+        })
+    }
+
+    /// Returns the route bound to this HTTP client.
+    pub fn route(&self) -> Option<&HttpRoute> {
+        self.route.as_ref()
+    }
+
+    /// Uses the shared network with Esplora-specific API URL and throttling state.
+    pub fn esplora(&self, api: &str) -> io::Result<HttpTransport> {
+        let base_url = match &self.route {
+            Some(HttpRoute::Tor(_)) => parse_tor_api_url(api)?,
+            Some(HttpRoute::Lan(endpoint)) => endpoint.0.clone(),
+            None => parse_base_url(api)?,
+        };
+        Ok(HttpTransport {
+            base_url,
+            network: self.clone(),
+            pace: Arc::default(),
+            proxy_unreachable: Arc::default(),
+        })
+    }
+}
+
 /// HTTP(S) transport for the synchronous Esplora adapter. Call from a blocking worker.
 #[derive(Clone)]
 pub struct HttpTransport {
     base_url: Url,
-    client: Client,
-    runtime: Arc<runtime::Runtime>,
+    network: HttpNetwork,
     pace: Arc<Mutex<RequestPace>>,
+    proxy_unreachable: Arc<AtomicBool>,
 }
 
 impl HttpTransport {
+    /// Validates an API URL without building a client or making a request.
+    pub fn normalize_api_url(base_url: &str) -> io::Result<String> {
+        Ok(parse_base_url(base_url)?
+            .as_str()
+            .trim_end_matches('/')
+            .to_owned())
+    }
+
     /// Uses the given API base URL and a deadline covering each entire HTTP request.
     pub fn new(base_url: &str, request_timeout: Duration) -> io::Result<Self> {
-        Self::build(parse_base_url(base_url)?, client_builder(request_timeout))
+        parse_base_url(base_url)?;
+        HttpNetwork::build(None, client_builder(request_timeout))?.esplora(base_url)
     }
 
     /// Uses only the given SOCKS endpoint, with API hostname resolution by the proxy.
@@ -90,53 +185,27 @@ impl HttpTransport {
         endpoint: TorSocksEndpoint,
         request_timeout: Duration,
     ) -> io::Result<Self> {
-        let mut url = parse_base_url(base_url)?;
-        let ip = canonical_host_ip(&mut url)?;
-        let internal = match ip {
-            Some(ip) => is_internal_ip(ip),
-            None => {
-                let name = url
-                    .host_str()
-                    .expect("validated API host")
-                    .trim_end_matches('.');
-                matches!(name, "localhost" | "local" | "home.arpa")
-                    || [".localhost", ".local", ".home.arpa"]
-                        .iter()
-                        .any(|suffix| name.ends_with(suffix))
-            }
-        };
-        if internal {
-            return Err(invalid_input(
-                "Tor requires an external API target. Use direct LAN mode for a private LAN API.",
-            ));
-        }
-        let proxy = Proxy::all(format!("socks5h://{}", endpoint.socket_addr()))
-            .map_err(io::Error::other)?;
-        Self::build(url, routed_client_builder(request_timeout).proxy(proxy))
+        parse_tor_api_url(base_url)?;
+        HttpNetwork::new(HttpRoute::Tor(endpoint), request_timeout)?.esplora(base_url)
     }
 
     /// Connects directly to a numeric RFC 1918 or IPv6 ULA API address.
     pub fn direct_lan(base_url: &str, request_timeout: Duration) -> io::Result<Self> {
-        let mut url = parse_base_url(base_url)?;
-        if !canonical_host_ip(&mut url)?.is_some_and(is_private_lan) {
-            return Err(invalid_input(
-                "expected a numeric private LAN API address (RFC 1918 or IPv6 ULA)",
-            ));
-        }
-        Self::build(url, routed_client_builder(request_timeout))
+        let endpoint = LanApiEndpoint::parse(base_url)?;
+        HttpNetwork::new(HttpRoute::Lan(endpoint), request_timeout)?.esplora(base_url)
     }
 
-    fn build(base_url: Url, builder: ClientBuilder) -> io::Result<Self> {
-        let client = builder.build().map_err(io::Error::other)?;
-        let runtime = runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        Ok(Self {
-            base_url,
-            client,
-            runtime: Arc::new(runtime),
-            pace: Arc::default(),
-        })
+    /// Takes the observed TCP connection failure to the configured proxy, if any.
+    /// Read at the boundaries of a worker operation using this transport.
+    pub fn take_unreachable_proxy(&self) -> Option<TorSocksEndpoint> {
+        match self.network.route {
+            Some(HttpRoute::Tor(endpoint))
+                if self.proxy_unreachable.swap(false, Ordering::Relaxed) =>
+            {
+                Some(endpoint)
+            }
+            _ => None,
+        }
     }
 
     /// Returns the parsed API base URL used to build requests.
@@ -148,8 +217,15 @@ impl HttpTransport {
         let mut url = self.base_url.clone();
         let base_path = self.base_url.path().trim_end_matches('/');
         url.set_path(&format!("{base_path}/{}", path.trim_start_matches('/')));
-        let Ok(response) = self.client.get(url).send().await else {
-            return (Err(TransportError::Unavailable), None);
+        let response = match self.network.client.get(url).send().await {
+            Ok(response) => response,
+            Err(error) => {
+                if matches!(self.network.route, Some(HttpRoute::Tor(_))) && proxy_tcp_failed(&error)
+                {
+                    self.proxy_unreachable.store(true, Ordering::Relaxed);
+                }
+                return (Err(TransportError::Unavailable), None);
+            }
         };
         let status = response.status();
         if !status.is_success() {
@@ -273,7 +349,7 @@ impl Transport for HttpTransport {
                 Err(TryLockError::Poisoned(_)) => panic!("HTTP request pace lock"),
             }
         };
-        self.runtime.block_on(async {
+        self.network.runtime.block_on(async {
             let mut report_active = |body| !cancelled.load(Ordering::Relaxed) && report(body);
             let mut batch = pin!(self.read_many(paths, &mut pace, &mut report_active));
             // Dropping the batch cancels its in-flight requests and any cooldown wait.
@@ -327,6 +403,47 @@ fn parse_base_url(input: &str) -> io::Result<Url> {
         ));
     }
     Ok(url)
+}
+
+fn parse_tor_api_url(base_url: &str) -> io::Result<Url> {
+    let mut url = parse_base_url(base_url)?;
+    let ip = canonical_host_ip(&mut url)?;
+    let internal = match ip {
+        Some(ip) => is_internal_ip(ip),
+        None => {
+            let name = url
+                .host_str()
+                .expect("validated API host")
+                .trim_end_matches('.');
+            matches!(name, "localhost" | "local" | "home.arpa")
+                || [".localhost", ".local", ".home.arpa"]
+                    .iter()
+                    .any(|suffix| name.ends_with(suffix))
+        }
+    };
+    if internal {
+        return Err(invalid_input(
+            "Tor requires an external API target. Use direct LAN mode for a private LAN API.",
+        ));
+    }
+    Ok(url)
+}
+
+fn proxy_tcp_failed(error: &reqwest::Error) -> bool {
+    if !error.is_connect() {
+        return false;
+    }
+    // hyper-util 0.1.22 distinguishes failure to open the connection to the
+    // numeric proxy from SOCKS negotiation and target errors. Its SOCKS error
+    // is private and does not expose the TCP error through Error::source.
+    let mut source = error.source();
+    while let Some(cause) = source {
+        if cause.to_string() == "SOCKS error: failed to create underlying connection" {
+            return true;
+        }
+        source = cause.source();
+    }
+    false
 }
 
 fn canonical_host_ip(url: &mut Url) -> io::Result<Option<IpAddr>> {

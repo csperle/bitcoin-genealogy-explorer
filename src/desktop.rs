@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::sync::{
-    Arc, Mutex,
+    Arc,
     atomic::{AtomicBool, Ordering},
     mpsc::TryRecvError,
 };
@@ -8,6 +8,7 @@ use std::sync::{
 use bitcoin_genealogy_explorer::{
     Analysis, AnalysisStart, AnalysisStartProgress, ChainCutoff, HistoryIssue, HistoryProgress,
     HistoryStatus, MainnetAddressError,
+    esplora::{HttpNetwork, HttpRoute, HttpTransport, TorSocksEndpoint},
 };
 use eframe::egui;
 
@@ -40,7 +41,7 @@ mod tests;
 pub(crate) use display_time::DisplayTimeZone;
 use graph_view::GraphView;
 use history_loader::{HistoryEvent, HistoryJob, HistoryLoader};
-use layer_worker::{LayerCommand, LayerEvent, LayerRequest, LayerTrace, LayerWorker};
+use layer_worker::{LayerEvent, LayerRequest, LayerTrace, LayerWorker};
 
 pub(crate) const APP_TITLE: &str = "Bitcoin Genealogy Explorer";
 pub(crate) const DEFAULT_WINDOW_SIZE: [f32; 2] = [1242.0, 720.0];
@@ -98,19 +99,45 @@ enum StartConfirmation {
     OnlinePrivacy,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RouteId(u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RunId {
+    sequence: u64,
+    route: Option<RouteId>,
+}
+
 struct PendingStart {
     request: AnalysisStart,
     provider: Arc<DataProvider>,
+    route: Option<RouteId>,
     confirmation: StartConfirmation,
+}
+
+struct AnalysisRun {
+    id: RunId,
+    label: String,
+    example: bool,
+}
+
+enum FailedStep {
+    Cutoff,
+    History,
+    Layer(usize),
 }
 
 pub(crate) struct ExplorerApp {
     providers: ProviderCatalog,
-    configured_provider: Arc<DataProvider>,
+    configured_provider: Option<Arc<DataProvider>>,
+    network: Option<HttpNetwork>,
+    route_id: RouteId,
+    next_run: u64,
+    unreachable_proxy: Option<(FailedStep, TorSocksEndpoint)>,
     preferences: AppSettings,
     time_zone: DisplayTimeZone,
     settings_dialog: Option<settings::Dialog>,
-    run_provider: Option<Arc<DataProvider>>,
+    run: Option<AnalysisRun>,
     acknowledged_endpoints: HashSet<String>,
     pending_start: Option<PendingStart>,
     title_icon: egui::TextureHandle,
@@ -140,27 +167,19 @@ impl ExplorerApp {
     ) -> Self {
         let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/title-icon.png"))
             .expect("embedded title icon must be a valid PNG");
-        let history_loader = HistoryLoader::new(context.clone()).ok();
-        let history_load = if history_loader.is_some() {
-            HistoryLoad::Idle
-        } else {
-            HistoryLoad::Unavailable
-        };
-        let layer_worker = LayerWorker::new(context.clone()).ok();
-        let layer_trace = if layer_worker.is_some() {
-            LayerTrace::Idle
-        } else {
-            LayerTrace::Unavailable
-        };
-        let (default_selection, configured_provider) = providers.default_provider();
+        let preferences = AppSettings::new(providers.default_selection());
         Self {
             address: String::new(),
             providers,
-            configured_provider,
-            preferences: AppSettings::new(default_selection),
+            configured_provider: None,
+            network: None,
+            route_id: RouteId(0),
+            next_run: 0,
+            unreachable_proxy: None,
+            preferences,
             time_zone,
             settings_dialog: None,
-            run_provider: None,
+            run: None,
             acknowledged_endpoints: HashSet::new(),
             pending_start: None,
             title_icon: load_icon_texture(context, "title_icon", icon),
@@ -169,21 +188,35 @@ impl ExplorerApp {
             address_error: None,
             graph_view: GraphView::default(),
             statistics_open: false,
-            history_loader,
-            history_load,
-            layer_worker,
-            layer_trace,
+            history_loader: None,
+            history_load: HistoryLoad::Idle,
+            layer_worker: None,
+            layer_trace: LayerTrace::Idle,
         }
+    }
+
+    fn network_busy(&self) -> bool {
+        self.history_load.is_running()
+            || self.layer_trace.is_running()
+            || self.pending_start.is_some()
     }
 
     fn can_load_history(&self) -> bool {
         self.history_load.can_start()
-            && !self.layer_trace.is_running()
-            && self.pending_start.is_none()
+            && !self.network_busy()
             && self.settings_dialog.is_none()
+            && self.configured_provider.is_some()
     }
 
-    fn load_history(&mut self) {
+    fn route_is_current(&self, route: Option<RouteId>) -> bool {
+        route.is_none_or(|route| route == self.route_id)
+    }
+
+    fn accepts_event(&self, id: RunId) -> bool {
+        self.route_is_current(id.route) && self.run.as_ref().is_some_and(|run| run.id == id)
+    }
+
+    fn load_history(&mut self, context: &egui::Context) {
         if !self.can_load_history() {
             return;
         }
@@ -195,30 +228,35 @@ impl ExplorerApp {
             }
         };
         self.address_error = None;
-        let provider = Arc::clone(&self.configured_provider);
+        let provider = Arc::clone(
+            self.configured_provider
+                .as_ref()
+                .expect("configured provider"),
+        );
+        let route = provider.online_endpoint().map(|_| self.route_id);
+        let pending = PendingStart {
+            request,
+            provider,
+            route,
+            confirmation: StartConfirmation::ReplaceAnalysis,
+        };
         if self.analysis.is_some() {
-            self.pending_start = Some(PendingStart {
-                request,
-                provider,
-                confirmation: StartConfirmation::ReplaceAnalysis,
-            });
+            self.pending_start = Some(pending);
         } else {
-            self.start_with_privacy_notice(request, provider);
+            self.start_with_privacy_notice(pending, context);
         }
     }
 
-    fn start_with_privacy_notice(&mut self, request: AnalysisStart, provider: Arc<DataProvider>) {
-        if provider
+    fn start_with_privacy_notice(&mut self, mut pending: PendingStart, context: &egui::Context) {
+        if pending
+            .provider
             .online_endpoint()
             .is_some_and(|endpoint| !self.acknowledged_endpoints.contains(endpoint))
         {
-            self.pending_start = Some(PendingStart {
-                request,
-                provider,
-                confirmation: StartConfirmation::OnlinePrivacy,
-            });
+            pending.confirmation = StartConfirmation::OnlinePrivacy;
+            self.pending_start = Some(pending);
         } else {
-            self.start_history(request, provider);
+            self.start_history(pending, context);
         }
     }
 
@@ -235,21 +273,17 @@ impl ExplorerApp {
             ),
         };
         if let Some(confirmed) = decision
-            && let Some(PendingStart {
-                request,
-                provider,
-                confirmation,
-            }) = self.pending_start.take()
+            && let Some(pending) = self.pending_start.take()
         {
             if confirmed {
-                match confirmation {
+                match pending.confirmation {
                     StartConfirmation::ReplaceAnalysis => {
-                        self.start_with_privacy_notice(request, provider);
+                        self.start_with_privacy_notice(pending, ui.ctx());
                     }
                     StartConfirmation::OnlinePrivacy => {
                         self.acknowledged_endpoints
-                            .extend(provider.online_endpoint().map(str::to_owned));
-                        self.start_history(request, provider);
+                            .extend(pending.provider.online_endpoint().map(str::to_owned));
+                        self.start_history(pending, ui.ctx());
                     }
                 }
             }
@@ -261,14 +295,24 @@ impl ExplorerApp {
         self.settings_dialog = Some(settings::Dialog::new(
             self.preferences.clone(),
             self.providers.presets(),
+            self.providers.default_selection(),
         ));
     }
 
+    fn open_network_settings(&mut self) {
+        self.open_settings();
+        self.settings_dialog
+            .as_mut()
+            .expect("settings opened")
+            .show_network();
+    }
+
     fn show_settings(&mut self, ui: &egui::Ui) {
+        let busy = self.network_busy();
         let Some(dialog) = &mut self.settings_dialog else {
             return;
         };
-        match dialog.show(ui, self.time_zone.label()) {
+        match dialog.show(ui, self.time_zone.label(), busy) {
             settings::Action::KeepOpen => return,
             settings::Action::Cancel => {}
             settings::Action::Apply(draft) => {
@@ -286,53 +330,109 @@ impl ExplorerApp {
     }
 
     fn apply_settings(&mut self, mut draft: AppSettings) -> Result<(), ProviderSelectionError> {
-        let is_custom = draft.provider.selection == ProviderSelection::CustomEsplora;
+        let route_changed = draft.route != self.preferences.route;
+        if route_changed && self.network_busy() {
+            return Err(ProviderSelectionError::NetworkBusy);
+        }
+
+        let is_custom = draft.provider.selection == ProviderSelection::CustomEsplora
+            && !matches!(draft.route, Some(HttpRoute::Lan(_)));
         if !is_custom {
             draft.provider.custom_esplora_url =
                 self.preferences.provider.custom_esplora_url.clone();
-        }
-        if draft.provider == self.preferences.provider {
-            self.preferences = draft;
-            return Ok(());
+        } else {
+            draft.provider.custom_esplora_url =
+                HttpTransport::normalize_api_url(draft.provider.custom_esplora_url.trim())
+                    .map_err(|_| ProviderSelectionError::InvalidCustomUrl)?;
         }
 
-        let provider = self.providers.resolve(&draft.provider)?;
-        if is_custom {
-            draft.provider.custom_esplora_url = provider
-                .online_endpoint()
-                .ok_or(ProviderSelectionError::Unavailable)?
-                .to_owned();
-        } else if let Some(address) = provider.example_address() {
-            self.address = address.to_owned();
-            self.address_error = None;
+        let new_network = if route_changed {
+            draft
+                .route
+                .clone()
+                .map(|route| self.providers.network(route))
+                .transpose()?
+        } else {
+            None
+        };
+        let network = if route_changed {
+            new_network.as_ref()
+        } else {
+            self.network.as_ref()
+        };
+        let provider_changed = draft.provider != self.preferences.provider;
+        if route_changed || provider_changed {
+            let provider = self.providers.resolve(&draft.provider, network)?;
+            if is_custom && let Some(endpoint) = provider.as_ref().and_then(|p| p.online_endpoint())
+            {
+                draft.provider.custom_esplora_url = endpoint.to_owned();
+            }
+            if provider_changed
+                && let Some(address) = provider.as_ref().and_then(|p| p.example_address())
+            {
+                self.address = address.to_owned();
+                self.address_error = None;
+            }
+            self.configured_provider = provider;
         }
-        self.configured_provider = provider;
+
+        if route_changed {
+            self.route_id.0 += 1;
+            self.network = new_network;
+            self.unreachable_proxy = None;
+            if self.run.as_ref().is_some_and(|run| run.id.route.is_some()) {
+                self.history_loader = None;
+                self.layer_worker = None;
+                if self.analysis.is_some() {
+                    self.layer_trace = LayerTrace::RouteChanged;
+                }
+                if matches!(self.history_load, HistoryLoad::CutoffFailed(_)) {
+                    self.history_load = HistoryLoad::Idle;
+                }
+            }
+        }
         self.preferences = draft;
         Ok(())
     }
 
-    fn start_history(&mut self, request: AnalysisStart, provider: Arc<DataProvider>) {
+    fn start_history(&mut self, pending: PendingStart, context: &egui::Context) {
+        let PendingStart {
+            request,
+            provider,
+            route,
+            ..
+        } = pending;
+        if !self.route_is_current(route) || self.network_busy() || !self.history_load.can_start() {
+            return;
+        }
+        let id = RunId {
+            sequence: self.next_run,
+            route,
+        };
+        self.next_run += 1;
+        self.unreachable_proxy = None;
         self.analysis = None;
         self.graph_view.reset_analysis();
         self.statistics_open = false;
-        self.layer_trace = if self
-            .layer_worker
-            .as_ref()
-            .is_some_and(|worker| worker.commands.send(LayerCommand::ResetSource).is_ok())
-        {
+        self.layer_worker = LayerWorker::new(context.clone(), Arc::clone(&provider)).ok();
+        self.layer_trace = if self.layer_worker.is_some() {
             LayerTrace::Idle
         } else {
             LayerTrace::Unavailable
         };
-        let loader = self.history_loader.as_ref().expect("idle history worker");
         let cancelled = Arc::new(AtomicBool::new(false));
-        self.run_provider = Some(Arc::clone(&provider));
+        self.run = Some(AnalysisRun {
+            id,
+            label: provider.label().to_owned(),
+            example: provider.example_address().is_some(),
+        });
         let job = HistoryJob {
+            run: id,
             request,
-            provider,
             cancelled: Arc::clone(&cancelled),
         };
-        self.history_load = if loader.requests.send(job).is_ok() {
+        self.history_loader = HistoryLoader::start(context.clone(), provider, job).ok();
+        self.history_load = if self.history_loader.is_some() {
             HistoryLoad::Running {
                 cancelled,
                 cutoff: None,
@@ -344,33 +444,48 @@ impl ExplorerApp {
     }
 
     fn poll_history(&mut self, context: &egui::Context) {
-        let HistoryLoad::Running {
-            cutoff, progress, ..
-        } = &mut self.history_load
-        else {
+        if !self.history_load.is_running() {
             return;
-        };
+        }
         let loader = self.history_loader.as_ref().expect("active history worker");
         loop {
             match loader.events.try_recv() {
-                Ok(HistoryEvent::Progress(AnalysisStartProgress::CutoffResolved(block))) => {
-                    *cutoff = Some(block);
-                }
-                Ok(HistoryEvent::Progress(AnalysisStartProgress::History(update))) => {
-                    *progress = Some(update);
-                }
-                Ok(HistoryEvent::Finished(Ok(analysis))) => {
-                    self.graph_view.update_layout(analysis.graph());
-                    self.analysis = Some(analysis);
-                    self.history_load = HistoryLoad::Idle;
-                    context.request_repaint();
-                    return;
-                }
-                Ok(HistoryEvent::Finished(Err(status))) => {
-                    self.history_load = HistoryLoad::CutoffFailed(status);
-                    context.request_repaint();
-                    return;
-                }
+                Ok((id, event)) if self.accepts_event(id) => match event {
+                    HistoryEvent::Progress(update) => {
+                        let HistoryLoad::Running {
+                            cutoff, progress, ..
+                        } = &mut self.history_load
+                        else {
+                            unreachable!("active history worker");
+                        };
+                        match update {
+                            AnalysisStartProgress::CutoffResolved(block) => *cutoff = Some(block),
+                            AnalysisStartProgress::History(update) => *progress = Some(update),
+                        }
+                    }
+                    HistoryEvent::Finished {
+                        result,
+                        unreachable_proxy,
+                    } => {
+                        let step = if result.is_ok() {
+                            FailedStep::History
+                        } else {
+                            FailedStep::Cutoff
+                        };
+                        self.unreachable_proxy = unreachable_proxy.map(|endpoint| (step, endpoint));
+                        self.history_load = match result {
+                            Ok(analysis) => {
+                                self.graph_view.update_layout(analysis.graph());
+                                self.analysis = Some(analysis);
+                                HistoryLoad::Idle
+                            }
+                            Err(status) => HistoryLoad::CutoffFailed(status),
+                        };
+                        context.request_repaint();
+                        return;
+                    }
+                },
+                Ok(_) => {}
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
                     self.history_load = HistoryLoad::Unavailable;
@@ -382,9 +497,19 @@ impl ExplorerApp {
     }
 
     fn trace_layer(&mut self, layer: usize) {
-        if !matches!(self.layer_trace, LayerTrace::Idle) || self.pending_start.is_some() {
+        if !matches!(self.layer_trace, LayerTrace::Idle)
+            || self.network_busy()
+            || self.settings_dialog.is_some()
+        {
             return;
         }
+        let Some(run) = self
+            .run
+            .as_ref()
+            .filter(|run| self.route_is_current(run.id.route))
+        else {
+            return;
+        };
         let Some(analysis) = self
             .analysis
             .as_ref()
@@ -393,20 +518,19 @@ impl ExplorerApp {
             return;
         };
         let cancelled = Arc::new(AtomicBool::new(false));
-        let progress = Arc::new(Mutex::default());
         let worker = self.layer_worker.as_ref().expect("idle layer worker");
+        self.unreachable_proxy = None;
         let request = LayerRequest {
+            run: run.id,
             analysis: Arc::clone(analysis),
-            provider: Arc::clone(self.run_provider.as_ref().expect("analysis provider")),
             layer,
             cancelled: Arc::clone(&cancelled),
-            progress: Arc::clone(&progress),
         };
-        self.layer_trace = if worker.commands.send(LayerCommand::Trace(request)).is_ok() {
+        self.layer_trace = if worker.submit(request) {
             LayerTrace::Running {
                 layer,
                 cancelled,
-                progress,
+                progress: None,
             }
         } else {
             LayerTrace::Unavailable
@@ -414,23 +538,68 @@ impl ExplorerApp {
     }
 
     fn poll_layer(&mut self, context: &egui::Context) {
-        if !self.layer_trace.is_running() {
+        let LayerTrace::Running {
+            layer,
+            ref mut progress,
+            ..
+        } = self.layer_trace
+        else {
             return;
-        }
+        };
         let worker = self.layer_worker.as_ref().expect("active layer worker");
-        match worker.results.try_recv() {
-            Ok(LayerEvent::Finished(analysis)) => {
-                self.graph_view.update_layout(analysis.graph());
-                self.analysis = Some(analysis);
-                self.layer_trace = LayerTrace::Idle;
-                context.request_repaint();
-            }
-            Err(TryRecvError::Empty) => {}
-            Ok(LayerEvent::SourceUnavailable) | Err(TryRecvError::Disconnected) => {
-                self.layer_trace = LayerTrace::Unavailable;
-                context.request_repaint();
+        *progress = worker.progress();
+        loop {
+            match worker.results.try_recv() {
+                Ok((id, _)) if !self.accepts_event(id) => {}
+                Ok((
+                    _,
+                    LayerEvent::Finished {
+                        analysis,
+                        unreachable_proxy,
+                    },
+                )) => {
+                    self.unreachable_proxy =
+                        unreachable_proxy.map(|endpoint| (FailedStep::Layer(layer), endpoint));
+                    self.graph_view.update_layout(analysis.graph());
+                    self.analysis = Some(analysis);
+                    self.layer_trace = LayerTrace::Idle;
+                    context.request_repaint();
+                    return;
+                }
+                Err(TryRecvError::Empty) => return,
+                Ok((_, LayerEvent::SourceUnavailable)) | Err(TryRecvError::Disconnected) => {
+                    self.layer_trace = LayerTrace::Unavailable;
+                    context.request_repaint();
+                    return;
+                }
             }
         }
+    }
+
+    fn show_proxy_failure(&mut self, ui: &mut egui::Ui) {
+        let Some((step, endpoint)) = &self.unreachable_proxy else {
+            return;
+        };
+        let step = match step {
+            FailedStep::Cutoff => "Stichtagsermittlung".to_owned(),
+            FailedStep::History => "Historienabruf".to_owned(),
+            FailedStep::Layer(layer) => format!("Layer {layer}"),
+        };
+        let endpoint = endpoint.socket_addr();
+        let hint = if endpoint.ip().is_loopback() {
+            "Prüfe, ob der Tor-Dienst läuft."
+        } else {
+            "Prüfe, ob der Tor-Dienst läuft, im LAN erreichbar ist und den Zugriff erlaubt."
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(
+                theme::ERROR,
+                format!("{step} · SOCKS-Endpunkt {endpoint} ist nicht erreichbar. {hint}"),
+            );
+            if ui.button("Netzwerkeinstellungen öffnen").clicked() {
+                self.open_network_settings();
+            }
+        });
     }
 
     fn address_form(&mut self, ui: &mut egui::Ui) {
@@ -439,7 +608,7 @@ impl ExplorerApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let label = ui.label(egui::RichText::new("Mainnet-Adresse").strong());
-                let start_label = if self.run_provider.is_some() {
+                let start_label = if self.run.is_some() {
                     RESTART_ANALYSIS
                 } else {
                     START_ANALYSIS
@@ -484,9 +653,17 @@ impl ExplorerApp {
                     })
                     .inner;
                 if submitted {
-                    self.load_history();
+                    self.load_history(ui.ctx());
                     ui.ctx().request_repaint();
                 }
+                if self.configured_provider.is_none()
+                    && ui
+                        .link("Online-Modus in den Netzwerkeinstellungen wählen")
+                        .clicked()
+                {
+                    self.open_network_settings();
+                }
+                self.show_proxy_failure(ui);
                 match &self.history_load {
                     HistoryLoad::Idle => {}
                     HistoryLoad::Running {
@@ -496,6 +673,8 @@ impl ExplorerApp {
                     } => {
                         show_history_progress(ui, cancelled, *progress);
                     }
+                    HistoryLoad::CutoffFailed(_)
+                        if matches!(self.unreachable_proxy, Some((FailedStep::Cutoff, _))) => {}
                     HistoryLoad::CutoffFailed(status) => {
                         let message = match status {
                             HistoryStatus::Unverifiable(HistoryIssue::Cancelled)
@@ -563,10 +742,16 @@ impl ExplorerApp {
     }
 
     fn source_status(&self) -> String {
-        let provider = self
-            .run_provider
+        let label = self
+            .run
             .as_ref()
-            .unwrap_or(&self.configured_provider);
+            .map(|run| run.label.as_str())
+            .or_else(|| {
+                self.configured_provider
+                    .as_ref()
+                    .map(|provider| provider.label())
+            })
+            .unwrap_or("Kein Online-Modus aktiv");
         let cutoff = match &self.history_load {
             HistoryLoad::Running { cutoff, .. } => *cutoff,
             _ => self.analysis.as_ref().map(|analysis| analysis.cutoff()),
@@ -574,10 +759,10 @@ impl ExplorerApp {
         match cutoff {
             Some(block) => format!(
                 "{}  ·  Stichtag: Block {}",
-                provider.label(),
+                label,
                 output_format::number(block.height)
             ),
-            None => provider.label().to_owned(),
+            None => label.to_owned(),
         }
     }
 }
@@ -674,12 +859,10 @@ impl eframe::App for ExplorerApp {
                 ui.add_space(4.0);
 
                 if let Some(analysis) = &self.analysis {
-                    let explorer = self.run_provider.as_ref().and_then(|provider| {
-                        provider
-                            .example_address()
-                            .is_none()
-                            .then_some(self.preferences.block_explorer)
-                    });
+                    let explorer = self
+                        .run
+                        .as_ref()
+                        .and_then(|run| (!run.example).then_some(self.preferences.block_explorer));
                     let requested_layer = analysis_view::show(
                         ui,
                         analysis,

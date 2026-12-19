@@ -3,66 +3,70 @@ use std::{
     sync::{
         Arc,
         atomic::AtomicBool,
-        mpsc::{self, Receiver, Sender},
+        mpsc::{self, Receiver},
     },
     thread,
 };
 
-use bitcoin_genealogy_explorer::{Analysis, AnalysisStart, AnalysisStartProgress, HistoryStatus};
+use bitcoin_genealogy_explorer::{
+    Analysis, AnalysisStart, AnalysisStartProgress, HistoryStatus, esplora::TorSocksEndpoint,
+};
 use eframe::egui;
 
-use super::DataProvider;
+use super::{DataProvider, RunId};
 
 pub(super) struct HistoryJob {
+    pub(super) run: RunId,
     pub(super) request: AnalysisStart,
-    pub(super) provider: Arc<DataProvider>,
     pub(super) cancelled: Arc<AtomicBool>,
 }
 
 pub(super) enum HistoryEvent {
     Progress(AnalysisStartProgress),
-    Finished(Result<Arc<Analysis>, HistoryStatus>),
+    Finished {
+        result: Result<Arc<Analysis>, HistoryStatus>,
+        unreachable_proxy: Option<TorSocksEndpoint>,
+    },
 }
 
 pub(super) struct HistoryLoader {
-    pub(super) requests: Sender<HistoryJob>,
-    pub(super) events: Receiver<HistoryEvent>,
+    pub(super) events: Receiver<(RunId, HistoryEvent)>,
 }
 
 impl HistoryLoader {
-    pub(super) fn new(context: egui::Context) -> std::io::Result<Self> {
-        let (requests, pending) = mpsc::channel::<HistoryJob>();
+    pub(super) fn start(
+        context: egui::Context,
+        provider: Arc<DataProvider>,
+        job: HistoryJob,
+    ) -> std::io::Result<Self> {
         let (updates, events) = mpsc::channel();
         thread::Builder::new()
             .name("address-history".to_owned())
             .spawn(move || {
-                for HistoryJob {
-                    request,
-                    provider,
-                    cancelled,
-                } in pending
-                {
-                    let Ok(analysis) = catch_unwind(AssertUnwindSafe(|| {
-                        let mut history = provider.history();
-                        request.load_cancellable(&mut **history, &cancelled, |progress| {
-                            if updates.send(HistoryEvent::Progress(progress)).is_ok() {
+                provider.take_unreachable_proxy();
+                let result = catch_unwind(AssertUnwindSafe(|| {
+                    let mut history = provider.history();
+                    job.request
+                        .load_cancellable(&mut **history, &job.cancelled, |progress| {
+                            if updates
+                                .send((job.run, HistoryEvent::Progress(progress)))
+                                .is_ok()
+                            {
                                 context.request_repaint();
                             }
                         })
-                    })) else {
-                        drop(updates);
-                        context.request_repaint();
-                        return;
+                }));
+                if let Ok(analysis) = result {
+                    let event = HistoryEvent::Finished {
+                        result: analysis.map(Arc::new),
+                        unreachable_proxy: provider.take_unreachable_proxy(),
                     };
-                    if updates
-                        .send(HistoryEvent::Finished(analysis.map(Arc::new)))
-                        .is_err()
-                    {
-                        return;
-                    }
-                    context.request_repaint();
+                    drop(provider);
+                    let _ = updates.send((job.run, event));
                 }
+                drop(updates);
+                context.request_repaint();
             })?;
-        Ok(Self { requests, events })
+        Ok(Self { events })
     }
 }

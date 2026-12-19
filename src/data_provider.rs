@@ -1,12 +1,13 @@
 use std::{
     io,
     sync::{Arc, Mutex, MutexGuard},
-    time::Duration,
 };
 
 use bitcoin_genealogy_explorer::{
     AnalysisHistorySource, ChainCutoff, Source,
-    esplora::{Esplora, EsploraInputSource, HttpTransport},
+    esplora::{
+        Esplora, EsploraInputSource, HttpNetwork, HttpRoute, HttpTransport, TorSocksEndpoint,
+    },
 };
 
 use crate::{
@@ -18,70 +19,120 @@ use crate::{
 };
 
 type InputSourceFactory = dyn FnMut(ChainCutoff) -> io::Result<Box<dyn Source>> + Send;
-type CustomProviderFactory = dyn Fn(&str) -> io::Result<DataProvider>;
+type NetworkFactory = fn(HttpRoute) -> io::Result<HttpNetwork>;
+#[cfg(test)]
+type TestCustomProviderFactory = dyn Fn(&str) -> io::Result<DataProvider>;
+
+const BLOCKSTREAM_LABEL: &str = "Blockstream";
+const BLOCKSTREAM_URL: &str = "https://blockstream.info/api";
+pub(crate) const LAN_LABEL: &str = "Esplora im LAN";
 
 pub(crate) struct ProviderCatalog {
+    blockstream: ProviderId,
     presets: Vec<(ProviderId, Arc<DataProvider>)>,
-    create_custom: Box<CustomProviderFactory>,
+    create_network: NetworkFactory,
+    #[cfg(test)]
+    create_test_custom: Option<Box<TestCustomProviderFactory>>,
 }
 
 impl ProviderCatalog {
-    pub(crate) fn built_in() -> io::Result<Self> {
-        Ok(Self::new(
-            (ProviderId::new("blockstream"), DataProvider::blockstream()?),
-            [(
-                ProviderId::new("offline-example"),
-                DataProvider::offline_example(),
-            )],
-            DataProvider::custom_esplora,
-        ))
-    }
-
-    pub(crate) fn new(
-        default: (ProviderId, DataProvider),
-        additional: impl IntoIterator<Item = (ProviderId, DataProvider)>,
-        create_custom: impl Fn(&str) -> io::Result<DataProvider> + 'static,
-    ) -> Self {
+    pub(crate) fn built_in(create_network: NetworkFactory) -> Self {
         Self {
-            presets: std::iter::once(default)
-                .chain(additional)
-                .map(|(id, provider)| (id, Arc::new(provider)))
-                .collect(),
-            create_custom: Box::new(create_custom),
+            blockstream: ProviderId::new("blockstream"),
+            presets: vec![(
+                ProviderId::new("offline-example"),
+                Arc::new(DataProvider::offline_example()),
+            )],
+            create_network,
+            #[cfg(test)]
+            create_test_custom: None,
         }
     }
 
-    pub(crate) fn default_provider(&self) -> (ProviderSelection, Arc<DataProvider>) {
-        let (id, provider) = &self.presets[0];
-        (ProviderSelection::Preset(id.clone()), Arc::clone(provider))
+    #[cfg(test)]
+    pub(crate) fn new(
+        additional: impl IntoIterator<Item = (ProviderId, DataProvider)>,
+        create_custom: impl Fn(&str) -> io::Result<DataProvider> + 'static,
+    ) -> Self {
+        let mut catalog = crate::provider_catalog();
+        catalog.presets = additional
+            .into_iter()
+            .map(|(id, provider)| (id, Arc::new(provider)))
+            .collect();
+        catalog.create_test_custom = Some(Box::new(create_custom));
+        catalog
+    }
+
+    pub(crate) fn default_selection(&self) -> ProviderSelection {
+        ProviderSelection::Preset(self.blockstream.clone())
     }
 
     pub(crate) fn presets(&self) -> impl Iterator<Item = ProviderPreset> + '_ {
-        self.presets.iter().map(|(id, provider)| ProviderPreset {
+        std::iter::once(ProviderPreset {
+            id: self.blockstream.clone(),
+            label: BLOCKSTREAM_LABEL.to_owned(),
+            endpoint: Some(BLOCKSTREAM_URL.to_owned()),
+            offline: false,
+        })
+        .chain(self.presets.iter().map(|(id, provider)| ProviderPreset {
             id: id.clone(),
             label: provider.label.clone(),
             endpoint: provider.online_endpoint.clone(),
-        })
+            offline: provider.online_endpoint.is_none(),
+        }))
+    }
+
+    pub(crate) fn network(&self, route: HttpRoute) -> Result<HttpNetwork, ProviderSelectionError> {
+        (self.create_network)(route).map_err(|_| ProviderSelectionError::Unavailable)
     }
 
     pub(crate) fn resolve(
         &self,
         settings: &ProviderSettings,
-    ) -> Result<Arc<DataProvider>, ProviderSelectionError> {
-        match &settings.selection {
-            ProviderSelection::Preset(id) => self
+        network: Option<&HttpNetwork>,
+    ) -> Result<Option<Arc<DataProvider>>, ProviderSelectionError> {
+        if let ProviderSelection::Preset(id) = &settings.selection
+            && *id != self.blockstream
+        {
+            return self
                 .presets
                 .iter()
                 .find(|(preset, _)| preset == id)
-                .map(|(_, provider)| Arc::clone(provider))
-                .ok_or(ProviderSelectionError::Unavailable),
-            ProviderSelection::CustomEsplora => (self.create_custom)(&settings.custom_esplora_url)
-                .map(Arc::new)
+                .map(|(_, provider)| Some(Arc::clone(provider)))
+                .ok_or(ProviderSelectionError::Unavailable);
+        }
+
+        #[cfg(test)]
+        if network.is_none()
+            && settings.selection == ProviderSelection::CustomEsplora
+            && let Some(create_custom) = &self.create_test_custom
+        {
+            return create_custom(&settings.custom_esplora_url)
+                .map(|provider| Some(Arc::new(provider)))
                 .map_err(|error| match error.kind() {
                     io::ErrorKind::InvalidInput => ProviderSelectionError::InvalidCustomUrl,
                     _ => ProviderSelectionError::Unavailable,
-                }),
+                });
         }
+
+        let Some(network) = network else {
+            return Ok(None);
+        };
+        let custom = settings.selection == ProviderSelection::CustomEsplora;
+        let route = network.route();
+        let (label, api) = match (route, custom) {
+            (Some(HttpRoute::Lan(endpoint)), _) => (LAN_LABEL, endpoint.as_str()),
+            (_, true) => (CUSTOM_ESPLORA_LABEL, settings.custom_esplora_url.trim()),
+            (_, false) => (BLOCKSTREAM_LABEL, BLOCKSTREAM_URL),
+        };
+        let transport = network.esplora(api).map_err(|error| match error.kind() {
+            io::ErrorKind::InvalidInput => match route {
+                Some(HttpRoute::Tor(_)) => ProviderSelectionError::InternalTorApi,
+                _ => ProviderSelectionError::InvalidCustomUrl,
+            },
+            _ => ProviderSelectionError::Unavailable,
+        })?;
+        Ok(Some(Arc::new(DataProvider::esplora(label, transport))))
     }
 }
 
@@ -91,17 +142,11 @@ pub(crate) struct DataProvider {
     example_address: Option<&'static str>,
     history: Mutex<Box<dyn AnalysisHistorySource + Send>>,
     inputs: Mutex<Box<InputSourceFactory>>,
+    http: Option<HttpTransport>,
 }
 
 impl DataProvider {
     pub(crate) const OFFLINE_LABEL: &str = "Offline-Beispieldaten";
-    const BLOCKSTREAM_LABEL: &str = "Blockstream";
-    const BLOCKSTREAM_URL: &str = "https://blockstream.info/api/";
-
-    pub(crate) fn blockstream() -> io::Result<Self> {
-        Self::esplora(Self::BLOCKSTREAM_LABEL, Self::BLOCKSTREAM_URL)
-    }
-
     pub(crate) fn offline_example() -> Self {
         Self::new(Self::OFFLINE_LABEL, None, ExampleSource::default(), |_| {
             Ok(Box::new(ExampleSource::default()))
@@ -109,8 +154,16 @@ impl DataProvider {
         .with_example_address(example::ADDRESS)
     }
 
+    #[cfg(test)]
     pub(crate) fn custom_esplora(endpoint: &str) -> io::Result<Self> {
-        Self::esplora(CUSTOM_ESPLORA_LABEL, endpoint)
+        HttpTransport::new(endpoint.trim(), std::time::Duration::from_secs(15))
+            .map(|transport| Self::esplora(CUSTOM_ESPLORA_LABEL, transport))
+    }
+
+    pub(crate) fn take_unreachable_proxy(&self) -> Option<TorSocksEndpoint> {
+        self.http
+            .as_ref()
+            .and_then(HttpTransport::take_unreachable_proxy)
     }
 
     pub(crate) fn label(&self) -> &str {
@@ -145,6 +198,7 @@ impl DataProvider {
             example_address: None,
             history: Mutex::new(Box::new(history)),
             inputs: Mutex::new(Box::new(inputs)),
+            http: None,
         }
     }
 
@@ -153,15 +207,21 @@ impl DataProvider {
         self
     }
 
-    fn esplora(label: &str, endpoint: &str) -> io::Result<Self> {
-        const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-        let transport = HttpTransport::new(endpoint.trim(), REQUEST_TIMEOUT)?;
+    fn esplora(label: &str, transport: HttpTransport) -> Self {
         let endpoint = transport.base_url().trim_end_matches('/').to_owned();
-        Ok(Self::new(
+        let source_transport = transport.clone();
+        let mut provider = Self::new(
             label,
             Some(endpoint),
             Esplora::new(transport.clone()),
-            move |cutoff| Ok(Box::new(EsploraInputSource::new(transport.clone(), cutoff))),
-        ))
+            move |cutoff| {
+                Ok(Box::new(EsploraInputSource::new(
+                    source_transport.clone(),
+                    cutoff,
+                )))
+            },
+        );
+        provider.http = Some(transport);
+        provider
     }
 }

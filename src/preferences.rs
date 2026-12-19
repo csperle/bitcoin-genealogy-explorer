@@ -1,3 +1,5 @@
+use bitcoin_genealogy_explorer::esplora::HttpRoute;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ProviderId(String);
 
@@ -19,11 +21,16 @@ pub(crate) struct ProviderPreset {
     pub(crate) id: ProviderId,
     pub(crate) label: String,
     pub(crate) endpoint: Option<String>,
+    pub(crate) offline: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ProviderSelectionError {
     InvalidCustomUrl,
+    InternalTorApi,
+    InvalidLanApi,
+    InvalidSocks,
+    NetworkBusy,
     Unavailable,
 }
 
@@ -53,6 +60,7 @@ pub(crate) struct ProviderSettings {
 pub(crate) struct AppSettings {
     pub(crate) provider: ProviderSettings,
     pub(crate) block_explorer: BlockExplorer,
+    pub(crate) route: Option<HttpRoute>,
 }
 
 impl AppSettings {
@@ -63,6 +71,7 @@ impl AppSettings {
                 custom_esplora_url: String::new(),
             },
             block_explorer: BlockExplorer::default(),
+            route: None,
         }
     }
 }
