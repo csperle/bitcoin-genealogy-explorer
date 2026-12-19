@@ -82,4 +82,4 @@ Am 15. Dezember 2026 lief die Desktop-App unter Xvfb mit [Blockstreams Mainnet-A
 
 ## Nächste Schritte
 
-- Für umfangreichere Läufe die Bedienbarkeit grösserer Graphen und die [Abrufgrenzen von Blockstream](DECISIONS.md#adresshistorie-und-esplora-transport) prüfen. Das Verhalten bei [historischen TXID-Duplikaten auf einer Seitengrenze](DECISIONS.md#esplora-input-auflösung) ist ein eigener Prüffall.
+- Der [Umsetzungsplan für den optionalen Tor-Modus](TOR-PLAN.md) beschreibt Netzwerktransport, Browser-Warnhinweis und Abnahme.
