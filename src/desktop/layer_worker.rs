@@ -14,7 +14,8 @@ use bitcoin_genealogy_explorer::{
 };
 use eframe::egui;
 
-use super::{DataProvider, RunId};
+use super::run_types::RunId;
+use crate::data_provider::DataProvider;
 
 const PROGRESS_REPAINT_DELAY: Duration = Duration::from_millis(50);
 

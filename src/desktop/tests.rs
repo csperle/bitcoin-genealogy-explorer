@@ -152,7 +152,7 @@ fn single_source(
 const WORKER_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn request_history(app: &mut Harness<'_, ExplorerApp>) {
-    let button = if app.state().run.is_some() {
+    let button = if app.state().session.run.is_some() {
         RESTART_ANALYSIS
     } else {
         START_ANALYSIS
@@ -172,7 +172,7 @@ fn submit_history(app: &mut Harness<'_, ExplorerApp>) {
 
 fn wait_for_history(app: &mut Harness<'_, ExplorerApp>) {
     let deadline = Instant::now() + WORKER_TIMEOUT;
-    while app.state().history_load.is_running() {
+    while app.state().session.history_load.is_running() {
         assert!(Instant::now() < deadline, "history request did not finish");
         thread::yield_now();
         app.step();
@@ -182,7 +182,10 @@ fn wait_for_history(app: &mut Harness<'_, ExplorerApp>) {
 
 fn finish_history(app: &mut Harness<'_, ExplorerApp>) {
     wait_for_history(app);
-    assert!(matches!(app.state().history_load, HistoryLoad::Idle));
+    assert!(matches!(
+        app.state().session.history_load,
+        HistoryLoad::Idle
+    ));
 }
 
 fn load_history(app: &mut Harness<'_, ExplorerApp>) {
@@ -197,12 +200,12 @@ fn submit_layer(app: &mut Harness<'_, ExplorerApp>, label: &str) {
 
 fn finish_layer(app: &mut Harness<'_, ExplorerApp>) {
     let deadline = Instant::now() + WORKER_TIMEOUT;
-    while app.state().layer_trace.is_running() {
+    while app.state().session.layer_trace.is_running() {
         assert!(Instant::now() < deadline, "layer request did not finish");
         thread::yield_now();
         app.step();
     }
-    assert!(matches!(app.state().layer_trace, LayerTrace::Idle));
+    assert!(matches!(app.state().session.layer_trace, LayerTrace::Idle));
     app.run();
 }
 
@@ -287,7 +290,7 @@ fn assert_summary(app: &Harness<'_, ExplorerApp>, label: &str, value: &str) {
 }
 
 fn analysis(app: &ExplorerApp) -> &Analysis {
-    app.analysis.as_ref().unwrap()
+    app.session.analysis.as_ref().unwrap()
 }
 
 fn paints(app: &Harness<'_, ExplorerApp>, label: &str) -> bool {

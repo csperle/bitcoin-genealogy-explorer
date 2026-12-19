@@ -1,3 +1,7 @@
+#[path = "../../../tests/support/socks.rs"]
+mod socks;
+use socks::read_named_socks_target;
+
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
@@ -161,7 +165,7 @@ fn private_lan_listener_supports_both_routes() {
         Ok(ip) => {
             let address = ip.parse().expect("numeric ESPLORA_TEST_LAN_IP");
             assert!(
-                is_private_lan(address),
+                route::is_private_lan(address),
                 "ESPLORA_TEST_LAN_IP must be private"
             );
             address
@@ -178,7 +182,7 @@ fn private_lan_listener_supports_both_routes() {
             }
         }
     };
-    if !is_private_lan(ip) {
+    if !route::is_private_lan(ip) {
         eprintln!("No private LAN address detected: {ip}");
         return;
     }
@@ -561,20 +565,6 @@ fn socks_handshake(stream: &mut TcpStream, port: u16) {
 
 fn read_socks_target(stream: &mut TcpStream, port: u16) {
     read_named_socks_target(stream, API_HOST, port);
-}
-
-fn read_named_socks_target(stream: &mut TcpStream, hostname: &str, port: u16) {
-    let mut greeting = [0; 3];
-    stream.read_exact(&mut greeting).unwrap();
-    assert_eq!(greeting, [5, 1, 0]);
-    stream.write_all(&[5, 0]).unwrap();
-    let mut header = [0; 5];
-    stream.read_exact(&mut header).unwrap();
-    assert_eq!(header, [5, 1, 0, 3, hostname.len() as u8]);
-    let mut target = vec![0; hostname.len() + 2];
-    stream.read_exact(&mut target).unwrap();
-    assert_eq!(&target[..hostname.len()], hostname.as_bytes());
-    assert_eq!(&target[hostname.len()..], &port.to_be_bytes());
 }
 
 fn request_line(mut stream: &TcpStream) -> String {

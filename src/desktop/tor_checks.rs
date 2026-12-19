@@ -7,7 +7,7 @@ use std::{
 use bitcoin_genealogy_explorer::esplora::{TorCheckOutcome, TorCheckReport, TorSocksEndpoint};
 use eframe::egui;
 
-use super::RouteId;
+use super::run_types::RouteId;
 
 #[derive(Clone, Copy)]
 pub(super) enum CheckStatus {

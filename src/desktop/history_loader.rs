@@ -13,7 +13,8 @@ use bitcoin_genealogy_explorer::{
 };
 use eframe::egui;
 
-use super::{DataProvider, RunId};
+use super::run_types::RunId;
+use crate::data_provider::DataProvider;
 
 pub(super) struct HistoryJob {
     pub(super) run: RunId,

@@ -1,6 +1,34 @@
 use super::*;
 
 #[test]
+fn switching_graph_selection_updates_both_nodes_in_the_click_frame() {
+    let mut app = example_harness();
+    app.get_by_role_and_label(Role::Button, ROOT_A).click();
+    app.run();
+    assert_eq!(
+        app.get_by_role_and_label(Role::Button, ROOT_A)
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+
+    app.get_by_role_and_label(Role::Button, ROOT_B).click();
+    app.step();
+    for (label, expected) in [
+        (ROOT_A, egui::accesskit::Toggled::False),
+        (ROOT_B, egui::accesskit::Toggled::True),
+    ] {
+        assert_eq!(
+            app.get_by_role_and_label(Role::Button, label)
+                .accesskit_node()
+                .toggled(),
+            Some(expected),
+            "unexpected selection state for {label}"
+        );
+    }
+}
+
+#[test]
 fn graph_search_aligns_with_the_toolbar_and_opens_a_single_hit_with_enter() {
     let mut app = example_harness();
     for size in [

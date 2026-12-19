@@ -94,7 +94,7 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
         .width();
     assert!(zoomed > initial_width);
 
-    assert!(app.state().layer_trace.is_running());
+    assert!(app.state().session.layer_trace.is_running());
     app.get_by_role_and_label(Role::Button, "Abbrechen").click();
     app.step();
     finish_layer(&mut app);
@@ -102,6 +102,7 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
 
     let progress = app
         .state()
+        .session
         .layer_worker
         .as_ref()
         .unwrap()

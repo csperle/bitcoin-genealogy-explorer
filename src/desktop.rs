@@ -2,12 +2,10 @@ use std::collections::HashSet;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
-    mpsc::TryRecvError,
 };
 
 use bitcoin_genealogy_explorer::{
-    Analysis, AnalysisStart, AnalysisStartProgress, ChainCutoff, HistoryIssue, HistoryProgress,
-    HistoryStatus, MainnetAddressError,
+    AnalysisStart, HistoryIssue, HistoryProgress, HistoryStatus, MainnetAddressError,
     esplora::{HttpNetwork, HttpRoute, TorSocksEndpoint},
 };
 use eframe::egui;
@@ -17,6 +15,7 @@ use crate::{
     preferences::{AppSettings, BlockExplorer, ProviderSelectionError},
 };
 
+mod analysis_run;
 mod analysis_statistics;
 mod analysis_view;
 mod block_explorer;
@@ -29,10 +28,12 @@ mod graph_search;
 mod graph_view;
 mod history_loader;
 mod layer_worker;
+mod network_settings;
 mod output_details;
 mod output_format;
 mod privacy_notice;
 mod restart_notice;
+mod run_types;
 mod settings;
 mod status_bar;
 mod theme;
@@ -41,10 +42,16 @@ mod tor_checks;
 #[cfg(test)]
 mod tests;
 
+use analysis_run::{AnalysisSession, Completion, HistoryLoad};
+#[cfg(test)]
+use bitcoin_genealogy_explorer::{Analysis, ChainCutoff};
 pub(crate) use display_time::DisplayTimeZone;
 use graph_view::GraphView;
-use history_loader::{HistoryEvent, HistoryJob, HistoryLoader};
-use layer_worker::{LayerEvent, LayerRequest, LayerTrace, LayerWorker};
+#[cfg(test)]
+use history_loader::HistoryEvent;
+#[cfg(test)]
+use layer_worker::{LayerEvent, LayerTrace};
+use run_types::{FailedStep, RouteId};
 
 pub(crate) const APP_TITLE: &str = "Bitcoin Genealogy Explorer";
 pub(crate) const DEFAULT_WINDOW_SIZE: [f32; 2] = [1242.0, 720.0];
@@ -75,40 +82,10 @@ fn load_icon_texture(
     )
 }
 
-enum HistoryLoad {
-    Idle,
-    Running {
-        cancelled: Arc<AtomicBool>,
-        cutoff: Option<ChainCutoff>,
-        progress: Option<HistoryProgress>,
-    },
-    CutoffFailed(HistoryStatus),
-    Unavailable,
-}
-
-impl HistoryLoad {
-    fn is_running(&self) -> bool {
-        matches!(self, Self::Running { .. })
-    }
-
-    fn can_start(&self) -> bool {
-        matches!(self, Self::Idle | Self::CutoffFailed(_))
-    }
-}
-
 #[derive(Clone, Copy)]
 enum StartConfirmation {
     ReplaceAnalysis,
     OnlinePrivacy,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct RouteId(u64);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct RunId {
-    sequence: u64,
-    route: Option<RouteId>,
 }
 
 struct PendingStart {
@@ -118,45 +95,25 @@ struct PendingStart {
     confirmation: StartConfirmation,
 }
 
-struct AnalysisRun {
-    id: RunId,
-    label: String,
-    example: bool,
-}
-
-enum FailedStep {
-    Cutoff,
-    History,
-    Layer(usize),
-    TorCheck,
-}
-
 pub(crate) struct ExplorerApp {
     providers: ProviderCatalog,
     configured_provider: Option<Arc<DataProvider>>,
     network: Option<HttpNetwork>,
     tor_checks: tor_checks::TorChecks,
-    route_id: RouteId,
-    next_run: u64,
+    session: AnalysisSession,
     unreachable_proxy: Option<(FailedStep, TorSocksEndpoint)>,
     preferences: AppSettings,
     time_zone: DisplayTimeZone,
     settings_dialog: Option<settings::Dialog>,
     browser: browser::Browser,
-    run: Option<AnalysisRun>,
     acknowledged_endpoints: HashSet<(String, bool)>,
     pending_start: Option<PendingStart>,
     title_icon: egui::TextureHandle,
     welcome_icon: egui::TextureHandle,
     address: String,
-    analysis: Option<Arc<Analysis>>,
     address_error: Option<MainnetAddressError>,
     graph_view: GraphView,
     statistics_open: bool,
-    history_loader: Option<HistoryLoader>,
-    history_load: HistoryLoad,
-    layer_worker: Option<LayerWorker>,
-    layer_trace: LayerTrace,
 }
 
 #[derive(Clone, Copy)]
@@ -185,67 +142,33 @@ impl ExplorerApp {
             configured_provider,
             network,
             tor_checks: tor_checks::TorChecks::default(),
-            route_id: RouteId(0),
-            next_run: 0,
+            session: AnalysisSession::default(),
             unreachable_proxy: None,
             preferences,
             time_zone,
             settings_dialog: None,
             browser: browser::Browser::default(),
-            run: None,
             acknowledged_endpoints: HashSet::new(),
             pending_start: None,
             title_icon: load_icon_texture(context, "title_icon", icon),
             welcome_icon: load_icon_texture(context, "welcome_icon", app_icon()),
-            analysis: None,
             address_error: None,
             graph_view: GraphView::default(),
             statistics_open: false,
-            history_loader: None,
-            history_load: HistoryLoad::Idle,
-            layer_worker: None,
-            layer_trace: LayerTrace::Idle,
         }
     }
 
     fn network_busy(&self) -> bool {
-        self.history_load.is_running()
-            || self.layer_trace.is_running()
-            || self.pending_start.is_some()
-            || self.tor_checks.is_running()
+        self.session.busy() || self.pending_start.is_some() || self.tor_checks.is_running()
     }
 
     fn can_load_history(&self) -> bool {
-        self.history_load.can_start()
+        self.session.history_load.can_start()
             && !self.network_busy()
             && self.settings_dialog.is_none()
             && !self.browser.is_pending()
             && self.configured_provider.is_some()
             && !self.tor_analysis_blocked()
-    }
-
-    fn tor_endpoint(&self) -> Option<TorSocksEndpoint> {
-        match self.preferences.route {
-            Some(HttpRoute::Tor(endpoint)) => Some(endpoint),
-            _ => None,
-        }
-    }
-
-    fn tor_analysis_blocked(&self) -> bool {
-        self.tor_endpoint()
-            .is_some_and(|endpoint| self.tor_checks.is_blocked(endpoint))
-    }
-
-    fn allows_fetch(&self, route: Option<RouteId>) -> bool {
-        self.route_is_current(route) && (route.is_none() || !self.tor_analysis_blocked())
-    }
-
-    fn route_is_current(&self, route: Option<RouteId>) -> bool {
-        route.is_none_or(|route| route == self.route_id)
-    }
-
-    fn accepts_event(&self, id: RunId) -> bool {
-        self.route_is_current(id.route) && self.run.as_ref().is_some_and(|run| run.id == id)
     }
 
     fn load_history(&mut self, context: &egui::Context) {
@@ -265,14 +188,14 @@ impl ExplorerApp {
                 .as_ref()
                 .expect("configured provider"),
         );
-        let route = provider.online_endpoint().map(|_| self.route_id);
+        let route = provider.online_endpoint().map(|_| self.session.route_id);
         let pending = PendingStart {
             request,
             provider,
             route,
             confirmation: StartConfirmation::ReplaceAnalysis,
         };
-        if self.analysis.is_some() {
+        if self.session.analysis.is_some() {
             self.pending_start = Some(pending);
         } else {
             self.start_with_privacy_notice(pending, context);
@@ -371,259 +294,46 @@ impl ExplorerApp {
         ui.ctx().request_repaint();
     }
 
-    fn start_tor_check(&mut self, context: &egui::Context) {
-        if self.network_busy() {
-            return;
-        }
-        if let (Some(endpoint), Some(network)) = (self.tor_endpoint(), self.network.clone()) {
-            if matches!(self.unreachable_proxy, Some((FailedStep::TorCheck, _))) {
-                self.unreachable_proxy = None;
-            }
-            self.tor_checks.start(
-                self.route_id,
-                endpoint,
-                move || network.check_tor(),
-                context.clone(),
-            );
-        }
-    }
-
-    fn apply_settings(&mut self, mut draft: AppSettings) -> Result<(), ProviderSelectionError> {
-        draft.normalize_provider(&self.preferences)?;
-        let route_changed = draft.route != self.preferences.route;
-        if route_changed && self.network_busy() {
-            return Err(ProviderSelectionError::NetworkBusy);
-        }
-        let replace_network = route_changed || (draft.route.is_some() && self.network.is_none());
-        let new_network = if replace_network {
-            draft
-                .route
-                .clone()
-                .map(|route| self.providers.network(route))
-                .transpose()?
-        } else {
-            None
-        };
-        let network = if replace_network {
-            new_network.as_ref()
-        } else {
-            self.network.as_ref()
-        };
-        let provider_changed = draft.provider != self.preferences.provider;
-        if replace_network || provider_changed {
-            let provider = self.providers.resolve(&draft.provider, network)?;
-            if draft.uses_custom_esplora()
-                && let Some(endpoint) = provider.online_endpoint()
-            {
-                draft.provider.custom_esplora_url = endpoint.to_owned();
-            }
-            if provider_changed && let Some(address) = provider.example_address() {
-                self.address = address.to_owned();
-                self.address_error = None;
-            }
-            self.configured_provider = Some(provider);
-        }
-
-        if replace_network {
-            self.network = new_network;
-        }
-        if route_changed {
-            self.route_id.0 += 1;
-            self.unreachable_proxy = None;
-            if self.run.as_ref().is_some_and(|run| run.id.route.is_some()) {
-                self.history_loader = None;
-                self.layer_worker = None;
-                if self.analysis.is_some() {
-                    self.layer_trace = LayerTrace::RouteChanged;
-                }
-                if matches!(self.history_load, HistoryLoad::CutoffFailed(_)) {
-                    self.history_load = HistoryLoad::Idle;
-                }
-            }
-        }
-        self.preferences = draft;
-        Ok(())
-    }
-
     fn start_history(&mut self, pending: PendingStart, context: &egui::Context) {
-        let PendingStart {
-            request,
-            provider,
-            route,
-            ..
-        } = pending;
-        if !self.allows_fetch(route) || self.network_busy() || !self.history_load.can_start() {
-            return;
-        }
-        let id = RunId {
-            sequence: self.next_run,
-            route,
-        };
-        self.next_run += 1;
-        self.unreachable_proxy = None;
-        self.analysis = None;
-        self.graph_view.reset_analysis();
-        self.statistics_open = false;
-        self.layer_worker = LayerWorker::new(context.clone(), Arc::clone(&provider)).ok();
-        self.layer_trace = if self.layer_worker.is_some() {
-            LayerTrace::Idle
-        } else {
-            LayerTrace::Unavailable
-        };
-        let cancelled = Arc::new(AtomicBool::new(false));
-        self.run = Some(AnalysisRun {
-            id,
-            label: provider.label().to_owned(),
-            example: provider.example_address().is_some(),
-        });
-        let job = HistoryJob {
-            run: id,
-            request,
-            cancelled: Arc::clone(&cancelled),
-        };
-        self.history_loader = HistoryLoader::start(context.clone(), provider, job).ok();
-        self.history_load = if self.history_loader.is_some() {
-            HistoryLoad::Running {
-                cancelled,
-                cutoff: None,
-                progress: None,
-            }
-        } else {
-            HistoryLoad::Unavailable
-        };
-    }
-
-    fn poll_history(&mut self, context: &egui::Context) {
-        if !self.history_load.is_running() {
-            return;
-        }
-        let loader = self.history_loader.as_ref().expect("active history worker");
-        loop {
-            match loader.events.try_recv() {
-                Ok((id, event)) if self.accepts_event(id) => match event {
-                    HistoryEvent::Progress(update) => {
-                        let HistoryLoad::Running {
-                            cutoff, progress, ..
-                        } = &mut self.history_load
-                        else {
-                            unreachable!("active history worker");
-                        };
-                        match update {
-                            AnalysisStartProgress::CutoffResolved(block) => *cutoff = Some(block),
-                            AnalysisStartProgress::History(update) => *progress = Some(update),
-                        }
-                    }
-                    HistoryEvent::Finished {
-                        result,
-                        unreachable_proxy,
-                    } => {
-                        let step = if result.is_ok() {
-                            FailedStep::History
-                        } else {
-                            FailedStep::Cutoff
-                        };
-                        self.unreachable_proxy = unreachable_proxy.map(|endpoint| (step, endpoint));
-                        self.history_load = match result {
-                            Ok(analysis) => {
-                                self.graph_view.update_layout(analysis.graph());
-                                self.analysis = Some(analysis);
-                                HistoryLoad::Idle
-                            }
-                            Err(status) => HistoryLoad::CutoffFailed(status),
-                        };
-                        context.request_repaint();
-                        return;
-                    }
-                },
-                Ok(_) => {}
-                Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => {
-                    self.history_load = HistoryLoad::Unavailable;
-                    context.request_repaint();
-                    return;
-                }
-            }
-        }
-    }
-
-    fn trace_layer(&mut self, layer: usize) {
-        if !matches!(self.layer_trace, LayerTrace::Idle)
-            || self.network_busy()
-            || self.settings_dialog.is_some()
+        if self.network_busy()
+            || !self.session.start(
+                pending.request,
+                pending.provider,
+                pending.route,
+                self.tor_analysis_blocked(),
+                context,
+            )
         {
             return;
         }
-        let Some(run) = self
-            .run
-            .as_ref()
-            .filter(|run| self.allows_fetch(run.id.route))
-        else {
-            return;
-        };
-        let Some(analysis) = self
-            .analysis
-            .as_ref()
-            .filter(|analysis| analysis.can_trace())
-        else {
-            return;
-        };
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let worker = self.layer_worker.as_ref().expect("idle layer worker");
         self.unreachable_proxy = None;
-        let request = LayerRequest {
-            run: run.id,
-            analysis: Arc::clone(analysis),
-            layer,
-            cancelled: Arc::clone(&cancelled),
-        };
-        self.layer_trace = if worker.submit(request) {
-            LayerTrace::Running {
-                layer,
-                cancelled,
-                progress: None,
-            }
-        } else {
-            LayerTrace::Unavailable
-        };
+        self.graph_view.reset_analysis();
+        self.statistics_open = false;
     }
 
-    fn poll_layer(&mut self, context: &egui::Context) {
-        let LayerTrace::Running {
-            layer,
-            ref mut progress,
-            ..
-        } = self.layer_trace
-        else {
+    fn layer_blocked(&self) -> bool {
+        self.pending_start.is_some()
+            || self.tor_checks.is_running()
+            || self.settings_dialog.is_some()
+    }
+
+    fn trace_layer(&mut self, layer: usize) {
+        if !self.layer_blocked() && self.session.trace_layer(layer, self.tor_analysis_blocked()) {
+            self.unreachable_proxy = None;
+        }
+    }
+
+    fn poll_analysis(&mut self, context: &egui::Context) {
+        let Some(completion) = self.session.poll() else {
             return;
         };
-        let worker = self.layer_worker.as_ref().expect("active layer worker");
-        *progress = worker.progress();
-        loop {
-            match worker.results.try_recv() {
-                Ok((id, _)) if !self.accepts_event(id) => {}
-                Ok((
-                    _,
-                    LayerEvent::Finished {
-                        analysis,
-                        unreachable_proxy,
-                    },
-                )) => {
-                    self.unreachable_proxy =
-                        unreachable_proxy.map(|endpoint| (FailedStep::Layer(layer), endpoint));
-                    self.graph_view.update_layout(analysis.graph());
-                    self.analysis = Some(analysis);
-                    self.layer_trace = LayerTrace::Idle;
-                    context.request_repaint();
-                    return;
-                }
-                Err(TryRecvError::Empty) => return,
-                Ok((_, LayerEvent::SourceUnavailable)) | Err(TryRecvError::Disconnected) => {
-                    self.layer_trace = LayerTrace::Unavailable;
-                    context.request_repaint();
-                    return;
-                }
+        if let Completion::Finished(step, proxy) = completion {
+            self.unreachable_proxy = proxy.map(|endpoint| (step, endpoint));
+            if let Some(analysis) = &self.session.analysis {
+                self.graph_view.update_layout(analysis.graph());
             }
         }
+        context.request_repaint();
     }
 
     fn show_proxy_failure(&mut self, ui: &mut egui::Ui) {
@@ -659,7 +369,7 @@ impl ExplorerApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let label = ui.label(egui::RichText::new("Mainnet-Adresse").strong());
-                let start_label = if self.run.is_some() {
+                let start_label = if self.session.run.is_some() {
                     RESTART_ANALYSIS
                 } else {
                     START_ANALYSIS
@@ -715,7 +425,7 @@ impl ExplorerApp {
                     self.open_settings();
                 }
                 self.show_proxy_failure(ui);
-                match &self.history_load {
+                match &self.session.history_load {
                     HistoryLoad::Idle => {}
                     HistoryLoad::Running {
                         cancelled,
@@ -794,6 +504,7 @@ impl ExplorerApp {
 
     fn source_status(&self) -> String {
         let label = self
+            .session
             .run
             .as_ref()
             .map(|run| run.label.as_str())
@@ -803,9 +514,13 @@ impl ExplorerApp {
                     .map(|provider| provider.label())
             })
             .unwrap_or("Kein Datenanbieter verfügbar");
-        let cutoff = match &self.history_load {
+        let cutoff = match &self.session.history_load {
             HistoryLoad::Running { cutoff, .. } => *cutoff,
-            _ => self.analysis.as_ref().map(|analysis| analysis.cutoff()),
+            _ => self
+                .session
+                .analysis
+                .as_ref()
+                .map(|analysis| analysis.cutoff()),
         };
         match cutoff {
             Some(block) => format!(
@@ -874,18 +589,13 @@ fn show_history_progress(
 impl eframe::App for ExplorerApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         theme::apply(ui);
-        self.poll_history(ui.ctx());
-        self.poll_layer(ui.ctx());
-        if let Some(report) = self.tor_checks.poll(self.route_id)
+        self.poll_analysis(ui.ctx());
+        if let Some(report) = self.tor_checks.poll(self.session.route_id)
             && let Some(endpoint) = report.unreachable_proxy
         {
             self.unreachable_proxy = Some((FailedStep::TorCheck, endpoint));
         }
-        if self.uses_tor()
-            && (self.history_load.is_running()
-                || self.layer_trace.is_running()
-                || self.tor_checks.is_running())
-        {
+        if self.uses_tor() && (self.session.busy() || self.tor_checks.is_running()) {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(50));
         }
@@ -944,22 +654,19 @@ impl eframe::App for ExplorerApp {
                 self.address_form(ui);
                 ui.add_space(4.0);
 
-                if let Some(analysis) = &self.analysis {
-                    let explorer = self
-                        .run
-                        .as_ref()
-                        .and_then(|run| (!run.example).then_some(self.preferences.block_explorer));
-                    let can_fetch = !self.network_busy()
-                        && self
-                            .run
-                            .as_ref()
-                            .is_some_and(|run| self.allows_fetch(run.id.route));
+                if let Some(analysis) = &self.session.analysis {
+                    let explorer =
+                        self.session.run.as_ref().and_then(|run| {
+                            (!run.example).then_some(self.preferences.block_explorer)
+                        });
+                    let can_fetch = !self.layer_blocked()
+                        && self.session.can_trace(self.tor_analysis_blocked());
                     let (requested_layer, browser_link) = analysis_view::show(
                         ui,
                         analysis,
                         self.address.trim(),
                         &mut self.graph_view,
-                        &self.layer_trace,
+                        &self.session.layer_trace,
                         &mut self.statistics_open,
                         DisplayOptions {
                             explorer,
@@ -974,8 +681,8 @@ impl eframe::App for ExplorerApp {
                         self.trace_layer(layer);
                         ui.ctx().request_repaint();
                     }
-                } else if self.history_load.is_running()
-                    || matches!(self.history_load, HistoryLoad::CutoffFailed(_))
+                } else if self.session.history_load.is_running()
+                    || matches!(self.session.history_load, HistoryLoad::CutoffFailed(_))
                 {
                     theme::panel(theme::CANVAS).show(ui, |ui| {
                         ui.set_min_size(ui.available_size());

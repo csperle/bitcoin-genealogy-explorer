@@ -95,8 +95,11 @@ fn starts_with_direct_blockstream_and_loads_examples_offline() {
         Some(endpoint)
     );
     assert!(app.state().address.is_empty());
-    assert!(app.state().analysis.is_none());
-    assert!(matches!(app.state().history_load, HistoryLoad::Idle));
+    assert!(app.state().session.analysis.is_none());
+    assert!(matches!(
+        app.state().session.history_load,
+        HistoryLoad::Idle
+    ));
 
     app.get_by_role_and_label(Role::Button, settings::TITLE)
         .click();
@@ -124,7 +127,7 @@ fn starts_with_direct_blockstream_and_loads_examples_offline() {
     select_provider(&mut app, DataProvider::OFFLINE_LABEL);
     assert_eq!(app.state().address, example::ADDRESS);
     assert!(app.query_by_label("Ungültige Bitcoin-Adresse.").is_none());
-    assert!(app.state().analysis.is_none());
+    assert!(app.state().session.analysis.is_none());
     load_history(&mut app);
     app.get_by_label(ROOT_A);
     app.get_by_label(ROOT_B);
@@ -134,7 +137,10 @@ fn starts_with_direct_blockstream_and_loads_examples_offline() {
     app.run();
     app.get_by_label(privacy_notice::TITLE);
     app.get_by_label(endpoint);
-    assert!(matches!(app.state().history_load, HistoryLoad::Idle));
+    assert!(matches!(
+        app.state().session.history_load,
+        HistoryLoad::Idle
+    ));
 }
 
 #[test]

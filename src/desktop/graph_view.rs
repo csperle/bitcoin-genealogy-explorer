@@ -3,7 +3,7 @@ use eframe::egui::{
     pos2, vec2,
 };
 
-use bitcoin_genealogy_explorer::{Analysis, Ancestry, Inspection, Node, PathStatistics};
+use bitcoin_genealogy_explorer::{Analysis, Ancestry, PathStatistics};
 
 use super::{
     DisplayOptions, analysis_statistics, browser::Link, display_time::DisplayTimeZone,
@@ -21,7 +21,17 @@ const VIEWPORT_BUTTON_GAP: f32 = 4.0;
 const MINIMAP_TOGGLE: &str = "Minimap anzeigen";
 const TRANSACTION_GROUP_TOGGLE: &str = "Nach Transaktion gruppieren";
 const SHARED_ANCESTOR_TOGGLE: &str = "Gemeinsame Vorfahren hervorheben";
-const SHARED_ANCESTOR_LABEL: &str = "Gemeinsamer Vorfahr";
+
+mod graph_camera;
+mod graph_node_label;
+mod graph_renderer;
+use graph_camera::Camera;
+
+struct NodeHit {
+    index: usize,
+    rect: Rect,
+    hit: egui::Response,
+}
 
 #[derive(Default)]
 pub(super) struct GraphView {
@@ -183,7 +193,7 @@ impl GraphView {
             vec![center + vec2(-6.0, -5.0), center, center + vec2(6.0, -5.0)],
             Stroke::new(1.5, color),
         ));
-        paint_ancestor_marker(ui.painter(), center + vec2(0.0, 3.0), 3.5, color);
+        graph_renderer::paint_ancestor_marker(ui.painter(), center + vec2(0.0, 3.0), 3.5, color);
         button.on_hover_text(SHARED_ANCESTOR_TOGGLE);
     }
 
@@ -221,7 +231,7 @@ impl GraphView {
         let right_overlay = minimap
             .as_ref()
             .map_or(controls, |minimap| controls.union(minimap.panel));
-        let fit_camera = Self::fit_camera(canvas, [group_control, right_overlay], bounds);
+        let fit_camera = Camera::fit(canvas, [group_control, right_overlay], bounds);
         let min_zoom = fit_camera.zoom.min(0.4);
         if response.drag_started() {
             self.drag_anchor = ui
@@ -264,7 +274,8 @@ impl GraphView {
             self.select(graph, index);
             self.camera.pan += plot.center() - self.node_rect(index, canvas).center();
         }
-        self.paint_graph(ui, &painter, canvas, graph, display.time_zone);
+        let hits = self.interact_nodes(ui, canvas, graph);
+        self.paint_graph(ui, &painter, canvas, graph, display.time_zone, hits);
         if let Some(minimap) = minimap {
             let visible = Rect::from_min_max(
                 self.camera.graph_position(plot.min, canvas),
@@ -389,29 +400,6 @@ impl GraphView {
         )
     }
 
-    fn fit_camera(canvas: Rect, overlays: [Rect; 2], bounds: Rect) -> Camera {
-        const MARGIN: f32 = 16.0;
-        let plot = canvas_plot(canvas);
-        let mut zoom = ((plot.width() - 2.0 * MARGIN).max(1.0) / bounds.width())
-            .min((plot.height() - 2.0 * MARGIN).max(1.0) / bounds.height())
-            .min(1.0);
-        for overlay in overlays {
-            let beside_overlay = (overlay.left() - plot.center().x)
-                .max(plot.center().x - overlay.right())
-                - VIEWPORT_BUTTON_GAP;
-            let above_overlay = overlay.top() - plot.top() - MARGIN - VIEWPORT_BUTTON_GAP;
-            let unobstructed_zoom =
-                (2.0 * beside_overlay / bounds.width()).max(above_overlay / bounds.height());
-            if unobstructed_zoom > 0.0 {
-                zoom = zoom.min(unobstructed_zoom);
-            }
-        }
-        Camera {
-            pan: vec2(0.0, MARGIN - bounds.top() * zoom),
-            zoom,
-        }
-    }
-
     fn node_rect(&self, index: usize, canvas: Rect) -> Rect {
         let center = self
             .camera
@@ -419,121 +407,14 @@ impl GraphView {
         Rect::from_center_size(center, NODE_SIZE * self.camera.zoom)
     }
 
-    fn paint_graph(
+    fn interact_nodes(
         &mut self,
         ui: &mut egui::Ui,
-        painter: &Painter,
         canvas: Rect,
         graph: &Ancestry,
-        time_zone: &DisplayTimeZone,
-    ) {
-        painter.rect_filled(canvas, 8.0, theme::CANVAS);
-        painter.rect_stroke(
-            canvas,
-            8.0,
-            Stroke::new(1.0, theme::BORDER),
-            StrokeKind::Inside,
-        );
+    ) -> Vec<NodeHit> {
         let plot = canvas_plot(canvas);
-        let graph_painter = painter.with_clip_rect(plot);
-        let rail = Rect::from_min_max(
-            canvas.min + vec2(1.0, 1.0),
-            pos2(plot.left(), canvas.bottom() - 1.0),
-        );
-        painter.rect_filled(
-            rail,
-            egui::CornerRadius {
-                nw: 7,
-                sw: 7,
-                ..Default::default()
-            },
-            theme::SURFACE,
-        );
-        painter.vline(
-            plot.left(),
-            canvas.y_range(),
-            Stroke::new(1.0, theme::BORDER),
-        );
-        for x in (12..plot.width() as i32).step_by(20) {
-            for y in (12..plot.height() as i32).step_by(20) {
-                graph_painter.circle_filled(
-                    plot.min + vec2(x as f32, y as f32),
-                    0.9,
-                    theme::BORDER,
-                );
-            }
-        }
-
-        let row_height = (GraphLayout::row_y(1) - GraphLayout::row_y(0)) * self.camera.zoom;
-        let label_stride = (36.0 / row_height).ceil() as usize;
-        for layer in (0..self.layout.row_count).step_by(label_stride.max(1)) {
-            if !self.layer_filter.is_visible(layer) {
-                continue;
-            }
-            let row = GraphLayout::row_y(layer);
-            let y = self.camera.screen_position(vec2(0.0, row), canvas).y;
-            if y < canvas.top() + 10.0 || y > canvas.bottom() - 10.0 {
-                continue;
-            }
-            painter.text(
-                pos2(rail.center().x, y),
-                Align2::CENTER_CENTER,
-                format!("Layer {}", output_format::number(layer)),
-                FontId::proportional(11.0),
-                theme::MUTED,
-            );
-            graph_painter.hline(plot.x_range(), y, Stroke::new(1.0, theme::GRAPH_GUIDE));
-        }
-
-        if self.layer_filter.hides_all(self.layout.row_count) {
-            ui.put(
-                Rect::from_center_size(plot.center(), vec2(plot.width(), 28.0)),
-                egui::Label::new(egui::RichText::new("Alle Layer sind ausgeblendet.").weak())
-                    .halign(egui::Align::Center),
-            );
-            return;
-        }
-
-        if self.group_transactions {
-            self.paint_transaction_groups(&graph_painter, canvas, plot, graph);
-        }
-
-        for (source, destination) in graph.edges() {
-            if !self.layer_filter.is_visible(graph.nodes()[source].layer)
-                || !self
-                    .layer_filter
-                    .is_visible(graph.nodes()[destination].layer)
-            {
-                continue;
-            }
-            let from = self.node_rect(source, canvas);
-            let to = self.node_rect(destination, canvas);
-            if !from.union(to).intersects(plot) {
-                continue;
-            }
-            let highlighted = self.selected == Some(source) || self.selected == Some(destination);
-            let color = if highlighted {
-                theme::HIGHLIGHTED_EDGE
-            } else {
-                theme::GRAPH_EDGE
-            };
-            let direction = (to.center() - from.center()).normalized();
-            let offset = (from.size() / direction.abs()).min_elem() / 2.0;
-            let start = from.center() + direction * offset;
-            let end = to.center() - direction * offset;
-            let head = end - direction * (8.0 * self.camera.zoom);
-            let wing = direction.rot90() * (4.0 * self.camera.zoom);
-            graph_painter.line_segment(
-                [start, head],
-                Stroke::new(if highlighted { 2.0 } else { 1.25 }, color),
-            );
-            graph_painter.add(egui::Shape::convex_polygon(
-                vec![end, head + wing, head - wing],
-                color,
-                Stroke::NONE,
-            ));
-        }
-
+        let mut hits = Vec::new();
         for (index, node) in graph.nodes().iter().enumerate() {
             if !self.layer_filter.is_visible(node.layer) {
                 continue;
@@ -554,271 +435,10 @@ impl GraphView {
             if hit.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            let selected = self.selected == Some(index);
-            let highlighted =
-                self.highlight_shared_ancestors && self.layout.shared_ancestors[index];
-            let identity = output_format::short_identity(&node.output);
-            let index_label = output_index(node);
-            let block = output_format::number(node.output.block_height);
-            let position = output_format::number(node.output.id.transaction.position);
-            hit.widget_info(|| {
-                let mut label =
-                    format!("{identity} · {index_label} · Block {block} · Position {position}");
-                if highlighted {
-                    label.push_str(" · ");
-                    label.push_str(SHARED_ANCESTOR_LABEL);
-                }
-                WidgetInfo::selected(Role::Button, true, selected, label)
-            });
-            let (fill, highlight_fill, accent) = if node.output.coinbase {
-                (
-                    theme::SUCCESS_SURFACE,
-                    theme::SHARED_COINBASE_SURFACE,
-                    theme::SUCCESS,
-                )
-            } else if node.is_root {
-                (theme::ROOT_SURFACE, theme::SHARED_ROOT_SURFACE, theme::ROOT)
-            } else {
-                (theme::SURFACE, theme::SHARED_ANCESTOR_SURFACE, theme::MUTED)
-            };
-            let border = if selected || hit.has_focus() {
-                Stroke::new(2.0, theme::ACCENT)
-            } else if hit.hovered() {
-                Stroke::new(1.0, theme::TEXT)
-            } else {
-                Stroke::new(1.0, theme::BORDER)
-            };
-            graph_painter.rect(
-                rect,
-                7.0 * self.camera.zoom,
-                if highlighted { highlight_fill } else { fill },
-                border,
-                StrokeKind::Inside,
-            );
-            let scale = self.camera.zoom;
-            let marker = rect.left_center() + vec2(12.0 * scale, 0.0);
-            let marker_color = match &node.inspection {
-                Inspection::Unavailable | Inspection::Inconsistent => theme::ERROR,
-                Inspection::Inputs(_) if !node.inspection.is_complete() => theme::ACCENT,
-                _ => accent,
-            };
-            if matches!(node.inspection, Inspection::Pending) {
-                graph_painter.circle_stroke(marker, 3.0 * scale, Stroke::new(scale, marker_color));
-            } else {
-                graph_painter.circle_filled(marker, 3.0 * scale, marker_color);
-            }
-            let spend_label = node
-                .is_root
-                .then(|| output_format::spend_status_label(node.spend_status));
-            let root_role = spend_label.map(|status| format!("Ausgangs-Output · {status}"));
-            let block_time = node.output.metadata.block_time.map_or_else(
-                || "Zeit unbekannt".to_owned(),
-                |seconds| {
-                    let (date, time) = time_zone.date_and_time(seconds);
-                    format!("{date} {time}")
-                },
-            );
-            let caption = format!("{index_label} · {block_time}");
-            let input_count = input_count_label(node);
-            let detail = scale >= 0.9;
-            let tooltip = (!detail).then(|| {
-                [
-                    Some(identity.as_str()),
-                    Some(caption.as_str()),
-                    root_role.as_deref(),
-                    highlighted.then_some(SHARED_ANCESTOR_LABEL),
-                ]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join("\n")
-            });
-            ui.ctx().accesskit_node_builder(hit.id, |builder| {
-                let mut description = tooltip.clone().unwrap_or_else(|| block_time.clone());
-                if detail && let Some(role) = &root_role {
-                    description.push('\n');
-                    description.push_str(role);
-                }
-                if node.output.coinbase {
-                    builder.set_description(description);
-                } else {
-                    let count = input_count.as_deref().unwrap_or("Input-Anzahl unbekannt");
-                    builder.set_description(format!("{description}\n{count}"));
-                }
-            });
-            if let Some(tooltip) = tooltip {
-                hit.on_hover_text(tooltip);
-            }
-            if scale >= 0.65 {
-                let text_start = rect.left_center() + vec2(22.0 * scale, 0.0);
-                let text_painter = graph_painter.with_clip_rect(rect.shrink(4.0 * scale));
-                let title_offset = if detail {
-                    -28.0
-                } else if node.is_root {
-                    -19.0
-                } else {
-                    -8.0
-                };
-                text_painter.text(
-                    text_start + vec2(0.0, title_offset * scale),
-                    Align2::LEFT_CENTER,
-                    &identity,
-                    FontId::monospace(13.0 * scale),
-                    theme::TEXT,
-                );
-                let caption_offset = if detail {
-                    -13.0
-                } else if node.is_root {
-                    0.0
-                } else {
-                    10.0
-                };
-                let caption_anchor = text_start + vec2(0.0, caption_offset * scale);
-                let caption_size = 11.0 * scale;
-                let caption_width = rect.right() - 4.0 * scale - caption_anchor.x;
-                let mut caption_galley = text_painter.layout_no_wrap(
-                    caption.clone(),
-                    FontId::proportional(caption_size),
-                    accent,
-                );
-                if caption_galley.size().x > caption_width {
-                    let fitted_size = caption_size * caption_width / caption_galley.size().x;
-                    caption_galley = text_painter.layout_no_wrap(
-                        caption,
-                        FontId::proportional(fitted_size),
-                        accent,
-                    );
-                }
-                text_painter.galley(
-                    Align2::LEFT_CENTER
-                        .anchor_size(caption_anchor, caption_galley.size())
-                        .min,
-                    caption_galley,
-                    accent,
-                );
-                if detail {
-                    let [amount, block] = node_metadata(node);
-                    let amount_offset = if node.is_root { 13.0 } else { 3.0 };
-                    for (offset, text, color) in [
-                        (0.0, root_role.as_deref(), theme::MUTED),
-                        (amount_offset, Some(amount.as_str()), theme::TEXT),
-                        (amount_offset + 13.0, Some(block.as_str()), theme::TEXT),
-                    ] {
-                        if let Some(text) = text {
-                            text_painter.text(
-                                text_start + vec2(0.0, offset * scale),
-                                Align2::LEFT_CENTER,
-                                text,
-                                FontId::proportional(11.0 * scale),
-                                color,
-                            );
-                        }
-                    }
-                }
-                if !detail && let Some(status) = spend_label {
-                    text_painter.text(
-                        text_start + vec2(0.0, 18.0 * scale),
-                        Align2::LEFT_CENTER,
-                        status,
-                        FontId::proportional(11.0 * scale),
-                        theme::MUTED,
-                    );
-                }
-                if node.output.coinbase {
-                    continue;
-                }
-                let count = graph_painter.layout_no_wrap(
-                    input_count.unwrap_or_else(|| "? Inputs".to_owned()),
-                    FontId::proportional(11.0 * scale),
-                    theme::MUTED,
-                );
-                let anchor = rect.center_bottom() + vec2(0.0, 8.0) * scale;
-                let right =
-                    Align2::LEFT_CENTER.anchor_size(anchor + vec2(10.0, 0.0) * scale, count.size());
-                let left = Align2::RIGHT_CENTER
-                    .anchor_size(anchor - vec2(10.0, 0.0) * scale, count.size());
-                let [right_crossings, left_crossings] = node
-                    .inputs()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|input| input.predecessor.ok())
-                    .filter(|&target| self.layer_filter.is_visible(graph.nodes()[target].layer))
-                    .fold([0, 0], |[right_crossings, left_crossings], target| {
-                        let direction =
-                            (self.node_rect(target, canvas).center() - rect.center()).normalized();
-                        [
-                            right_crossings
-                                + usize::from(right.intersects_ray(rect.center(), direction)),
-                            left_crossings
-                                + usize::from(left.intersects_ray(rect.center(), direction)),
-                        ]
-                    });
-                let text_rect = if left_crossings < right_crossings && plot.contains_rect(left) {
-                    left
-                } else {
-                    right
-                };
-                let label_rect = text_rect.expand2(vec2(2.0 * scale, 0.0));
-                graph_painter.rect_filled(label_rect, 2.0 * scale, theme::CANVAS);
-                graph_painter.galley(text_rect.min, count, theme::MUTED);
-            }
+            hits.push(NodeHit { index, rect, hit });
         }
+        hits
     }
-    fn paint_transaction_groups(
-        &self,
-        painter: &Painter,
-        canvas: Rect,
-        plot: Rect,
-        graph: &Ancestry,
-    ) {
-        let scale = self.camera.zoom;
-        for group in &self.layout.groups {
-            if !self
-                .layer_filter
-                .is_visible(graph.nodes()[group.first].layer)
-            {
-                continue;
-            }
-            let nodes = self
-                .node_rect(group.first, canvas)
-                .union(self.node_rect(group.last, canvas));
-            let frame = Rect::from_min_max(
-                nodes.min - vec2(GROUP_PADDING, GROUP_TOP) * scale,
-                nodes.max + Vec2::splat(GROUP_PADDING * scale),
-            );
-            if frame.intersects(plot) {
-                painter.rect(
-                    frame,
-                    8.0 * scale,
-                    theme::SURFACE.gamma_multiply(0.55),
-                    Stroke::new(1.0, theme::BORDER),
-                    StrokeKind::Inside,
-                );
-                if scale >= 0.65 {
-                    painter.text(
-                        frame.left_top() + vec2(7.0, 10.0) * scale,
-                        Align2::LEFT_CENTER,
-                        &group.label,
-                        FontId::monospace(10.0 * scale),
-                        theme::MUTED,
-                    );
-                }
-            }
-        }
-    }
-}
-
-fn paint_ancestor_marker(painter: &Painter, center: Pos2, radius: f32, color: egui::Color32) {
-    painter.add(egui::Shape::convex_polygon(
-        vec![
-            center + vec2(0.0, -radius),
-            center + vec2(radius, 0.0),
-            center + vec2(0.0, radius),
-            center + vec2(-radius, 0.0),
-        ],
-        color,
-        Stroke::NONE,
-    ));
 }
 
 fn canvas_plot(canvas: Rect) -> Rect {
@@ -948,62 +568,6 @@ fn paint_viewport_icon(painter: &Painter, center: Pos2, action: ViewportAction, 
     }
 }
 
-fn output_index(node: &Node) -> String {
-    format!("Output #{}", output_format::number(node.output.id.index))
-}
-
-fn input_count_label(node: &Node) -> Option<String> {
-    node.inputs()
-        .map(<[_]>::len)
-        .or(node.output.metadata.input_count)
-        .map(|count| output_format::quantity(count, "Input", "Inputs"))
-}
-
-fn node_metadata(node: &Node) -> [String; 2] {
-    let output = &node.output;
-    let amount = output
-        .metadata
-        .value_sat
-        .map(output_format::btc)
-        .unwrap_or_else(|| "Betrag unbekannt".to_owned());
-    let block = format!("Block {}", output_format::number(output.block_height));
-    [amount, block]
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Camera {
-    pan: Vec2,
-    zoom: f32,
-}
-
-impl Default for Camera {
-    fn default() -> Self {
-        Self {
-            pan: Vec2::ZERO,
-            zoom: 1.0,
-        }
-    }
-}
-
-impl Camera {
-    fn screen_position(self, position: Vec2, canvas: Rect) -> Pos2 {
-        canvas.center_top() + vec2(LAYER_LABEL_WIDTH / 2.0, 0.0) + self.pan + position * self.zoom
-    }
-
-    fn graph_position(self, position: Pos2, canvas: Rect) -> Pos2 {
-        ((position - self.screen_position(Vec2::ZERO, canvas)) / self.zoom).to_pos2()
-    }
-
-    fn zoom_at(&mut self, cursor: Pos2, canvas: Rect, factor: f32, min_zoom: f32) {
-        let zoom = (self.zoom * factor).clamp(min_zoom.min(self.zoom), 2.5);
-        if zoom != self.zoom {
-            let offset = cursor - self.screen_position(Vec2::ZERO, canvas);
-            self.pan += offset * (1.0 - zoom / self.zoom);
-            self.zoom = zoom;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1025,7 +589,7 @@ mod tests {
         let minimap = GraphMinimap::new(canvas_plot(canvas), controls, bounds).unwrap();
         let group_control = transaction_group_control_rect(canvas_plot(canvas));
         let overlays = [group_control, controls.union(minimap.panel)];
-        let camera = GraphView::fit_camera(canvas, overlays, bounds);
+        let camera = Camera::fit(canvas, overlays, bounds);
         let fitted_bounds = Rect::from_min_max(
             camera.screen_position(bounds.min.to_vec2(), canvas),
             camera.screen_position(bounds.max.to_vec2(), canvas),

@@ -67,7 +67,10 @@ fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
     app.state_mut().address = "invalid".to_owned();
     submit_history(&mut app);
     app.get_by_label("Ungültige Bitcoin-Adresse.");
-    assert!(matches!(app.state().history_load, HistoryLoad::Idle));
+    assert!(matches!(
+        app.state().session.history_load,
+        HistoryLoad::Idle
+    ));
     assert!(requests.try_recv().is_err());
     app.state_mut().address = example::ADDRESS.to_owned();
 
@@ -98,7 +101,7 @@ fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
     respond.send(Ok(example::CUTOFF)).unwrap();
     wait_for_history(&mut app);
     app.get_by_label("Ermittlung des Stichtags abgebrochen.");
-    assert!(app.state().analysis.is_none());
+    assert!(app.state().session.analysis.is_none());
     assert_eq!(history_calls.load(Ordering::Relaxed), 1);
 
     submit_history(&mut app);
@@ -112,7 +115,7 @@ fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
     app.get_by_label(
         "Stichtag konnte nicht ermittelt werden. Die Antwort der Quelle ist ungültig.",
     );
-    assert!(app.state().analysis.is_none());
+    assert!(app.state().session.analysis.is_none());
     assert_eq!(history_calls.load(Ordering::Relaxed), 1);
 
     submit_history(&mut app);
@@ -272,7 +275,7 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     app.run();
     assert!(app.query_by_label(restart_notice::WARNING).is_none());
     assert_eq!(analysis(app.state()).started_at(), initial_start);
-    assert!(!app.state().history_load.is_running());
+    assert!(!app.state().session.history_load.is_running());
     assert!(requests.try_recv().is_err());
 
     let restarted_at = SystemTime::now();
