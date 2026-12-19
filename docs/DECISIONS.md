@@ -62,7 +62,7 @@ Drei gleichzeitige Anfragen sind der gewählte Startwert. Blockstreams öffentli
 
 ### Grenze der Esplora-Historie
 
-Die Schnittstelle von Esplora bietet keinen Stichtagsparameter für die Historie und bezeichnet den Seitencursor nur durch eine TXID. Der [Blockstream-Testlauf](STATUS.md#blockstream-testlauf) belegt die Abdeckung gemäss Quelle für eine mehrseitige Mainnet-Historie. Das Abrufverhalten bei länger anhaltender Last ist ein Prüfpunkt für grössere Analysen. [Fachlicher Massstab](SPEC.md#121-vollständigkeit-der-adresshistorie)
+Die Schnittstelle von Esplora bietet keinen Stichtagsparameter für die Historie und bezeichnet den Seitencursor nur durch eine TXID. Der [Blockstream-Testlauf](archive/2026-12-19.md#blockstream-testlauf) belegt die Abdeckung gemäss Quelle für eine mehrseitige Mainnet-Historie. Das Abrufverhalten bei länger anhaltender Last ist ein Prüfpunkt für grössere Analysen. [Fachlicher Massstab](SPEC.md#121-vollständigkeit-der-adresshistorie)
 
 ### Ausgabestatus der Ausgangs-Outputs
 
