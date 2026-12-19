@@ -1,5 +1,5 @@
 use bitcoin_genealogy_explorer::esplora::{SocksStatus, TorCheckOutcome};
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, Color32, Pos2, RichText, vec2};
 
 use super::{theme, tor_checks::CheckStatus};
 
@@ -19,7 +19,7 @@ pub(super) fn show(
         .frame(
             egui::Frame::new()
                 .fill(theme::SURFACE)
-                .inner_margin(egui::Margin::symmetric(14, 2)),
+                .inner_margin(egui::Margin::symmetric(14, 1)),
         )
         .show(root, |ui| {
             ui.spacing_mut().interact_size.y = 16.0;
@@ -71,10 +71,52 @@ fn socks_led(ui: &mut egui::Ui, socks: Option<SocksStatus>) {
         }
         Some(SocksStatus::Unknown) => (YELLOW, "SOCKS-Zustand nicht bestimmbar"),
     };
-    let (rect, led) = ui.allocate_exact_size(egui::vec2(14.0, 16.0), egui::Sense::hover());
-    ui.painter().circle_filled(rect.center(), 5.0, color);
+    let (rect, led) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::hover());
+    paint_led(ui.painter(), rect.center(), rect.width() / 2.0, color);
     led.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, name));
     led.on_hover_text(name);
+}
+
+fn paint_led(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32) {
+    const SEGMENTS: u32 = 24;
+
+    painter.circle_filled(center, radius, theme::BORDER);
+    let lens_center = center - radius * vec2(0.0, 0.07);
+    painter.circle_filled(lens_center, radius * 0.95, theme::CANVAS);
+
+    let highlight = lens_center - radius * vec2(0.25, 0.26);
+    let mut lens = egui::Mesh::default();
+    lens.colored_vertex(highlight, color.lerp_to_gamma(Color32::WHITE, 0.85));
+
+    for (ring_center, radius, shade) in [
+        (
+            lens_center - radius * vec2(0.10, 0.12),
+            radius * 0.50,
+            color,
+        ),
+        (
+            lens_center,
+            radius * 0.82,
+            color.lerp_to_gamma(theme::CANVAS, 0.66),
+        ),
+    ] {
+        for segment in 0..SEGMENTS {
+            let angle = std::f32::consts::TAU * segment as f32 / SEGMENTS as f32;
+            lens.colored_vertex(ring_center + radius * egui::Vec2::angled(angle), shade);
+        }
+    }
+
+    for segment in 0..SEGMENTS {
+        let inner = 1 + segment;
+        let next_inner = 1 + (segment + 1) % SEGMENTS;
+        let outer = inner + SEGMENTS;
+        let next_outer = next_inner + SEGMENTS;
+        lens.add_triangle(0, inner, next_inner);
+        lens.add_triangle(inner, outer, next_outer);
+        lens.add_triangle(inner, next_outer, next_inner);
+    }
+
+    painter.add(egui::Shape::mesh(lens));
 }
 
 fn check_label(check: CheckStatus) -> &'static str {

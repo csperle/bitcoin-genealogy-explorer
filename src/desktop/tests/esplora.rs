@@ -1272,7 +1272,9 @@ fn tor_check_button_requires_applied_settings_and_shows_connection_failure() {
         let led = app
             .get_by_role_and_label(Role::Image, "Tor ausgeschaltet")
             .rect();
-        assert!(led.center().x > size.x - 30.0 && led.center().y > size.y - 30.0);
+        assert!(led.center().x > size.x - 30.0);
+        assert!(led.height() >= 17.0);
+        assert!(led.top() >= size.y - 20.0 && led.bottom() <= size.y);
     }
     open_network(&mut app);
     app.get_by_label(TOR_MODE).click();
