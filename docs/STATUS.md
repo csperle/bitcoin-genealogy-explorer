@@ -1,6 +1,6 @@
 # Umsetzungsstand
 
-Stand vom 18. Dezember 2026.
+Stand vom 19. Dezember 2026.
 
 ## Vorhanden
 
@@ -80,6 +80,13 @@ Der [Einstieg mit echten Mainnet-Daten](SPEC.md#14-datenanbieter) ist mit Blocks
 
 Am 15. Dezember 2026 lief die Desktop-App unter Xvfb mit [Blockstreams Mainnet-API](https://blockstream.info/api/) als eigenem Esplora-Anbieter. Für die öffentliche Adresse `1PSSGeFHDnKNxiEyFrD1wcEaHr9hrQDDWc` war der Stichtag Block 980’319 (`000000000000000000000137dc82714c55d66fd94ae64c6bb806a4a9baac6df8`). Die zwei Historienseiten enthielten 25 und 21 Transaktionen. Die App zeigte 46 Ausgangs-Outputs und «Historie vollständig gemäss Datenquelle».
 
+## Tor-Paket 1
+
+Der [Esplora-Transport](DECISIONS.md#tor--und-lan-transport) stellt für [Paket 1](TOR-PLAN.md#paket-1--transport-und-machbarkeit) die beiden Routen und die kanonische Adressprüfung bereit. Die [Transporttests](../src/esplora/http_transport/route_tests.rs) prüfen Stichtag, Adresshistorie und den ersten Layer-Schritt über SOCKS an IPv4, IPv6 und einer privaten LAN-Adresse sowie über den direkten LAN-Transport. Sie prüfen auch den parallelen Abruf über SOCKS und die Wiederholung bei HTTP 429 auf beiden Routen.
+
+Mit `strace` wurden die Verbindungen bei gesetzten Umgebungsproxies, mit und ohne `NO_PROXY=*`, Redirects und abgeschalteten Listenern beobachtet. Die Verbindungsversuche gingen ausschliesslich an die gewählten Test-Endpunkte, ohne lokale DNS-Abfrage. Eine separate HTTPS-Probe mit eigener Test-CA prüfte beide Routen und die Ablehnung einer unbekannten CA, im Tor-Pfad zusätzlich die Ablehnung eines falschen Zielnamens. Die [Befunde zur Fehlerklassifikation](DECISIONS.md#beobachtungen-für-die-socks-statusanzeige) sind dokumentiert. Alle [vorgeschriebenen Cargo-Prüfungen](../AGENTS.md#arbeitsablauf) waren erfolgreich. Das [Architekturreview](../AGENTS.md#architekturreview) ergab keine relevanten Befunde. Für die LAN-Abnahme wurde eine private Testadresse ausdrücklich gesetzt.
+
 ## Nächste Schritte
 
-- Der [Umsetzungsplan für den optionalen Tor-Modus](TOR-PLAN.md) beschreibt Netzwerktransport, Browser-Warnhinweis und Abnahme.
+- [Tor-Paket 2](TOR-PLAN.md#paket-2--einstellungen-und-analyseläufe) übernimmt die Routen in Desktop und Worker und verdrahtet den gemeinsamen Client samt Laufzeit für die spätere Tor-Prüfung. Der Desktop verwendet bis dahin den bisherigen HTTP-Konstruktor.
+- Die Gesamtabnahme mit echten Tor-Diensten, ausgehendem Netzwerkfilter und gestarteter App folgt in [Paket 4](TOR-PLAN.md#paket-4--browser-links-und-gesamtabnahme).

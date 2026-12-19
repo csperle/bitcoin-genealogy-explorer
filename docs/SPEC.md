@@ -441,6 +441,8 @@ Beim Programmstart ist Blockstream mit der Esplora-API `https://blockstream.info
 
 Für den eigenen Anbieter gibt der Benutzer die HTTP(S)-Basis-URL der API ein. Die App prüft das Format beim Übernehmen und verwendet die Auswahl für neue Läufe derselben Sitzung. Ein ungültiger Eintrag lässt die bisherige Einstellung bestehen.
 
+Die geplanten Online-Modi binden alle Esplora-Abfragen eines Laufs an genau eine Route. Eine externe API ist über den gewählten Tor-SOCKS-Endpunkt erreichbar. Eine eigene LAN-API ist direkt über ihre numerische private IP erreichbar. Bei einem Ausfall bleibt die gewählte Route massgeblich. Die [Adress- und Transportregeln](TOR-PLAN.md#21-adressen-und-http-client) und der [Umsetzungsstand](STATUS.md#tor-paket-1) sind separat dokumentiert.
+
 «Blockchain-Explorer» ist eine eigene Auswahl in den Einstellungen. mempool.space ist der Standard und der einzige angebotene Explorer. Die Auswahl gilt nach «Übernehmen» für [Explorer-Links](#62-interaktionsmöglichkeiten) der laufenden Programmsitzung, auch im bereits geöffneten Lauf.
 
 ## 15. Datenschutz

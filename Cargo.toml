@@ -22,7 +22,7 @@ eframe = { version = "0.38.0", default-features = false, features = [
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 jiff = { version = "1.1.1", default-features = false, features = ["tz-system", "tzdb-zoneinfo"] }
 num-bigint = "0.5.1"
-reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "socks"] }
 tokio = { version = "1", features = ["net", "rt", "time"] }
 
 [dev-dependencies]

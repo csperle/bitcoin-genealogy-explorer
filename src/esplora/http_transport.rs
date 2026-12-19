@@ -1,6 +1,7 @@
 use std::{
     future::{Future, poll_fn},
     io,
+    net::{IpAddr, SocketAddr},
     pin::pin,
     sync::{
         Arc, Mutex, TryLockError,
@@ -11,7 +12,12 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use reqwest::{Client, StatusCode, Url, header::RETRY_AFTER, redirect::Policy};
+use reqwest::{
+    Client, ClientBuilder, Proxy, StatusCode, Url,
+    dns::{Name, Resolve, Resolving},
+    header::RETRY_AFTER,
+    redirect::Policy,
+};
 use tokio::{runtime, time};
 
 use super::{Transport, TransportError};
@@ -41,6 +47,28 @@ impl RequestPace {
     }
 }
 
+/// A validated numeric SOCKS endpoint, with IPv4-mapped IPv6 addresses stored as IPv4.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct TorSocksEndpoint(SocketAddr);
+
+impl TorSocksEndpoint {
+    /// Accepts loopback, RFC 1918 or IPv6 ULA addresses and nonzero ports.
+    pub fn new(ip: IpAddr, port: u16) -> io::Result<Self> {
+        let ip = ip.to_canonical();
+        if port == 0 || !(ip.is_loopback() || is_private_lan(ip)) {
+            return Err(invalid_input(
+                "expected a loopback or private LAN SOCKS address and a port from 1 to 65535",
+            ));
+        }
+        Ok(Self(SocketAddr::new(ip, port)))
+    }
+
+    /// Returns the canonical address used for the connection.
+    pub fn socket_addr(self) -> SocketAddr {
+        self.0
+    }
+}
+
 /// HTTP(S) transport for the synchronous Esplora adapter. Call from a blocking worker.
 #[derive(Clone)]
 pub struct HttpTransport {
@@ -53,27 +81,53 @@ pub struct HttpTransport {
 impl HttpTransport {
     /// Uses the given API base URL and a deadline covering each entire HTTP request.
     pub fn new(base_url: &str, request_timeout: Duration) -> io::Result<Self> {
-        let explicit_scheme = base_url.split_once("://").is_some_and(|(scheme, _)| {
-            scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
-        });
-        let base_url = Url::parse(base_url).map_err(invalid_base_url)?;
-        if !explicit_scheme
-            || !matches!(base_url.scheme(), "http" | "https")
-            || base_url.host().is_none()
-            || !base_url.username().is_empty()
-            || base_url.password().is_some()
-            || base_url.query().is_some()
-            || base_url.fragment().is_some()
-        {
-            return Err(invalid_base_url(
-                "expected an HTTP(S) URL without credentials, query or fragment",
+        Self::build(parse_base_url(base_url)?, client_builder(request_timeout))
+    }
+
+    /// Uses only the given SOCKS endpoint, with API hostname resolution by the proxy.
+    pub fn via_tor(
+        base_url: &str,
+        endpoint: TorSocksEndpoint,
+        request_timeout: Duration,
+    ) -> io::Result<Self> {
+        let mut url = parse_base_url(base_url)?;
+        let ip = canonical_host_ip(&mut url)?;
+        let internal = match ip {
+            Some(ip) => is_internal_ip(ip),
+            None => {
+                let name = url
+                    .host_str()
+                    .expect("validated API host")
+                    .trim_end_matches('.');
+                matches!(name, "localhost" | "local" | "home.arpa")
+                    || [".localhost", ".local", ".home.arpa"]
+                        .iter()
+                        .any(|suffix| name.ends_with(suffix))
+            }
+        };
+        if internal {
+            return Err(invalid_input(
+                "Tor requires an external API target. Use direct LAN mode for a private LAN API.",
             ));
         }
-        let client = Client::builder()
-            .timeout(request_timeout)
-            .redirect(Policy::none())
-            .build()
+        let proxy = Proxy::all(format!("socks5h://{}", endpoint.socket_addr()))
             .map_err(io::Error::other)?;
+        Self::build(url, routed_client_builder(request_timeout).proxy(proxy))
+    }
+
+    /// Connects directly to a numeric RFC 1918 or IPv6 ULA API address.
+    pub fn direct_lan(base_url: &str, request_timeout: Duration) -> io::Result<Self> {
+        let mut url = parse_base_url(base_url)?;
+        if !canonical_host_ip(&mut url)?.is_some_and(is_private_lan) {
+            return Err(invalid_input(
+                "expected a numeric private LAN API address (RFC 1918 or IPv6 ULA)",
+            ));
+        }
+        Self::build(url, routed_client_builder(request_timeout))
+    }
+
+    fn build(base_url: Url, builder: ClientBuilder) -> io::Result<Self> {
+        let client = builder.build().map_err(io::Error::other)?;
         let runtime = runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
@@ -255,7 +309,81 @@ fn retry_after(value: &str, now: SystemTime) -> Option<Duration> {
     )
 }
 
-fn invalid_base_url(reason: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {
+fn parse_base_url(input: &str) -> io::Result<Url> {
+    let explicit_scheme = input.split_once("://").is_some_and(|(scheme, _)| {
+        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+    });
+    let url = Url::parse(input).map_err(invalid_input)?;
+    if !explicit_scheme
+        || !matches!(url.scheme(), "http" | "https")
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(invalid_input(
+            "expected an HTTP(S) URL without credentials, query or fragment",
+        ));
+    }
+    Ok(url)
+}
+
+fn canonical_host_ip(url: &mut Url) -> io::Result<Option<IpAddr>> {
+    // URL parsing already normalizes IPv4 and IPv6 literals individually.
+    let Some(ip) = url
+        .host_str()
+        .and_then(|host| host.trim_matches(['[', ']']).parse::<IpAddr>().ok())
+    else {
+        return Ok(None);
+    };
+    let canonical = ip.to_canonical();
+    if ip != canonical {
+        url.set_ip_host(canonical)
+            .map_err(|()| invalid_input("invalid API IP address"))?;
+    }
+    Ok(Some(canonical))
+}
+
+fn is_private_lan(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_private(),
+        IpAddr::V6(ip) => ip.is_unique_local(),
+    }
+}
+
+fn is_internal_ip(ip: IpAddr) -> bool {
+    is_private_lan(ip)
+        || ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || match ip {
+            IpAddr::V4(ip) => ip.is_link_local() || ip.is_broadcast(),
+            IpAddr::V6(ip) => ip.is_unicast_link_local(),
+        }
+}
+
+fn client_builder(request_timeout: Duration) -> ClientBuilder {
+    Client::builder()
+        .timeout(request_timeout)
+        .redirect(Policy::none())
+}
+
+fn routed_client_builder(request_timeout: Duration) -> ClientBuilder {
+    client_builder(request_timeout)
+        .no_proxy()
+        .dns_resolver(RejectLocalDns)
+}
+
+struct RejectLocalDns;
+
+impl Resolve for RejectLocalDns {
+    fn resolve(&self, _: Name) -> Resolving {
+        Box::pin(async { Err(io::Error::other("local DNS is disabled for this route").into()) })
+    }
+}
+
+fn invalid_input(reason: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, reason)
 }
 
@@ -279,3 +407,6 @@ mod tests {
         assert_eq!(retry_after("tomorrow", now), None);
     }
 }
+
+#[cfg(test)]
+mod route_tests;

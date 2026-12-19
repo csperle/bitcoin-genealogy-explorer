@@ -30,6 +30,22 @@ Der Client prüft das Abbruchsignal vor und nach jedem Transportaufruf und reich
 
 Der [HTTP-Transport](../src/esplora/http_transport.rs) verwendet eine konfigurierbare HTTP(S)-Basis-URL und einen wiederverwendbaren asynchronen reqwest-Client auf einer Tokio-Laufzeit für den aufrufenden Worker. Die Frist gilt für die gesamte Anfrage bis zum Ende des Antwortkörpers. Der Transport prüft das bestehende Abbruchsignal im Abstand von 25 ms und beendet bei gesetztem Signal den laufenden Abruf, indem er dessen Future verwirft. Zeitüberschreitungen und Verbindungsfehler melden sich als `Unavailable`, erfolglose HTTP-Antworten mit ihrem Statuscode. Weiterleitungen werden als Statuscode zurückgegeben, damit Abfragen an den konfigurierten Anbieter gebunden bleiben. [reqwest-Client-Konfiguration](https://docs.rs/reqwest/0.13.5/reqwest/struct.ClientBuilder.html) · [Tokio-Zeitlimit](https://docs.rs/tokio/latest/tokio/time/fn.timeout.html)
 
+### Tor- und LAN-Transport
+
+Die [Transportkonstruktoren](../src/esplora/http_transport.rs) prüfen vor dem Clientaufbau die [Adressregeln der Route](TOR-PLAN.md#21-adressen-und-http-client). Der Tor-Konstruktor setzt nach `ClientBuilder::no_proxy()` genau einen expliziten `Proxy::all` mit `socks5h`. Der kanonische `SocketAddr` steckt im Werttyp `TorSocksEndpoint` und bestimmt Gleichheit, Hash und Proxy-Adresse. Der LAN-Konstruktor belässt den Client ohne Proxy. Beide Clientkonfigurationen verweigern lokale DNS-Auflösung, verwenden die bestehende Redirect-Sperre und lassen Rustls Zertifikatskette und Zielnamen prüfen.
+
+### Beobachtungen für die SOCKS-Statusanzeige
+
+Die [Transporttests](../src/esplora/http_transport/route_tests.rs) mit reqwest 0.13.5 zeigen folgende Grenzen für die [geplante Statuszeile](TOR-PLAN.md#3-statuszeile).
+
+| Beobachtung | Befund |
+| --- | --- |
+| `send().await` liefert HTTP-Header | Die Antwort belegt den Verbindungsweg über SOCKS, auch bei HTTP 404, bei Wiederverwendung der Verbindung und bei einem anschliessenden Body-Timeout. Die Beobachtung fällt vor der Status- und Body-Auswertung an. |
+| `send().await` liefert `is_connect()` | TCP-Verbindungsverweigerung am SOCKS-Endpunkt, Ablehnung des Ziels durch SOCKS und ein TLS-Handshakefehler fallen unter dieselbe Klasse. Für die Anzeige ist der Aufbaufehler belegt. Die konkrete Erreichbarkeit des Proxys lässt sich aus diesem Merkmal allein nicht ableiten. |
+| `is_timeout()` vor den Antwortheadern | Ein Timeout nach akzeptiertem SOCKS-Tunnel und empfangener HTTP-Anfrage wurde ohne `is_connect()` gemeldet. Ein solcher Fehler bleibt für die Statusanzeige mehrdeutig. |
+
+Für die spätere Anzeige muss der Transport die Beobachtung vor der bestehenden Abbildung auf `TransportError` erfassen. Die Auswertung am Gruppenende verwendet die Beobachtung je Anfrage nach einem möglichen Retry. Abgebrochene Gruppen publizieren keinen neuen Zustand. [Gruppenregeln](TOR-PLAN.md#3-statuszeile)
+
 ### Parallelabruf und Drosselung
 
 Der [HTTP-Transport](../src/esplora/http_transport.rs) verarbeitet Gruppen von bis zu drei unabhängigen HTTP-Anfragen und liefert die Antworten in der Reihenfolge der angeforderten Pfade. Der [Historienscan](../src/esplora/history.rs) bündelt eindeutige Blocklisten pro Seite. Die Input-Quelle lädt bei einem Blocklistenabruf bis zu zwei unabhängige Vorgängertransaktionen für folgende offene Inputs vor. Die [Engine](../src/ancestry.rs) erhält dabei Ergebnisse und Fortschrittsereignisse als Werte in Input-Reihenfolge. Alternative Quellen behalten über die Standardmethoden den Einzelabruf. [Performance und Benutzerfreundlichkeit](SPEC.md#13-performance-und-benutzerfreundlichkeit)
