@@ -5,7 +5,9 @@ use eframe::egui;
 
 use super::output_format::{btc, pattern_label, quantity};
 
-pub(super) fn show(ui: &mut egui::Ui, pattern: &TransactionPattern, kind: TransactionPatternKind) {
+pub(super) fn show(ui: &mut egui::Ui, pattern: &TransactionPattern) {
+    let visible_kind = pattern.visible_kind();
+    let kind = visible_kind.unwrap_or(pattern.kind);
     let features = &pattern.features;
     ui.strong(pattern_label(kind));
     let inputs = quantity(features.input_count, "Input", "Inputs");
@@ -46,6 +48,9 @@ pub(super) fn show(ui: &mut egui::Ui, pattern: &TransactionPattern, kind: Transa
             "unterschiedlicher Betrag",
             "unterschiedliche Beträge",
         ));
+    }
+    if visible_kind.is_none() {
+        return;
     }
     ui.add_space(4.0);
     ui.strong("Mögliche Erklärungen");

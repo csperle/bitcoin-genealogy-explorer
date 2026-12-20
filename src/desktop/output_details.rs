@@ -71,11 +71,9 @@ fn show_details(
         show_transaction(ui, analysis, node, display)
     })
     .flatten();
-    if let Some(pattern) = node.output.metadata.transaction_pattern.as_deref()
-        && let Some(kind) = pattern.visible_kind()
-    {
+    if let Some(pattern) = node.output.metadata.transaction_pattern.as_deref() {
         detail_section(ui, "Transaktionsmuster", true, |ui| {
-            pattern_info::show(ui, pattern, kind)
+            pattern_info::show(ui, pattern)
         });
     }
     detail_section(ui, "Untersuchungsstatus", true, |ui| {

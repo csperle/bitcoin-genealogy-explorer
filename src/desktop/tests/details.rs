@@ -353,12 +353,53 @@ fn transaction_pattern_details_are_open_collapsible_and_follow_transaction_secti
 }
 
 #[test]
-fn ordinary_output_has_no_transaction_pattern_section() {
-    let mut app = example_harness();
-    app.get_by_role_and_label(Role::Button, ROOT_A).click();
-    app.run();
-    app.get_by_label("Transaktion und Block");
-    assert!(app.query_by_label("Transaktionsmuster").is_none());
+fn ordinary_output_details_show_patterns_without_explanations() {
+    struct SingleTransferHistory;
+
+    impl AddressHistorySource for SingleTransferHistory {
+        fn history(&mut self, script: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+            let mut history = ExampleSource::default().history(script, cutoff);
+            let output = &mut history.outputs[0];
+            let tx_output = bitcoin::TxOut {
+                value: bitcoin::Amount::from_sat(output.metadata.value_sat.unwrap()),
+                script_pubkey: output.metadata.script_pubkey.clone().unwrap(),
+            };
+            output.metadata.output_count = Some(1);
+            output.metadata.transaction_pattern =
+                bitcoin_genealogy_explorer::transaction_pattern::classify(false, 2, &[tx_output])
+                    .map(Arc::new);
+            history.outputs.truncate(1);
+            history
+        }
+    }
+
+    let mut single = build_app(SingleTransferHistory, example_inputs);
+    load_history(&mut single);
+    let mut standard = example_harness();
+    for (app, kind, counts) in [
+        (&mut single, "Einzeltransfer", "2 Inputs → 1 Output"),
+        (&mut standard, "Standardzahlung", "2 Inputs → 2 Outputs"),
+    ] {
+        app.set_size(vec2(2400.0, 1100.0));
+        app.run();
+        app.get_by_role_and_label(Role::Button, ROOT_A).click();
+        app.run();
+        app.get_by_label("Transaktionsmuster");
+        app.get_by_label(kind);
+        app.get_by_label(counts);
+        for text in [
+            "Mögliche Erklärungen",
+            "• Vollständige Überweisung",
+            "• Exakte Zahlung",
+            "• Wallet-Transfer",
+            "• Zahlung mit Wechselgeld",
+        ] {
+            assert!(
+                app.query_by_label(text).is_none(),
+                "unexpected label: {text}"
+            );
+        }
+    }
 }
 
 #[test]
