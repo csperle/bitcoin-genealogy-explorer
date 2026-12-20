@@ -5,6 +5,7 @@ pub mod esplora;
 mod output;
 mod paths;
 mod statistics;
+pub mod transaction_pattern;
 
 pub use address_history::{
     AddressHistory, AddressHistorySource, BlockListProgress, ChainCutoff, HistoryIssue,

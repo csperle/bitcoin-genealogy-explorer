@@ -118,6 +118,10 @@ Die Anzeige benötigt keine zusätzlichen historischen Abfragen. Der Ausgabestat
 
 Für andere Knoten zeigt die Detailansicht «Ausgabe belegt», sobald eine aufgelöste Graphkante die Ausgabe nachweist, und sonst «Ausgabestatus unbekannt».
 
+### 7.2 Klassifikation von Transaktionsmustern
+
+Die Engine klassifiziert vollständige Transaktionen unabhängig von Netzwerk und Oberfläche nach den [Klassifikationsregeln](TRANSACTION_PATTERNS.md#3-klassifikationsalgorithmus). Die Einordnung ist noch nicht in die Datenversorgung oder Anzeige integriert. Anteile werden exakt ganzzahlig verglichen. Unter mehreren passenden Betragsgruppen entscheidet zuerst die Gruppengrösse, dann die Zahl unterschiedlicher Skripte und zuletzt der kleinste Satoshi-Betrag.
+
 ## 8. Statistische Auswertungen
 
 «Statistik» wechselt im breiten Fenster den Inhalt der Seitenleiste und öffnet im schmalen einen scrollbaren Dialog. Der aktive Schalter ist wie die Graphsuche blaugrau. Ein segmentierter Balken zeigt die Verteilung der bekannten Outputs mit absoluten Zahlen.
@@ -296,7 +300,7 @@ Die bereits ermittelten Daten des aktuellen Laufs bleiben auch ohne Netzwerkverb
 Die erste Version schliesst folgende Funktionen aus. Für Abstammung, Stichtag und Bedienung gelten zusätzlich die Grenzen aus [Abschnitt 3](#3-fachliche-rückverfolgungslogik), [Abschnitt 10](#10-blockchain-stichtag-und-reproduzierbarkeit) und [Abschnitt 5](#5-ablauf-einer-analyse).
 
 - Ordinal Theory, FIFO, LIFO, proportionale Verteilung, Taint-Analysen und Risikobewertungen von Bitcoins oder Adressen.
-- Annahmen über Besitzer oder Wallet-Zusammengehörigkeit, Identifizierung, Wallet-Clustering und heuristische Wechselgelderkennung.
+- Annahmen über Besitzer oder Wallet-Zusammengehörigkeit, Identifizierung, Wallet-Clustering und heuristische Wechselgelderkennung einzelner Outputs.
 - Erstellen, Signieren oder Übermitteln von Transaktionen sowie Verwaltung privater Schlüssel.
 
 ## 17. Fachliche Abnahmekriterien
@@ -305,6 +309,9 @@ Alle fachlichen Regeln sind verbindlich. Die folgenden Fälle konkretisieren die
 
 | Testfall | Erwartetes Verhalten |
 |---|---|
+| 5 Inputs und 5 gleich hohe Outputs an 5 verschiedene Skripte | Betragsgleiche Outputs haben Vorrang vor Aufteilung. |
+| 2 Inputs, 2 positive Outputs und ein OP_RETURN-Output | Standardzahlung mit sichtbarem Merkmal Datenausgabe. |
+| 10 Inputs und 30 relevante Outputs mit unterschiedlichen Beträgen | Sammelzahlung. |
 | Ungültige Zeichenfolge, gültige Testnet-Adresse und gültige unbekannte Mainnet-Witness-Adresse im Offline-Modus | Nur die dritte Eingabe erreicht die Datenquelle. Die Meldungen unterscheiden Formatfehler, falsches Netz und fehlende Abdeckung. |
 | Leere Historienseite bei einem laut Skriptstatistik bestätigten Treffer | Die App meldet «Vollständigkeit der Historie nicht überprüfbar», sperrt die Rückverfolgung und bietet einen erneuten Abruf an. |
 | Abbruch beim Laden von Layer 0 | Geprüfte Outputs bleiben auswählbar, Rückverfolgung gesperrt. Scheitert bereits der Stichtag, Grund anzeigen und keine Historie abfragen. |
