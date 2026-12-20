@@ -1,6 +1,21 @@
 use super::*;
 
 #[test]
+fn clicking_the_address_field_selects_the_entire_address() {
+    let mut app = example_harness();
+    assert!(!app.state().address.is_empty());
+
+    for replacement in ["first replacement", "second replacement"] {
+        app.get_by_role_and_label(Role::TextInput, "Mainnet-Adresse")
+            .click();
+        app.run();
+        app.event(egui::Event::Paste(replacement.to_owned()));
+        app.run();
+        assert_eq!(app.state().address, replacement);
+    }
+}
+
+#[test]
 fn validates_address_input_before_calling_the_source() {
     let calls = Arc::new(AtomicUsize::new(0));
     let mut app = harness(HistoryFixture {

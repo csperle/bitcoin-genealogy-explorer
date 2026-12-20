@@ -12,7 +12,7 @@ Die erste Version nutzt für Online-Analysen eine [Esplora-API](#14-datenanbiete
 
 ### 3.1 Ausgangspunkt der Analyse
 
-Der Benutzer gibt eine gültige Bitcoin-Mainnet-Adresse ein. Auch formal gültige Mainnet-Witness-Adressen mit unbekanntem Skripttyp werden anhand ihres exakten Ausgabeskripts untersucht. Ungültige Adressen, Adressen anderer Netze und Einschränkungen der Datenquelle werden unterschieden.
+Der Benutzer gibt eine gültige Bitcoin-Mainnet-Adresse ein. Ein primärer Klick auf das Adressfeld markiert den gesamten Inhalt, auch wenn das Feld bereits fokussiert ist, sodass er direkt ersetzt werden kann. Auch formal gültige Mainnet-Witness-Adressen mit unbekanntem Skripttyp werden anhand ihres exakten Ausgabeskripts untersucht. Ungültige Adressen, Adressen anderer Netze und Einschränkungen der Datenquelle werden unterschieden.
 
 Layer 0 enthält jeden historischen, am [Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit) bestätigten Output mit exakt diesem Skript, auch mehrere derselben Transaktion und bereits ausgegebene Outputs. Reine Input-Treffer begründen keinen Ausgangspunkt. Für die Abdeckung gilt [Abschnitt 12.1](#121-vollständigkeit-der-adresshistorie).
 

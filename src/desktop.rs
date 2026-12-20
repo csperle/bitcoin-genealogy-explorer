@@ -388,16 +388,21 @@ impl ExplorerApp {
                         let button_width = text_width + 2.0 * ui.spacing().button_padding.x + 12.0;
                         let field_width =
                             ui.available_width() - button_width - ui.spacing().item_spacing.x;
-                        let field = ui
-                            .add(
-                                egui::TextEdit::singleline(&mut self.address)
-                                    .font(egui::TextStyle::Monospace)
-                                    .hint_text("Bitcoin-Adresse eingeben")
-                                    .margin(egui::Margin::symmetric(8, 5))
-                                    .min_size(egui::vec2(0.0, ui.spacing().interact_size.y))
-                                    .desired_width(field_width),
-                            )
-                            .labelled_by(label.id);
+                        let mut edit = egui::TextEdit::singleline(&mut self.address)
+                            .font(egui::TextStyle::Monospace)
+                            .hint_text("Bitcoin-Adresse eingeben")
+                            .margin(egui::Margin::symmetric(8, 5))
+                            .min_size(egui::vec2(0.0, ui.spacing().interact_size.y))
+                            .desired_width(field_width)
+                            .show(ui);
+                        let field = edit.response.response.labelled_by(label.id);
+                        if field.clicked_by(egui::PointerButton::Primary) {
+                            edit.state.cursor.set_char_range(Some(
+                                egui::text::CCursorRange::select_all(&edit.galley),
+                            ));
+                            edit.state.store(ui.ctx(), field.id);
+                            ui.ctx().request_repaint();
+                        }
                         if field.changed() {
                             self.address_error = None;
                         }
