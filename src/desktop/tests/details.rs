@@ -341,6 +341,13 @@ fn transaction_pattern_details_are_open_collapsible_and_follow_transaction_secti
     app.run();
     app.get_by_label("10 relevante Outputs");
 
+    app.get_by_role_and_label(Role::Button, &labels[3]).click();
+    app.run();
+    app.get_by_label("Kleine Konsolidierung");
+    app.get_by_label("Mögliche Erklärungen");
+    app.get_by_label("• Zusammenführung kleiner Guthaben");
+    app.get_by_label("• Zahlung ohne Wechselgeld");
+
     app.get_by_role_and_label(Role::Button, &labels[7]).click();
     app.run();
     app.get_by_label("5 Outputs mit je 0,001 BTC");
@@ -377,7 +384,7 @@ fn ordinary_output_details_show_patterns_without_explanations() {
     load_history(&mut single);
     let mut standard = example_harness();
     for (app, kind, counts) in [
-        (&mut single, "Einzeltransfer", "2 Inputs → 1 Output"),
+        (&mut single, "Einzelausgabe", "2 Inputs → 1 Output"),
         (&mut standard, "Standardzahlung", "2 Inputs → 2 Outputs"),
     ] {
         app.set_size(vec2(2400.0, 1100.0));

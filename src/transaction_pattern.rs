@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use bitcoin::TxOut;
 
+const SMALL_CONSOLIDATION_INPUTS: usize = 4;
 const MANY_INPUTS: usize = 6;
 const CONSOLIDATION_INPUTS: usize = 10;
 const BATCH_OUTPUTS: usize = 10;
@@ -75,6 +76,7 @@ pub enum TransactionInterpretation {
     FullTransfer,
     ExactPayment,
     WalletTransfer,
+    PaymentWithoutChange,
     PaymentWithChange,
     MultipleRecipients,
     ExchangePayout,
@@ -101,9 +103,8 @@ impl TransactionPatternKind {
             Self::StandardPayment => &[PaymentWithChange],
             Self::MultiplePayment => &[MultipleRecipients],
             Self::BatchPayment => &[ExchangePayout, MiningPoolPayout, OtherBatchPayment],
-            Self::SmallConsolidation | Self::Consolidation => {
-                &[CombiningSmallBalances, CombiningDeposits]
-            }
+            Self::SmallConsolidation => &[CombiningSmallBalances, PaymentWithoutChange],
+            Self::Consolidation => &[CombiningSmallBalances, CombiningDeposits],
             Self::ManyInputPayment => &[PaymentFromSmallBalances],
             Self::Complex => &[ConsolidationAndBatchPayment, CollaborativeTransaction],
             Self::EqualAmounts => &[CoinJoin, EqualBatchPayment, BalanceSplit],
@@ -219,11 +220,11 @@ impl TransactionFeatures {
             return Some((BatchPayment, None));
         }
         let kind = match (many_inputs, outputs) {
-            (false, 1) => SingleTransfer,
+            (_, 1) if inputs >= CONSOLIDATION_INPUTS => Consolidation,
+            (_, 1) if inputs >= SMALL_CONSOLIDATION_INPUTS => SmallConsolidation,
+            (_, 1) => SingleTransfer,
             (false, 2) => StandardPayment,
             (false, _) => MultiplePayment,
-            (true, 1) if inputs >= CONSOLIDATION_INPUTS => Consolidation,
-            (true, 1) => SmallConsolidation,
             (true, 2) => ManyInputPayment,
             (true, _) => Complex,
         };

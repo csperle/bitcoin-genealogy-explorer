@@ -26,7 +26,9 @@ fn unique(n: usize) -> Vec<TxOut> {
 fn base_patterns_and_boundaries() {
     for (inputs, count, kind, visible) in [
         (1, 1, Kind::SingleTransfer, false),
-        (5, 1, Kind::SingleTransfer, false),
+        (3, 1, Kind::SingleTransfer, false),
+        (4, 1, Kind::SmallConsolidation, true),
+        (5, 1, Kind::SmallConsolidation, true),
         (6, 1, Kind::SmallConsolidation, true),
         (9, 1, Kind::SmallConsolidation, true),
         (10, 1, Kind::Consolidation, true),
@@ -269,7 +271,7 @@ fn positive_data_and_zero_values_are_excluded_from_structure() {
 
 #[test]
 fn input_and_distinct_script_boundaries() {
-    for (inputs, expected) in [(4, Kind::SingleTransfer), (7, Kind::SmallConsolidation)] {
+    for (inputs, expected) in [(4, Kind::SmallConsolidation), (7, Kind::SmallConsolidation)] {
         assert_eq!(classify(false, inputs, &unique(1)).unwrap().kind, expected);
     }
     for (scripts, expected) in [
@@ -285,5 +287,29 @@ fn input_and_distinct_script_boundaries() {
     let items: Vec<_> = (0..5).map(|_| output(1, 0)).collect();
     for (inputs, expected) in [(5, Kind::Split), (6, Kind::Complex)] {
         assert_eq!(classify(false, inputs, &items).unwrap().kind, expected);
+    }
+}
+
+#[test]
+fn small_consolidation_interpretations_and_data_outputs() {
+    let data = TxOut {
+        value: Amount::from_sat(99),
+        script_pubkey: ScriptBuf::from_bytes(vec![0x6a]),
+    };
+    for inputs in 4..=9 {
+        let pattern = classify(false, inputs, &[output(50, 1)]).unwrap();
+        assert_eq!(pattern.kind, Kind::SmallConsolidation);
+        assert_eq!(
+            pattern.interpretations(),
+            &[
+                TransactionInterpretation::CombiningSmallBalances,
+                TransactionInterpretation::PaymentWithoutChange,
+            ]
+        );
+        let mixed = classify(false, inputs, &[output(50, 1), output(0, 2), data.clone()]).unwrap();
+        assert_eq!(mixed.kind, Kind::SmallConsolidation);
+        assert_eq!(mixed.features.relevant_output_count, 1);
+        assert_eq!(mixed.features.op_return_count, 1);
+        assert_eq!(mixed.visible_kind(), Some(Kind::SmallConsolidation));
     }
 }

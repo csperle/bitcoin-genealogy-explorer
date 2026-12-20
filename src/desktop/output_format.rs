@@ -101,7 +101,7 @@ pub(super) fn short_identity(output: &Output) -> String {
 pub(super) fn pattern_label(kind: TransactionPatternKind) -> &'static str {
     use TransactionPatternKind::*;
     match kind {
-        SingleTransfer => "Einzeltransfer",
+        SingleTransfer => "Einzelausgabe",
         StandardPayment => "Standardzahlung",
         MultiplePayment => "Mehrfachzahlung",
         BatchPayment => "Sammelzahlung",

@@ -73,6 +73,7 @@ fn explanation(reason: TransactionInterpretation) -> &'static str {
         FullTransfer => "Vollständige Überweisung",
         ExactPayment => "Exakte Zahlung",
         WalletTransfer => "Wallet-Transfer",
+        PaymentWithoutChange => "Zahlung ohne Wechselgeld",
         PaymentWithChange => "Zahlung mit Wechselgeld",
         MultipleRecipients => "Zahlung an mehrere Empfänger",
         ExchangePayout => "Börsenauszahlung",

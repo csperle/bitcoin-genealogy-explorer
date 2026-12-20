@@ -136,13 +136,14 @@ Unter passenden Betragsgruppen gewinnt die grösste, bei Gleichstand die mit meh
 
 | Inputs | Ein relevanter Output | Zwei | Drei oder mehr |
 | --- | --- | --- | --- |
-| 1–5 | Einzeltransfer | Standardzahlung | Mehrfachzahlung |
+| 1–3 | Einzelausgabe | Standardzahlung | Mehrfachzahlung |
+| 4–5 | Kleine Konsolidierung | Standardzahlung | Mehrfachzahlung |
 | 6–9 | Kleine Konsolidierung | Zahlung mit vielen Inputs | Komplexe Transaktion |
 | Ab 10 | Konsolidierung | Zahlung mit vielen Inputs | Komplexe Transaktion |
 
-Einzeltransfer und Standardzahlung erscheinen nur in den Details und ohne Erklärungen. Bei OP_RETURN tritt «Datenausgabe» an ihre Stelle. Ohne relevante Outputs erscheint nur bei OP_RETURN ein Muster («Datenausgabe»). Bei anderen Mustern wird sie zusätzlich ausgewiesen. Alle Muster ausser Einzeltransfer und Standardzahlung gelten im [Graphen](#61-visuelle-unterscheidung) als auffällig.
+Einzelausgabe und Standardzahlung erscheinen nur in den Details und ohne Erklärungen. Bei OP_RETURN tritt «Datenausgabe» an ihre Stelle. Ohne relevante Outputs erscheint nur bei OP_RETURN ein Muster («Datenausgabe»). Bei anderen Mustern wird sie zusätzlich ausgewiesen. Alle Muster ausser Einzelausgabe und Standardzahlung gelten im [Graphen](#61-visuelle-unterscheidung) als auffällig.
 
-Der anfangs geöffnete Detailabschnitt nennt Muster, Inputzahl, gesamte und gegebenenfalls relevante Outputzahl sowie vorhandene OP_RETURN-Outputs. Bei einer passenden Betragsgruppe zeigt er Anzahl, Betrag und Skriptvielfalt der Gruppe, sonst bei mehreren relevanten Outputs die Zahl verschiedener Skripte und Beträge. Nur auffällige Muster erhalten getrennte «Mögliche Erklärungen» ohne Wahrscheinlichkeiten oder Zuschreibung eines tatsächlichen Zwecks.
+Der anfangs geöffnete Detailabschnitt nennt Muster, Inputzahl, gesamte und gegebenenfalls relevante Outputzahl sowie vorhandene OP_RETURN-Outputs. Bei einer passenden Betragsgruppe zeigt er Anzahl, Betrag und Skriptvielfalt der Gruppe, sonst bei mehreren relevanten Outputs die Zahl verschiedener Skripte und Beträge. Nur auffällige Muster erhalten getrennte «Mögliche Erklärungen» ohne Wahrscheinlichkeiten oder Zuschreibung eines tatsächlichen Zwecks. Bei kleiner Konsolidierung sind dies «Zusammenführung kleiner Guthaben» und «Zahlung ohne Wechselgeld».
 
 ## 8. Statistische Auswertungen
 
