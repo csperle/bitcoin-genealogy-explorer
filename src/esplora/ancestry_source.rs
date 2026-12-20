@@ -1,11 +1,15 @@
 use std::{
     collections::{HashMap, VecDeque},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use crate::{
     ChainCutoff, FetchPhase, HistoricalTransaction, HistoryIssue, HistoryStatus, InputResolution,
     OpenReason, OutPoint, Output, OutputId, Source, TransactionIdentity,
+    transaction_pattern::TransactionPattern,
 };
 
 use super::{
@@ -151,6 +155,7 @@ impl<T: Transport> Source for EsploraInputSource<T> {
         cancelled: &AtomicBool,
         report: &mut dyn FnMut(InputResolution),
     ) {
+        let mut patterns = HashMap::new();
         let mut prefetched = HashMap::<Hash, ReadResult<Transaction>>::new();
         for (offset, &(input_index, previous)) in inputs.iter().enumerate() {
             if cancelled.load(Ordering::Relaxed) {
@@ -194,9 +199,15 @@ impl<T: Transport> Source for EsploraInputSource<T> {
                 .map_err(open_reason)?;
                 let (height, block_hash) = block_at_cutoff(&candidate, self.cutoff)?;
                 candidate.check_shape().map_err(open_reason)?;
-                let make_output = |positions: &HashMap<Hash, u32>| {
+                let mut make_output = |positions: &HashMap<Hash, u32>| {
                     predecessor_output(
-                        &candidate, positions, previous, height, block_hash, spending,
+                        &candidate,
+                        positions,
+                        previous,
+                        height,
+                        block_hash,
+                        spending,
+                        &mut patterns,
                     )
                 };
 
@@ -292,6 +303,7 @@ fn predecessor_output(
     height: u32,
     block_hash: Hash,
     spending: TransactionIdentity,
+    patterns: &mut HashMap<HistoricalTransaction, Option<Arc<TransactionPattern>>>,
 ) -> Result<Output, OpenReason> {
     let &position = positions
         .get(&previous.txid)
@@ -315,6 +327,9 @@ fn predecessor_output(
     let script = candidate
         .output_script(previous.index)
         .map_err(open_reason)?;
+    let pattern = patterns
+        .entry(transaction)
+        .or_insert_with(|| candidate.pattern());
     Ok(Output {
         id: OutputId {
             transaction,
@@ -323,7 +338,7 @@ fn predecessor_output(
         txid: previous.txid,
         block_height: height,
         coinbase,
-        metadata: candidate.output_metadata(previous.index, &script),
+        metadata: candidate.output_metadata(previous.index, &script, pattern.clone()),
     })
 }
 

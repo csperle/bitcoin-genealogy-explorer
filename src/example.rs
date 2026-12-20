@@ -1,4 +1,4 @@
-use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, atomic::AtomicBool};
 
 use bitcoin::{
     Address, Amount, Network, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, Witness,
@@ -8,9 +8,11 @@ use bitcoin_genealogy_explorer::{
     AddressHistory, AddressHistorySource, AnalysisHistorySource, ChainCutoff,
     HistoricalTransaction, HistoryIssue, HistoryStatus, OpenReason, OutPoint, Output, OutputId,
     OutputMetadata, Source, TransactionIdentity,
+    transaction_pattern::{self, TransactionPattern},
 };
 
 pub(crate) const ADDRESS: &str = "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0";
+const PATTERN_ADDRESS: &str = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 const COINBASE_HEIGHT: u32 = 840_000;
 const COINBASE_TIME: u32 = 1_713_571_767;
 pub(crate) const CUTOFF: ChainCutoff = ChainCutoff {
@@ -19,26 +21,67 @@ pub(crate) const CUTOFF: ChainCutoff = ChainCutoff {
 };
 
 pub(crate) struct ExampleSource {
-    transactions: [Transaction; 3],
+    transactions: Vec<ExampleTransaction>,
+}
+
+struct ExampleTransaction {
+    identity: TransactionIdentity,
+    tx: Transaction,
+    pattern: Option<Arc<TransactionPattern>>,
+}
+
+impl ExampleTransaction {
+    fn new(tx: Transaction, block_height: u32, block_hash: [u8; 32], position: u32) -> Self {
+        Self {
+            identity: TransactionIdentity {
+                occurrence: HistoricalTransaction {
+                    block_hash,
+                    position,
+                },
+                block_height,
+                txid: txid_bytes(tx.compute_txid()),
+            },
+            pattern: transaction_pattern::classify(tx.is_coinbase(), tx.input.len(), &tx.output)
+                .map(Arc::new),
+            tx,
+        }
+    }
+
+    fn output(&self, index: u32) -> Option<Output> {
+        let output = self.tx.output.get(index as usize)?;
+        let TransactionIdentity {
+            occurrence,
+            txid,
+            block_height,
+        } = self.identity;
+        Some(Output {
+            id: OutputId {
+                transaction: occurrence,
+                index,
+            },
+            txid,
+            block_height,
+            coinbase: self.tx.is_coinbase(),
+            metadata: OutputMetadata {
+                value_sat: Some(output.value.to_sat()),
+                script_pubkey: Some(output.script_pubkey.clone()),
+                block_time: Some(COINBASE_TIME + (block_height - COINBASE_HEIGHT) * 600),
+                input_count: Some(self.tx.input.len()),
+                output_count: Some(self.tx.output.len()),
+                transaction_pattern: self.pattern.clone(),
+                ..OutputMetadata::default()
+            },
+        })
+    }
 }
 
 impl Default for ExampleSource {
     fn default() -> Self {
-        let root_script = ADDRESS
-            .parse::<Address<_>>()
-            .expect("the example address must be valid")
-            .require_network(Network::Bitcoin)
-            .expect("the example address must be on Mainnet")
-            .script_pubkey();
+        let root_script = example_script(ADDRESS);
         let true_script = Builder::new().push_int(1).into_script();
         let witness_script = true_script.to_p2wsh();
-        let coinbase = transaction(
-            vec![TxIn {
-                script_sig: Builder::new()
-                    .push_int(i64::from(COINBASE_HEIGHT))
-                    .into_script(),
-                ..TxIn::default()
-            }],
+        let coinbase = coinbase_transaction(
+            COINBASE_HEIGHT,
             vec![tx_out(312_500_000, witness_script.clone())],
         );
         let spend_witness = Witness::from_slice(&[true_script.as_bytes()]);
@@ -59,9 +102,13 @@ impl Default for ExampleSource {
                 tx_out(162_480_000, root_script),
             ],
         );
-        Self {
-            transactions: [coinbase, split, roots],
-        }
+        let mut transactions = vec![
+            ExampleTransaction::new(coinbase, COINBASE_HEIGHT, [1; 32], 0),
+            ExampleTransaction::new(split, CUTOFF.height - 1, [2; 32], 1),
+            ExampleTransaction::new(roots, CUTOFF.height, CUTOFF.hash, 1),
+        ];
+        append_pattern_examples(&mut transactions);
+        Self { transactions }
     }
 }
 
@@ -96,61 +143,109 @@ fn txid_bytes(txid: Txid) -> [u8; 32] {
     bytes
 }
 
-// The containing blocks are synthetic. Transaction IDs and inputs come from the transactions.
-fn occurrence(slot: usize) -> HistoricalTransaction {
-    HistoricalTransaction {
-        block_hash: [slot as u8 + 1; 32],
-        position: u32::from(slot != 0),
-    }
+fn example_script(address: &str) -> ScriptBuf {
+    address
+        .parse::<Address<_>>()
+        .expect("valid example address")
+        .require_network(Network::Bitcoin)
+        .expect("Mainnet example address")
+        .script_pubkey()
 }
 
-fn block_height(slot: usize) -> u32 {
-    [COINBASE_HEIGHT, CUTOFF.height - 1, CUTOFF.height][slot]
+fn coinbase_transaction(height: u32, outputs: Vec<TxOut>) -> Transaction {
+    transaction(
+        vec![TxIn {
+            script_sig: Builder::new().push_int(i64::from(height)).into_script(),
+            ..TxIn::default()
+        }],
+        outputs,
+    )
+}
+
+fn append_pattern_examples(transactions: &mut Vec<ExampleTransaction>) {
+    let target = example_script(PATTERN_ADDRESS);
+    let data = || tx_out(0, ScriptBuf::new_op_return([]));
+    let payments = |count: i64| {
+        (0..count)
+            .map(|i| {
+                let script = if i == 0 {
+                    target.clone()
+                } else {
+                    Builder::new().push_int(i).into_script().to_p2wsh()
+                };
+                tx_out(100_000 + i as u64, script)
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut batch = payments(10);
+    batch[1].script_pubkey = target.clone();
+    batch.push(data());
+    let mut equal = payments(5);
+    for output in &mut equal {
+        output.value = Amount::from_sat(100_000);
+    }
+    let cases = [
+        (1, payments(3)),
+        (2, batch),
+        (6, payments(1)),
+        (10, payments(1)),
+        (6, payments(2)),
+        (1, equal.clone()),
+        (5, equal),
+        (6, payments(3)),
+        (1, vec![tx_out(100_000, target), data()]),
+    ];
+    // Each case spends its own mature outputs, paying a fixed fee.
+    let mut funding = Vec::new();
+    for (count, outputs) in &cases {
+        let total = outputs.iter().map(|o| o.value.to_sat()).sum::<u64>() + 10_000;
+        for index in 0..*count {
+            let amount = total / count + if index == 0 { total % count } else { 0 };
+            funding.push(tx_out(amount, Builder::new().push_int(1).into_script()));
+        }
+    }
+    let height = COINBASE_HEIGHT + 1;
+    let parent = coinbase_transaction(height, funding);
+    let mut next = 0;
+    for (offset, (count, outputs)) in cases.into_iter().enumerate() {
+        let inputs = (0..count)
+            .map(|_| {
+                let input = spend(&parent, next, Witness::new());
+                next += 1;
+                input
+            })
+            .collect();
+        transactions.push(ExampleTransaction::new(
+            transaction(inputs, outputs),
+            CUTOFF.height,
+            CUTOFF.hash,
+            offset as u32 + 2,
+        ));
+    }
+    transactions.push(ExampleTransaction::new(parent, height, [4; 32], 0));
 }
 
 impl ExampleSource {
-    fn spending_slot(&self, identity: TransactionIdentity) -> Option<usize> {
-        (1..self.transactions.len()).find(|&slot| {
-            occurrence(slot) == identity.occurrence
-                && block_height(slot) == identity.block_height
-                && txid_bytes(self.transactions[slot].compute_txid()) == identity.txid
-        })
-    }
-
-    fn output(&self, slot: usize, index: u32) -> Option<Output> {
-        let transaction = &self.transactions[slot];
-        let output = transaction.output.get(index as usize)?;
-        Some(Output {
-            id: OutputId {
-                transaction: occurrence(slot),
-                index,
-            },
-            txid: txid_bytes(transaction.compute_txid()),
-            block_height: block_height(slot),
-            coinbase: transaction.is_coinbase(),
-            metadata: OutputMetadata {
-                value_sat: Some(output.value.to_sat()),
-                script_pubkey: Some(output.script_pubkey.clone()),
-                block_time: Some(COINBASE_TIME + (block_height(slot) - COINBASE_HEIGHT) * 600),
-                input_count: Some(transaction.input.len()),
-                output_count: Some(transaction.output.len()),
-                ..OutputMetadata::default()
-            },
-        })
+    fn spender(&self, identity: TransactionIdentity) -> Option<&Transaction> {
+        self.transactions
+            .iter()
+            .find(|entry| entry.identity == identity && !entry.tx.is_coinbase())
+            .map(|entry| &entry.tx)
     }
 }
 
 #[cfg(test)]
 pub(crate) fn graph() -> bitcoin_genealogy_explorer::Ancestry {
     let source = ExampleSource::default();
-    bitcoin_genealogy_explorer::Ancestry::new((0..2).filter_map(|index| source.output(2, index)))
+    bitcoin_genealogy_explorer::Ancestry::new(
+        (0..2).filter_map(|index| source.transactions[2].output(index)),
+    )
 }
 
 impl Source for ExampleSource {
     fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
-        let slot = self.spending_slot(transaction)?;
         Some(
-            self.transactions[slot]
+            self.spender(transaction)?
                 .input
                 .iter()
                 .map(|input| OutPoint {
@@ -167,10 +262,9 @@ impl Source for ExampleSource {
         input_index: usize,
         previous: OutPoint,
     ) -> Result<Output, OpenReason> {
-        let slot = self
-            .spending_slot(spending)
-            .ok_or(OpenReason::Unavailable)?;
-        let actual = self.transactions[slot]
+        let actual = self
+            .spender(spending)
+            .ok_or(OpenReason::Unavailable)?
             .input
             .get(input_index)
             .ok_or(OpenReason::Unavailable)?
@@ -178,9 +272,10 @@ impl Source for ExampleSource {
         if previous.txid != txid_bytes(actual.txid) || previous.index != actual.vout {
             return Err(OpenReason::Inconsistent);
         }
-        (0..slot)
-            .find(|&parent| self.transactions[parent].compute_txid() == actual.txid)
-            .and_then(|parent| self.output(parent, previous.index))
+        self.transactions
+            .iter()
+            .find(|parent| parent.identity.txid == previous.txid)
+            .and_then(|parent| parent.output(previous.index))
             .ok_or(OpenReason::Unavailable)
     }
 }
@@ -189,9 +284,17 @@ impl AddressHistorySource for ExampleSource {
     fn history(&mut self, script_pubkey: &[u8], cutoff: ChainCutoff) -> AddressHistory {
         let mut outputs = Vec::new();
         let status = if cutoff == CUTOFF
-            && self.transactions[2].output[0].script_pubkey.as_bytes() == script_pubkey
+            && [ADDRESS, PATTERN_ADDRESS]
+                .iter()
+                .any(|address| example_script(address).as_bytes() == script_pubkey)
         {
-            outputs.extend((0..2).filter_map(|index| self.output(2, index)));
+            for entry in &self.transactions {
+                for (index, output) in entry.tx.output.iter().enumerate() {
+                    if output.script_pubkey.as_bytes() == script_pubkey {
+                        outputs.push(entry.output(index as u32).expect("existing output"));
+                    }
+                }
+            }
             for output in &mut outputs {
                 output.metadata.history_spend_status =
                     bitcoin_genealogy_explorer::SpendStatus::Unspent;
@@ -221,6 +324,52 @@ mod tests {
     use bitcoin::blockdata::constants::COINBASE_MATURITY;
 
     use super::*;
+
+    #[test]
+    fn pattern_examples_cover_all_visible_kinds_and_trace_to_mature_coinbase_outputs() {
+        use bitcoin_genealogy_explorer::{
+            Analysis, transaction_pattern::TransactionPatternKind::*,
+        };
+
+        let mut analysis =
+            Analysis::load(PATTERN_ADDRESS, CUTOFF, &mut ExampleSource::default()).unwrap();
+        let roots = analysis.graph().nodes();
+        let patterns: Vec<_> = roots
+            .iter()
+            .map(|node| node.output.metadata.transaction_pattern.as_ref().unwrap())
+            .collect();
+        assert_eq!(
+            patterns
+                .iter()
+                .map(|pattern| pattern.visible_kind().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                MultiplePayment,
+                BatchPayment,
+                BatchPayment,
+                SmallConsolidation,
+                Consolidation,
+                ManyInputPayment,
+                Split,
+                EqualAmounts,
+                Complex,
+                DataOutput
+            ]
+        );
+        assert!(Arc::ptr_eq(patterns[1], patterns[2]));
+        assert_eq!(patterns[1].features.op_return_count, 1);
+        assert_eq!(patterns[1].features.output_count, 11);
+        assert_eq!(patterns[1].features.relevant_output_count, 10);
+        assert!(analysis.trace_layer(0, &mut ExampleSource::default()));
+        assert!(analysis.graph().paths_complete());
+        assert_eq!(analysis.statistics().edges, 40);
+        assert_eq!(analysis.statistics().coinbase_outputs, 38);
+        for node in &analysis.graph().nodes()[10..] {
+            assert!(node.output.coinbase);
+            assert!(node.output.metadata.transaction_pattern.is_none());
+            assert!(CUTOFF.height - node.output.block_height >= COINBASE_MATURITY);
+        }
+    }
 
     #[test]
     fn reference_graph_statistics_follow_the_committed_layers() {
@@ -334,7 +483,7 @@ mod tests {
     #[test]
     fn fixture_spends_each_mature_outpoint_once_and_conserves_value() {
         let source = ExampleSource::default();
-        let [coinbase, split, roots] = &source.transactions;
+        let [coinbase, split, roots] = [0, 1, 2].map(|i| &source.transactions[i].tx);
         assert!(coinbase.is_coinbase());
         assert!((2..=100).contains(&coinbase.input[0].script_sig.len()));
         assert_eq!(coinbase.output[0].value.to_sat(), 312_500_000);
@@ -344,8 +493,15 @@ mod tests {
         assert!(roots.output[0].script_pubkey.is_p2tr());
 
         let mut spent = HashSet::new();
-        for (slot, transaction) in source.transactions.iter().enumerate().skip(1) {
-            let parent = &source.transactions[slot - 1];
+        for (slot, transaction) in source
+            .transactions
+            .iter()
+            .take(3)
+            .map(|entry| &entry.tx)
+            .enumerate()
+            .skip(1)
+        {
+            let parent = &source.transactions[slot - 1].tx;
             let mut input_sat = 0;
             assert_eq!(transaction.input.len(), parent.output.len());
             for input in &transaction.input {
@@ -353,7 +509,11 @@ mod tests {
                 assert_eq!(outpoint.txid, parent.compute_txid());
                 assert!(spent.insert(outpoint));
                 if parent.is_coinbase() {
-                    assert!(block_height(slot) - block_height(slot - 1) >= COINBASE_MATURITY);
+                    assert!(
+                        source.transactions[slot].identity.block_height
+                            - source.transactions[slot - 1].identity.block_height
+                            >= COINBASE_MATURITY
+                    );
                 }
                 let previous = &parent.output[outpoint.vout as usize];
                 assert!(input.script_sig.is_empty());

@@ -607,6 +607,8 @@ fn keeps_equal_txids_distinct_when_each_block_occurrence_is_known() {
     let second = &graph.nodes()[2].output;
     assert_eq!(first.txid, second.txid);
     assert_ne!(first.id, second.id);
+    assert!(first.metadata.transaction_pattern.is_none());
+    assert!(second.metadata.transaction_pattern.is_none());
     assert_eq!(graph.statistics().root_spend_counts.unknown, 4);
 }
 

@@ -120,7 +120,7 @@ Für andere Knoten zeigt die Detailansicht «Ausgabe belegt», sobald eine aufge
 
 ### 7.2 Klassifikation von Transaktionsmustern
 
-Die Engine klassifiziert vollständige Transaktionen unabhängig von Netzwerk und Oberfläche nach den [Klassifikationsregeln](TRANSACTION_PATTERNS.md#3-klassifikationsalgorithmus). Die Einordnung ist noch nicht in die Datenversorgung oder Anzeige integriert. Anteile werden exakt ganzzahlig verglichen. Unter mehreren passenden Betragsgruppen entscheidet zuerst die Gruppengrösse, dann die Zahl unterschiedlicher Skripte und zuletzt der kleinste Satoshi-Betrag.
+Die Engine klassifiziert vollständige Transaktionen unabhängig von Netzwerk und Oberfläche nach den [Klassifikationsregeln](TRANSACTION_PATTERNS.md#3-klassifikationsalgorithmus). Die Datenversorgung übernimmt das optionale Muster bei der Adresshistorie und bei der Auflösung von Vorgänger-Outputs aus vollständigen Transaktionsdaten ohne zusätzliche Abfragen. Geschwister-Outputs desselben historischen Transaktionsvorkommens verwenden das Muster gemeinsam. Die Oberfläche zeigt Muster noch nicht an. Anteile werden exakt ganzzahlig verglichen. Unter mehreren passenden Betragsgruppen entscheidet zuerst die Gruppengrösse, dann die Zahl unterschiedlicher Skripte und zuletzt der kleinste Satoshi-Betrag.
 
 ## 8. Statistische Auswertungen
 
@@ -222,7 +222,7 @@ Unter «Einstellungen / API-Abrufe» stehen für die Sitzung drei Optionen zur W
 
 - **Direkte Verbindung.** Blockstream oder eine eigene HTTP(S)-Esplora-URL im Internet oder LAN. Eine numerische private IP in der URL wird automatisch als LAN-Ziel verwendet.
 - **Über Tor.** Blockstream oder eine eigene externe HTTP(S)-Esplora-URL über den konfigurierten SOCKS-Endpunkt. Für [zulässige Ziele](#141-adressen-und-routenbindung) und [Einrichtung](#142-tor-einrichten) gelten die folgenden Regeln.
-- **Offline-Beispieldaten.** Die App verwendet lokale Beispieldaten und füllt das Adressfeld bei «Übernehmen» mit der Taproot-Beispieladresse. Andere gültige Adressen haben im Beispiel keine überprüfbare Abdeckung.
+- **Offline-Beispieldaten.** Die App verwendet lokale Beispieldaten und füllt das Adressfeld bei «Übernehmen» mit der Taproot-Beispieladresse. Die Adresse `bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4` kann manuell für Musterbeispiele eingegeben werden. Andere gültige Adressen haben im Beispiel keine überprüfbare Abdeckung.
 
 «Übernehmen» validiert ohne Netzwerkzugriff. Fehler erscheinen im Dialog und lassen die bisherige Konfiguration bestehen. Letzte bestätigte eigene URL und SOCKS-Endpunkt bleiben beim Umschalten erhalten.
 
@@ -352,7 +352,8 @@ Alle fachlichen Regeln sind verbindlich. Die folgenden Fälle konkretisieren die
 | Neustart mit gleicher oder anderer Adresse | [Neuer Analysestand](#9-einzelne-analyseläufe) mit eigenem Stichtag und Altersbezugspunkt. Auch nach Fehler oder Abbruch nur Ergebnisse des neuen Laufs zeigen. |
 | Sichtbare Ergebnisse | Ungültige Eingabe bleibt neben der bisherigen Analyse samt Adresse sichtbar. Bei gültiger Eingabe öffnen Klick und Enter die [Warnung](#9-einzelne-analyseläufe). Abbrechen und Escape erhalten die Ansicht. |
 | App nach einem Offline-Lauf schliessen und erneut öffnen | Die [Startvorgaben](#14-datenanbieter) gelten wieder. Weder Beispieladresse noch Graph sind sichtbar. |
-| Nach dem Offline-Wechsel die Beispieladresse durch eine andere gültige Mainnet-Adresse ersetzen | Die App meldet fehlende Abdeckung und bietet keinen Layer-Schritt an. |
+| Nach dem Offline-Wechsel eine gültige Mainnet-Adresse ausserhalb der beiden Beispieladressen eingeben | Die App meldet fehlende Abdeckung und bietet keinen Layer-Schritt an. |
+| Offline-Musteradresse laden | Zehn Ausgangs-Outputs aus neun Transaktionen decken alle vorgesehenen sichtbaren Muster ab. Zwei Transaktionen enthalten einen OP_RETURN-Output. Bei der Sammelzahlung kommt er zum sichtbaren Muster hinzu, beim Einzeltransfer ist er allein sichtbar. |
 | Fortsetzen einer unterbrochenen Untersuchung im selben Lauf | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
 | Blockierter Esplora-Abruf in einem Layer-Schritt | Der Fortschrittsbalken bleibt sichtbar und der Input-Zähler bleibt bis zum Ende des Bearbeitungsversuchs gleich. Nach Abbruch und Fortsetzen ergibt sich derselbe Graph wie im ununterbrochenen Lauf |
 | Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen. Die Coinbase des Offline-Referenzgraphs erscheint nach dem zweiten Layer-Schritt einmal unter 2024 und einmal in der Epoche ab Block 840’000 |

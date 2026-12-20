@@ -38,6 +38,18 @@ fn transaction_path(txid: u8) -> String {
     format!("/tx/{}", hash(txid))
 }
 
+struct RecordsRequests<'a> {
+    fixture: FixtureTransport,
+    requests: &'a mut Vec<String>,
+}
+
+impl Transport for RecordsRequests<'_> {
+    fn get(&mut self, path: &str) -> Result<Vec<u8>, TransportError> {
+        self.requests.push(path.to_owned());
+        self.fixture.get(path)
+    }
+}
+
 struct BlockListProbe<'a> {
     fixture: FixtureTransport,
     requests: &'a mut usize,
@@ -101,18 +113,6 @@ fn reuses_a_predecessor_block_list_within_each_run() {
 
 #[test]
 fn counts_each_input_when_a_shared_predecessor_is_resolved_from_cache() {
-    struct RecordsRequests<'a> {
-        fixture: FixtureTransport,
-        requests: &'a mut Vec<String>,
-    }
-
-    impl Transport for RecordsRequests<'_> {
-        fn get(&mut self, path: &str) -> Result<Vec<u8>, TransportError> {
-            self.requests.push(path.to_owned());
-            self.fixture.get(path)
-        }
-    }
-
     let (mut fixture, previous) = ancestry_fixture(101, 101, &[(2, 0)]);
     let mut root: Value =
         serde_json::from_slice(&fixture.get(&transaction_path(3)).unwrap()).unwrap();
@@ -430,5 +430,121 @@ fn cached_inputs_require_the_same_transaction_identity() {
                 ..identity
             })
             .is_none()
+    );
+}
+
+#[test]
+fn invalid_unrelated_output_script_does_not_prevent_predecessor_resolution() {
+    let (mut fixture, mut previous) = ancestry_fixture(101, 101, &[(2, 0)]);
+    let mut unrelated = unrelated_prevout(3000);
+    unrelated["scriptpubkey"] = json!("not-hex");
+    previous["vout"] = json!([previous["vout"][0], unrelated]);
+    fixture.json(&transaction_path(2), &previous);
+    let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(fixture.clone())).unwrap();
+    let mut source = EsploraInputSource::new(fixture, CUTOFF);
+
+    assert!(analysis.trace_layer(0, &mut source));
+    let graph = analysis.graph();
+    assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 1)]);
+    assert_eq!(graph.nodes()[1].output.metadata.value_sat, Some(2_000));
+    assert!(
+        graph.nodes()[1]
+            .output
+            .metadata
+            .transaction_pattern
+            .is_none()
+    );
+}
+
+#[test]
+fn history_and_trace_classify_complete_transaction_for_matching_siblings_with_open_input() {
+    let (mut fixture, mut previous) = ancestry_fixture(101, 101, &[(2, 0), (2, 2), (4, 0)]);
+    let [coinbase, _] = transactions();
+    previous["vout"] = json!([
+        coinbase["vout"][0],
+        unrelated_prevout(2500),
+        coinbase["vout"][0]
+    ]);
+    let input = previous["vin"][0].clone();
+    let mut second_input = input.clone();
+    second_input["txid"] = json!(hash(5));
+    previous["vin"] = json!([input, second_input]);
+    fixture.json(&transaction_path(2), &previous);
+    fixture.reply(&transaction_path(4), Err(TransportError::Unavailable));
+
+    let mut history_fixture = FixtureTransport::new(1, 2, 0);
+    history_fixture.page(None, &[previous]);
+    history_fixture.block_txids(101, [1, 2, 3]);
+    let history = history_fixture.load();
+    assert_eq!(history.status, HistoryStatus::CompleteAccordingToSource);
+    assert_eq!(history.outputs.len(), 2);
+    let pattern = history.outputs[0]
+        .metadata
+        .transaction_pattern
+        .as_ref()
+        .unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        pattern,
+        history.outputs[1]
+            .metadata
+            .transaction_pattern
+            .as_ref()
+            .unwrap()
+    ));
+    assert_eq!(pattern.features.input_count, 2);
+    assert_eq!(pattern.features.output_count, 3);
+
+    let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(fixture.clone())).unwrap();
+    let mut requests = Vec::new();
+    let mut source = EsploraInputSource::new(
+        RecordsRequests {
+            fixture,
+            requests: &mut requests,
+        },
+        CUTOFF,
+    );
+    assert!(analysis.trace_layer(0, &mut source));
+    let graph = analysis.graph();
+    assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 1), (0, 2)]);
+    assert_eq!(
+        graph.nodes()[0].inputs().unwrap()[2].predecessor,
+        Err(OpenReason::Unavailable)
+    );
+    assert_eq!(
+        graph.nodes()[0]
+            .output
+            .metadata
+            .transaction_pattern
+            .as_ref()
+            .unwrap()
+            .features
+            .input_count,
+        3
+    );
+    let first = graph.nodes()[1]
+        .output
+        .metadata
+        .transaction_pattern
+        .as_ref()
+        .unwrap();
+    let second = graph.nodes()[2]
+        .output
+        .metadata
+        .transaction_pattern
+        .as_ref()
+        .unwrap();
+    assert_eq!(first, pattern);
+    assert_eq!(second, pattern);
+    assert!(std::sync::Arc::ptr_eq(first, second));
+    assert_eq!(
+        requests,
+        [
+            format!("/block/{}/txid/2", hash(101)),
+            transaction_path(3),
+            transaction_path(2),
+            format!("/block/{}/txids", hash(101)),
+            transaction_path(2),
+            transaction_path(4),
+        ]
     );
 }

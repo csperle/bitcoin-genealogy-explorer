@@ -307,11 +307,36 @@ fn highlights_only_visible_shared_ancestors_through_layer_steps() {
     assert_eq!(highlighted_fills(&app), expected_fills);
     assert_eq!(painted_graph_edges(&app), 6);
 
+    let snapshot = |graph: &bitcoin_genealogy_explorer::Ancestry| {
+        let nodes = graph
+            .nodes()
+            .iter()
+            .enumerate()
+            .map(|(index, node)| {
+                (
+                    node.layer,
+                    node.inspection.clone(),
+                    node.output.metadata.transaction_pattern.clone(),
+                    graph.path_statistics(index),
+                )
+            })
+            .collect::<Vec<_>>();
+        (nodes, graph.edges().collect::<Vec<_>>())
+    };
+    let graph = analysis(app.state()).graph();
+    let before = snapshot(graph);
+    assert!(
+        graph
+            .nodes()
+            .iter()
+            .any(|node| node.layer == 1 && node.output.metadata.transaction_pattern.is_some())
+    );
     app.get_by_role_and_label(Role::Button, "Layer filtern")
         .click();
     app.run();
     app.get_by_role_and_label(Role::CheckBox, "Layer 1").click();
     app.run();
+    assert_eq!(snapshot(analysis(app.state()).graph()), before);
     assert_eq!(highlighted_fills(&app), [theme::SHARED_COINBASE_SURFACE]);
     assert_eq!(
         app.get_by_role_and_label(Role::Button, coinbase_label.as_str())

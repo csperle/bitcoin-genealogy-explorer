@@ -20,6 +20,8 @@ cargo run --locked
 2. Klicke auf **Analyse starten**. Der Graph zeigt zwei Ausgangs-Outputs.
 3. Untersuche die angebotenen Layer nacheinander und wähle einen Knoten, um seine Output-Details zu sehen.
 
+Für weitere Offline-Beispiele kann die Adresse `bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4` manuell eingegeben werden. Sie liefert zehn Ausgangs-Outputs mit Transaktionsmustern. Die Musteranzeige folgt später.
+
 ## Eigene Adresse untersuchen
 
 Prüfe vor dem Start unter «Einstellungen / API-Abrufe» den [Datenanbieter und die Verbindungsart](docs/SPEC.md#14-datenanbieter). Die App startet mit direkter Verbindung zu Blockstream. Für Tor findest du dort die [Einrichtungshilfe](docs/SPEC.md#142-tor-einrichten). Gib deine öffentliche Mainnet-Adresse ein und beachte den [Datenschutzhinweis](docs/SPEC.md#15-datenschutz), bevor du die Anfrage bestätigst.

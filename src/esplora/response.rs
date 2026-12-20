@@ -1,7 +1,14 @@
-use bitcoin::ScriptBuf;
+use std::sync::Arc;
+
+use bitcoin::{Amount, ScriptBuf, TxOut};
 use serde::Deserialize;
 
-use crate::{HistoryIssue as Issue, HistoryStatus::Unverifiable, OutPoint, OutputMetadata};
+use crate::{
+    HistoryIssue as Issue,
+    HistoryStatus::Unverifiable,
+    OutPoint, OutputMetadata,
+    transaction_pattern::{self, TransactionPattern},
+};
 
 use super::{Hash, ReadResult};
 
@@ -56,13 +63,37 @@ impl Transaction {
             .script()
     }
 
-    pub(super) fn output_metadata(&self, index: u32, script: &[u8]) -> OutputMetadata {
+    pub(super) fn pattern(&self) -> Option<Arc<TransactionPattern>> {
+        if self.is_coinbase() {
+            return None;
+        }
+        // A malformed sibling must not invalidate an otherwise usable predecessor.
+        let outputs = self
+            .vout
+            .iter()
+            .map(|output| {
+                Some(TxOut {
+                    value: Amount::from_sat(output.value),
+                    script_pubkey: ScriptBuf::from_bytes(output.script().ok()?),
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        transaction_pattern::classify(false, self.vin.len(), &outputs).map(Arc::new)
+    }
+
+    pub(super) fn output_metadata(
+        &self,
+        index: u32,
+        script: &[u8],
+        transaction_pattern: Option<Arc<TransactionPattern>>,
+    ) -> OutputMetadata {
         OutputMetadata {
             value_sat: Some(self.output_value(index)),
             script_pubkey: Some(ScriptBuf::from_bytes(script.to_vec())),
             block_time: self.status.block_time,
             input_count: Some(self.vin.len()),
             output_count: Some(self.vout.len()),
+            transaction_pattern,
             ..OutputMetadata::default()
         }
     }

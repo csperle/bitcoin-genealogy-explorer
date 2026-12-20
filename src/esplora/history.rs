@@ -187,6 +187,7 @@ impl<T: Transport> Client<'_, T> {
                 }
             }
             if height <= cutoff.height && !matches.is_empty() {
+                let pattern = transaction.pattern();
                 page.funding.push(FundingTransaction {
                     block: hash,
                     txid,
@@ -194,7 +195,12 @@ impl<T: Transport> Client<'_, T> {
                     coinbase: transaction.is_coinbase(),
                     outputs: matches
                         .into_iter()
-                        .map(|index| (index, transaction.output_metadata(index, script)))
+                        .map(|index| {
+                            (
+                                index,
+                                transaction.output_metadata(index, script, pattern.clone()),
+                            )
+                        })
                         .collect(),
                 });
             }

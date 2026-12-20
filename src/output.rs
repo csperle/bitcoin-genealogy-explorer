@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use bitcoin::{Address, Network, ScriptBuf};
 
-use crate::ancestry::OutputId;
+use crate::{ancestry::OutputId, transaction_pattern::TransactionPattern};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Output {
@@ -32,6 +34,8 @@ pub struct OutputMetadata {
     pub block_time: Option<u32>,
     pub input_count: Option<usize>,
     pub output_count: Option<usize>,
+    /// Shared by outputs of the same historical transaction.
+    pub transaction_pattern: Option<Arc<TransactionPattern>>,
     /// Spend status established by the address history at the analysis cutoff.
     pub history_spend_status: SpendStatus,
 }
@@ -72,5 +76,8 @@ impl OutputMetadata {
         self.block_time = self.block_time.or(other.block_time);
         self.input_count = self.input_count.or(other.input_count);
         self.output_count = self.output_count.or(other.output_count);
+        if self.transaction_pattern.is_none() {
+            self.transaction_pattern = other.transaction_pattern;
+        }
     }
 }
