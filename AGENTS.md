@@ -2,10 +2,10 @@
 
 ## Dokumentation
 
-- Prüfe vor Produktänderungen selbst oder über die [Anforderungsrecherche](#delegation) die offenen Punkte in [STATUS.md](docs/STATUS.md) und die relevanten Abschnitte von [SPEC.md](docs/SPEC.md) samt Abnahmekriterien. Nutze Überschriften, Verweise und gezielte Suche. Lies weitere Quellen in Ausschnitten, erweitere den Kontext bei unklaren Abhängigkeiten und lies Unverändertes nur bei Bedarf erneut.
+- Prüfe vor Produktänderungen selbst oder über die [Anforderungsrecherche](#delegation) die offenen Punkte und Abnahmen in [STATUS.md](docs/STATUS.md), die relevanten Produktanforderungen in [SPEC.md](docs/SPEC.md) und die zugehörigen Tests. Nutze Überschriften, Verweise und gezielte Suche. Lies weitere Quellen in Ausschnitten, erweitere den Kontext bei unklaren Abhängigkeiten und lies Unverändertes nur bei Bedarf erneut.
 - Schliesse `docs/archive/` bei Suchen und Routineprüfungen aus (`rg -g '!docs/archive/**'`). Lies nur die benötigten Archivabschnitte bei einem Archivauftrag oder einer sonst ungeklärten historischen Frage.
 - Beauftrage als Hauptagent nach jeder Änderung den [documentation_maintainer](.codex/agents/documentation_maintainer.toml) ohne Gesprächshistorie (`fork_turns="none"`), möglichst parallel zum Prüflauf. Übergib Ziel, Diff-Basis, neue Dateien, fachliche Änderungen und technische Entscheidungen samt Begründungen. Falls die Rolle fehlt, nutze einen allgemeinen Agenten mit den Vorgaben der Rollendatei.
-- Prüfe vor Abschluss die fachlichen Änderungen an der Dokumentation, kläre Widersprüche und berücksichtige spätere Korrekturen. Ohne Delegationsmöglichkeit übernimm die Pflege gemäss Rollendatei selbst.
+- Gleiche als Hauptagent die Rückmeldung für SPEC, STATUS, DECISIONS und README mit dem finalen Diff zur Ausgangsbasis und den tatsächlichen Dateiinhalten ab. Berücksichtige neue Dateien und spätere Korrekturen. Kläre Widersprüche und prüfe nach Verschiebungen die Verweise in aktiven Dokumenten. Bei beauftragten Commits kontrolliere auch den eingecheckten Stand. Ohne Delegationsmöglichkeit übernimm die Pflege gemäss Rollendatei selbst.
 
 ## Sprachkonvention
 
@@ -42,6 +42,7 @@ Berichte abschliessend kurz über Ergebnis, Prüfungen, relevante Entscheidungen
 
 - Der Hauptagent verantwortet Planung, Architektur, Schnittstellen, Integration und Abschluss. Er implementiert Funktionen und Fehlerkorrekturen selbst. Die einzige Ausnahme für delegierte Änderungen am Produktcode sind [mechanische Refactorings](#mechanische-refactorings).
 - Starte die folgenden Rollen ohne Gesprächshistorie (`fork_turns="none"`). Bündle verwandte Fragen, nutze denselben Agenten für passende Folgeaufträge und bearbeite unabhängige Aufgaben möglichst parallel. Übergib nur den nötigen Kontext.
+- Verwende beim Start eines Subagenten den vollständigen Rollennamen als `task_name`, etwa `test_runner`. Wenn du dieselbe Rolle im selben Kontext mehrfach startest, ergänze bei Bedarf ein eindeutiges Suffix, etwa `test_runner_2`.
 - Falls eine Rolle fehlt, nutze einen allgemeinen Agenten mit Modell, Aufwand und Anweisungen der Rollendatei. Ohne Delegationsmöglichkeit übernimmt der Hauptagent die Aufgabe selbst.
 - Beauftrage bei umfangreicher oder verteilter Anforderungslage den [requirements_researcher](.codex/agents/requirements_researcher.toml) mit Ziel und Umfang. Kläre Widersprüche und entscheide selbst über die Auslegung.
 
@@ -62,6 +63,8 @@ Berichte abschliessend kurz über Ergebnis, Prüfungen, relevante Entscheidungen
 
 ### Fachliche Abnahme
 
+- Leite die Abnahme aus Auftrag und Produktanforderungen ab. Halte ausstehende Nachweise ausschliesslich unter [Offene Abnahmen](docs/STATUS.md#offene-abnahmen) fest. Prüfe auch nach reinen Teständerungen, welche Nachweise noch fehlen. Entferne erledigte Punkte nach erfolgreicher manueller Abnahme oder automatisierter Abdeckung.
+- Wiederhole bei Änderungen an der [Routenbindung](docs/SPEC.md#141-adressen-und-routenbindung) die Kontrolle der tatsächlichen Netzwerk- und DNS-Zugriffe unter Linux mit echten Diensten und bei deren Ausfall. Prüfe bei Änderungen an [externen Links](docs/SPEC.md#15-datenschutz) die Übergabe an den Systembrowser nach Freigabe und Abbruch.
 - Beauftrage bei Produktänderungen nach den Prüfungen den [acceptance_reviewer](.codex/agents/acceptance_reviewer.toml). Übergib Ziel, Kriterien, Diff-Basis, betroffene und neue Dateien sowie aktuelle Prüf- und Sichtbefunde.
 - Kläre Abweichungen und fehlende Nachweise, korrigiere bestätigte Fehler und prüfe betroffene Kriterien erneut. Die abschliessende Bewertung bleibt beim Hauptagenten.
 

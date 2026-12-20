@@ -19,6 +19,7 @@
 | ADR-013 | [Graphansicht auf einem gemeinsamen Layout](#adr-013--graphansicht-auf-einem-gemeinsamen-layout) | Akzeptiert |
 | ADR-014 | [Einheitliche Adressprüfung und Skriptableitung](#adr-014--einheitliche-adressprüfung-und-skriptableitung) | Akzeptiert |
 | ADR-015 | [Lokale Blockzeiten und UTC-Statistik](#adr-015--lokale-blockzeiten-und-utc-statistik) | Akzeptiert |
+| ADR-016 | [Transaktionsmuster pro historischem Vorkommen](#adr-016--transaktionsmuster-pro-historischem-vorkommen) | Akzeptiert |
 
 ## ADR-001 – Engine und Desktop in einem Cargo-Paket
 
@@ -179,3 +180,13 @@
 **Entscheidung.** Der Desktop verwendet Jiff mit Systemdaten für die [lokale Zeitanzeige](SPEC.md#131-anzeige-der-systemzeitzone). Die Engine berechnet Alter und Jahresgruppen unabhängig von der Anzeigezone.
 
 **Konsequenzen.** Die lokale Darstellung hängt von den verfügbaren Zeitzonendaten ab. Um den Jahreswechsel kann ein Output im Graphen ein anderes Kalenderjahr zeigen als in der Statistik.
+
+## ADR-016 – Transaktionsmuster pro historischem Vorkommen
+
+**Status** Akzeptiert
+
+**Kontext.** Mehrere Outputs können zur selben Transaktion gehören. Der sichtbare Graph enthält oft nur einen Teil ihrer Outputs. Eine Klassifikation anhand dieser Auswahl könnte sich beim Laden weiterer Layer ändern.
+
+**Entscheidung.** Die [Engine](../src/transaction_pattern.rs) ermittelt das [Muster](SPEC.md#72-klassifikation-von-transaktionsmustern) aus der vollständigen Outputliste und der Inputzahl. Adresshistorie und Vorgängerauflösung übernehmen das optionale Ergebnis für die Outputs desselben [historischen Vorkommens](#adr-002--historische-output-identität-und-bip30). Graph und Details verwenden dieselben Merkmale und trennen sie von möglichen Deutungen.
+
+**Konsequenzen.** Die Klassifikation erfordert keine zusätzlichen Abfragen und bleibt unabhängig von der Ansicht. Fehlen der Quelle erforderliche Angaben, bleibt das Muster aus. Die Rückverfolgung kann weiterlaufen.

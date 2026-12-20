@@ -18,9 +18,9 @@ cargo run --locked
 
 1. Öffne **Einstellungen**, wähle **Offline-Beispieldaten** als Datenanbieter und klicke auf **Übernehmen**. Die App trägt die Beispieladresse ein.
 2. Klicke auf **Analyse starten**. Der Graph zeigt zwei Ausgangs-Outputs.
-3. Untersuche die angebotenen Layer nacheinander und wähle einen Knoten, um seine Output-Details zu sehen.
+3. Wähle einen Ausgangs-Output. Unter «Transaktionsmuster» siehst du die Merkmale einer Standardzahlung. Untersuche danach die angebotenen Layer nacheinander.
 
-Für weitere Offline-Beispiele kann die Adresse `bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4` manuell eingegeben werden. Sie liefert zehn Ausgangs-Outputs mit Transaktionsmustern. Die Musteranzeige folgt später.
+Für weitere Offline-Beispiele kann die Adresse `bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4` manuell eingegeben werden. Starte damit eine neue Analyse. Wähle zum Beispiel einen Output einer Sammelzahlung. Unter «Transaktionsmuster» findest du neben den Messwerten auch mögliche Erklärungen.
 
 ## Eigene Adresse untersuchen
 
@@ -34,8 +34,8 @@ Die [Engine](AGENTS.md#architektur) lässt sich ohne Fenster testen.
 cargo test --workspace --locked
 ```
 
-- [Produktumfang](docs/SPEC.md#1-ziel-der-anwendung) und [Abnahmekriterien](docs/SPEC.md#17-fachliche-abnahmekriterien)
-- [Offene Punkte](docs/STATUS.md)
+- [Produktumfang](docs/SPEC.md#1-ziel-der-anwendung)
+- [Offene Punkte](docs/STATUS.md) und [offene Abnahmen](docs/STATUS.md#offene-abnahmen)
 - [Archiv der umgesetzten Features und abgeschlossenen Pläne](docs/archive/)
 - [Technische Entscheidungen](docs/DECISIONS.md#übersicht)
 - [Stack](AGENTS.md#ziel-und-stack), [Arbeitsablauf](AGENTS.md#arbeitsablauf) und [Prüfkommandos](AGENTS.md#testdurchführung)

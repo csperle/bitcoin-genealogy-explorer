@@ -22,7 +22,7 @@ Für jeden Nicht-Coinbase-Output folgt die Anwendung allen Inputs seiner erzeuge
 
 ### 3.3 Vollständige Abstammung statt Satoshi-Zuordnung
 
-Bitcoin ordnet Inputs innerhalb einer Transaktion nicht verbindlich einzelnen Outputs zu. Bei Inputs A (0.6 BTC) und B (0.4 BTC), Outputs X (0.5 BTC) und Y (0.49 BTC) und 0.01 BTC Gebühren verfolgt die Anwendung für X sowohl A als auch B vollständig zurück. Sie weist X keinen Anteil aus A oder B zu.
+Bitcoin ordnet Inputs innerhalb einer Transaktion nicht verbindlich einzelnen Outputs zu. Jeder Output hat die vollständige [Abstammung](#32-rückverfolgung-der-herkunft) der Transaktion. Eine anteilige Zuordnung zu bestimmten Inputs entfällt.
 
 ### 3.4 Ende eines Suchpfades
 
@@ -56,7 +56,7 @@ Der Layer ist die kürzeste bekannte Entfernung von einem beliebigen Ausgangskno
 2. Bei [ausreichender Abdeckung](#121-vollständigkeit-der-adresshistorie) den niedrigsten Layer mit offenen, bearbeitbaren Aufgaben anbieten. Sind frühere Aufgaben unauflösbar, darf der Benutzer ausdrücklich einen tieferen erreichbaren Layer wählen.
 3. Pro Anforderung genau einen Layer untersuchen, Knoten und Kanten ergänzen, Coinbase-Endpunkte markieren und Statistiken aktualisieren. Es gibt keine feste Tiefengrenze. Ein Layer ist vollständig verarbeitet, wenn alle zu untersuchenden Knoten erfolgreich verarbeitet sind.
 
-Auch während eines Input-Abrufs sind Abbruch und Fortsetzung im selben Lauf möglich. Beim Fortsetzen nur offene Inputs untersuchen. Nachträglich aufgelöste Referenzen erfordern eine Neuberechnung von Layern und Pfadstatistiken.
+Auch während eines Input-Abrufs sind Abbruch und Fortsetzung im selben Lauf möglich. Beim Fortsetzen nur offene Inputs untersuchen. Bei unverändertem Datenstand muss derselbe Graph wie bei einem ununterbrochenen Lauf entstehen. Nachträglich aufgelöste Referenzen erfordern eine Neuberechnung von Layern und Pfadstatistiken.
 
 ## 6. Graphische Darstellung
 
@@ -68,11 +68,11 @@ Ausgangsknoten, Zwischenknoten und Coinbase-Endpunkte, Auswahl, [Untersuchungsst
 
 Beschrifte Knoten mit verkürzter Adresse oder ersatzweise dem Ausgabeskript. Neben dem Output-Index stehen [lokales Datum und Uhrzeit](#131-anzeige-der-systemzeitzone) des bestätigenden Blocks oder «Zeit unbekannt». Bei höherem Zoom erscheinen BTC-Betrag des Outputs und Blockhöhe. Eine Markierung zeigt den Untersuchungszustand, die [Details](#7-informationen-zu-einzelnen-knoten) dessen Bezeichnung.
 
-Ab Zoom 0,9 zeigt ein neutrales Symbol neben der Blockhöhe das sichtbare [Transaktionsmuster](#72-klassifikation-von-transaktionsmustern). Die zugängliche Knotenbeschreibung nennt das Muster unabhängig vom Zoom. Knotengrösse und Position bleiben erhalten.
+Ab Zoom 0,9 kennzeichnet ein neutrales Symbol neben der Blockhöhe auffällige [Transaktionsmuster](#72-klassifikation-von-transaktionsmustern). Die zugängliche Knotenbeschreibung nennt auffällige Muster unabhängig vom Zoom. Knotengrösse und Position bleiben erhalten.
 
 Bei ausreichendem Zoom steht «Inputs» unter Nicht-Coinbase-Knoten neben den ausgehenden Pfeilen. Schon vor dem nächsten Schritt zählt die Anzeige ohne Zusatzabruf alle [Input-Referenzen](#42-kanten), auch offene und solche zu geladenen Outputs. Die Zahl neuer Knoten hängt von Auflösung und [Layer-Zuordnung](#44-layer) ab.
 
-Eine zuschaltbare Ansicht kennzeichnet benachbarte Outputs desselben historischen Transaktionsvorkommens innerhalb eines Layers durch einen gemeinsamen Rahmen mit verkürzter TXID. Jeder Output bleibt einzeln auswählbar. Die Gruppierung ist anfangs aus. Umschalten erhält die Positionen.
+Eine zuschaltbare Ansicht kennzeichnet benachbarte Outputs desselben historischen Transaktionsvorkommens innerhalb eines Layers durch einen gemeinsamen Rahmen mit verkürzter TXID. Jeder Output bleibt einzeln auswählbar. Die Gruppierung ist anfangs aus.
 
 ### 6.2 Interaktionsmöglichkeiten
 
@@ -88,9 +88,9 @@ Die Minimap ist beim Programmstart eingeschaltet und erscheint, sobald ein Graph
 
 Unter «Transaktion und Block» öffnen getrennte Links erst bei Aktivierung das gewählte Vorkommen und seinen Block im [eingestellten Explorer](#14-datenanbieter). Ist eine doppelte TXID dort mehrdeutig, biete nur den eindeutig zugehörigen Block an. Fehlt auch dieser, zeige die Einschränkung. Offline-Beispiele erhalten einen Hinweis.
 
-Filter dürfen ausschliesslich die Darstellung beeinflussen und nicht die zugrunde liegenden Abstammungsbeziehungen verändern.
+Minimap und Hervorhebung lassen beim Umschalten Zoom, Ausschnitt und Auswahl unverändert. Gruppierung, Hervorhebung und Layerfilter erhalten Knotenpositionen und Abstammungsbeziehungen. Die Statistik berücksichtigt stets den gesamten Graphen.
 
-Über «Layer filtern» in der Graph-Werkzeugleiste lassen sich einzelne Layer ausblenden und mit «Alle Layer anzeigen» wieder einblenden. Sichtbare Knoten behalten ihre Position. Eine Kante ist nur sichtbar, wenn beide Endpunkte sichtbar sind. Neue Layer eines laufenden Graphen sind zunächst sichtbar. Die Graphsuche umfasst alle geladenen Outputs und blendet bei der Auswahl eines ausgeblendeten Treffers dessen Layer ein. Der Filter öffnet neben der Suche. Neue Läufe starten mit allen Layern sichtbar.
+Über «Layer filtern» in der Graph-Werkzeugleiste lassen sich einzelne Layer ausblenden und mit «Alle Layer anzeigen» wieder einblenden. Eine Kante ist nur sichtbar, wenn beide Endpunkte sichtbar sind. Neue Layer eines laufenden Graphen sind zunächst sichtbar. Die Graphsuche umfasst alle geladenen Outputs und blendet bei der Auswahl eines ausgeblendeten Treffers dessen Layer ein. Der Filter öffnet neben der Suche. Neue Läufe starten mit allen Layern sichtbar.
 
 Der Schalter «Gemeinsame Vorfahren hervorheben» in der Graph-Werkzeugleiste hellt den Hintergrund sichtbarer Outputs auf, die von mindestens zwei verschiedenen Ausgangs-Outputs erreichbar sind. Knotenrolle, Untersuchungsstatus und Auswahl bleiben erkennbar. Solange der Schalter aktiv ist, berücksichtigt die Ansicht auch neu ermittelte gemeinsame Vorfahren. Ein neuer Lauf beginnt mit ausgeschalteter Hervorhebung. Der Schalter neben dem Filter meldet seinen Zustand. Die Markierung bleibt auch ohne Beschriftung sichtbar und gehört zum zugänglichen Knotennamen.
 
@@ -98,7 +98,7 @@ Beim Hinzufügen neuer Layer soll die bisherige Anordnung des Graphen möglichst
 
 ## 7. Informationen zu einzelnen Knoten
 
-Die Details erscheinen neben dem Graphen (bis 400 logische Pixel breit) oder bei wenig Platz als Dialog. Zeige verfügbare Daten und kennzeichne mögliche Erklärungen gemäss [Abschnitt 7.2](#72-klassifikation-von-transaktionsmustern) als solche. Bitcoin-Adresse, TXID, Ausgabeskript (Hex) und Block-Hash lassen sich jeweils vollständig kopieren.
+Die Details erscheinen neben dem Graphen (bis 400 logische Pixel breit) oder bei wenig Platz als Dialog. Bitcoin-Adresse, TXID, Ausgabeskript (Hex) und Block-Hash lassen sich jeweils vollständig kopieren.
 
 - Ausgabeskript und Skripttyp, vollständige Adresse (ersatzweise Skriptdarstellung), Coinbase-Eigenschaft und [Ausgabestatus](#71-ausgabestatus).
 - TXID, Position im Block, Input- und Output-Anzahl, Blockhöhe, Hash, Datum, Uhrzeit und Alter des Outputs.
@@ -122,7 +122,25 @@ Für andere Knoten zeigt die Detailansicht «Ausgabe belegt», sobald eine aufge
 
 ### 7.2 Klassifikation von Transaktionsmustern
 
-Die Engine klassifiziert vollständige Transaktionen unabhängig von Netzwerk und Oberfläche nach den [Klassifikationsregeln](TRANSACTION_PATTERNS.md#3-klassifikationsalgorithmus). Die Datenversorgung übernimmt das optionale Muster bei der Adresshistorie und bei der Auflösung von Vorgänger-Outputs aus vollständigen Transaktionsdaten ohne zusätzliche Abfragen. Geschwister-Outputs desselben historischen Transaktionsvorkommens verwenden das Muster gemeinsam. Der Graph zeigt das sichtbare Muster gemäss [Abschnitt 6.1](#61-visuelle-unterscheidung). Anteile werden exakt ganzzahlig verglichen. Unter mehreren passenden Betragsgruppen entscheidet zuerst die Gruppengrösse, dann die Zahl unterschiedlicher Skripte und zuletzt der kleinste Satoshi-Betrag.
+Alle Outputs desselben historischen Transaktionsvorkommens teilen ein Muster, sofern die Inputzahl und alle Outputs vorliegen. Coinbase und Transaktionen ohne Inputs bleiben ohne Muster. Auch offene Inputs zählen. Relevant sind nur positive Outputs ohne OP_RETURN. OP_RETURN zählt separat als Datenausgabe.
+
+Für relevante Outputs gilt die erste passende Regel.
+
+1. **Betragsgleiche Outputs** ab fünf Inputs, wenn mindestens 30 % der relevanten Outputs denselben Betrag und zusammen mindestens fünf verschiedene Ausgabeskripte haben.
+2. **Aufteilung** bei weniger als sechs Inputs und mindestens fünf relevanten Outputs, von denen mindestens 80 % denselben Betrag haben.
+3. **Sammelzahlung** ab zehn relevanten Outputs, bei sechs oder mehr Inputs zusätzlich mindestens drei relevante Outputs pro Input.
+
+Unter passenden Betragsgruppen gewinnt die grösste, bei Gleichstand die mit mehr unterschiedlichen Skripten und zuletzt die mit dem kleinsten Betrag. Trifft keine der drei Regeln zu, entscheidet die Anzahl der Inputs und relevanten Outputs.
+
+| Inputs | Ein relevanter Output | Zwei | Drei oder mehr |
+| --- | --- | --- | --- |
+| 1–5 | Einzeltransfer | Standardzahlung | Mehrfachzahlung |
+| 6–9 | Kleine Konsolidierung | Zahlung mit vielen Inputs | Komplexe Transaktion |
+| Ab 10 | Konsolidierung | Zahlung mit vielen Inputs | Komplexe Transaktion |
+
+Einzeltransfer und Standardzahlung erscheinen nur in den Details und ohne Erklärungen. Bei OP_RETURN tritt «Datenausgabe» an ihre Stelle. Ohne relevante Outputs erscheint nur bei OP_RETURN ein Muster («Datenausgabe»). Bei anderen Mustern wird sie zusätzlich ausgewiesen. Alle Muster ausser Einzeltransfer und Standardzahlung gelten im [Graphen](#61-visuelle-unterscheidung) als auffällig.
+
+Der anfangs geöffnete Detailabschnitt nennt Muster, Inputzahl, gesamte und gegebenenfalls relevante Outputzahl sowie vorhandene OP_RETURN-Outputs. Bei einer passenden Betragsgruppe zeigt er Anzahl, Betrag und Skriptvielfalt der Gruppe, sonst bei mehreren relevanten Outputs die Zahl verschiedener Skripte und Beträge. Nur auffällige Muster erhalten getrennte «Mögliche Erklärungen» ohne Wahrscheinlichkeiten oder Zuschreibung eines tatsächlichen Zwecks.
 
 ## 8. Statistische Auswertungen
 
@@ -157,7 +175,7 @@ Output-Beträge sind anzeigbare Blockchain-Daten. Summen historischer Outputs od
 
 ## 9. Einzelne Analyseläufe
 
-Pro Sitzung sind unabhängige Läufe für gleiche oder andere Adressen möglich. «Analyse starten» heisst nach dem ersten Lauf «Neue Analyse starten». Bei sichtbaren Ergebnissen verlangt die App nach gültiger Eingabe eine Bestätigung des Verlusts. Die Warnung hebt «Verwerfen und neu starten» rot hervor. «Abbrechen» erhält den gesamten Stand. Erst beim tatsächlichen Start verwirft die App Graph, Auswahl und Ansichtsposition und zeigt den Aufbau ab Layer 0. Bei Fehler oder Abbruch zeigt sie den Zustand und die Teilergebnisse des gestarteten Laufs.
+Pro Sitzung sind unabhängige Läufe für gleiche oder andere Adressen möglich. «Analyse starten» heisst nach dem ersten Lauf «Neue Analyse starten». Ungültige Eingaben lassen die bisherige Analyse samt Adresse sichtbar. Bei sichtbaren Ergebnissen verlangen Klick und Enter nach gültiger Eingabe eine Bestätigung des Verlusts. Die Warnung hebt «Verwerfen und neu starten» rot hervor. «Abbrechen» und Escape erhalten den gesamten Stand. Erst beim tatsächlichen Start verwirft die App Graph, Auswahl und Ansichtsposition und zeigt den Aufbau ab Layer 0. Bei Fehler oder Abbruch zeigt sie den Zustand und die Teilergebnisse des gestarteten Laufs.
 
 Die Anwendung führt keine Sammlung früherer Analysen und speichert Analysen beim Beenden nicht.
 
@@ -169,7 +187,7 @@ Beide Bezugspunkte bleiben beim Fortsetzen fest. Spätere Eingänge erfordern ei
 
 ## 11. Sonderfälle
 
-Für die Abnahme gelten insbesondere folgende Bitcoin-Sonderfälle.
+Die Rückverfolgung umfasst auch folgende Bitcoin-Sonderfälle.
 
 - Mehrere Inputs oder Outputs, auch bei Coinbase, mehrere Zahlungen an dieselbe Adresse, Adresswiederverwendung, Selbstzahlungen, Wechselgeld und CoinJoin.
 - Legacy, SegWit, Taproot, gültige unbekannte Witness-Typen, Multisignatur, historische Pay-to-Public-Key-Outputs und Skripte ohne eindeutige Adresse.
@@ -193,7 +211,7 @@ Ermittle die Historie zum [Stichtag](#10-blockchain-stichtag-und-reproduzierbark
 - **Vollständigkeit nicht überprüfbar.** Lücken, Widersprüche oder Quellenbeschränkungen verhindern den Nachweis. Weise bekannte Einschränkungen aus.
 - **Unabhängig anhand der Blockchain verifiziert.** Die Abdeckung ist unabhängig von der Quelle nachgewiesen.
 
-Nur die erste oder dritte Einstufung erlaubt reguläre Rückverfolgung oder «Keine historischen Treffer». Eine leere Antwort allein genügt nicht. Für den Prototyp ist keine unabhängige Verifikation erforderlich.
+Nur die erste oder dritte Einstufung erlaubt reguläre Rückverfolgung oder «Keine historischen Treffer». Scheitert der Stichtag, entfällt der Historienabruf. Eine leere Antwort allein genügt nicht. Bei widersprüchlichen Daten oder Abbruch bleiben geprüfte Outputs auswählbar und ein erneuter Abruf möglich. Für den Prototyp ist keine unabhängige Verifikation erforderlich.
 
 ### 12.2 Vollständigkeit der Abstammungspfade und Gesamtstatus
 
@@ -204,8 +222,8 @@ Der Gesamtabschluss erfordert zusätzlich [ausreichende Historienabdeckung](#121
 ## 13. Performance und Benutzerfreundlichkeit
 
 - Die Oberfläche bleibt bedienbar. «Abbrechen» ist während des gesamten Historien- und Layer-Abrufs verfügbar.
-- Der Historienbalken startet bei 0 % ohne separate Anzeigen für Stichtag, Skriptstatistiken und Seiten. Er zeigt die bisher gefundenen Ausgangs-Outputs und ab bekannter Gesamtzahl den Anteil geladener Blocklisten.
-- Der Layer-Balken zählt jeden Input-Versuch bezogen auf die anfangs offenen Inputs. Bei bekannter Gesamtzahl startet er bei 0 %, sonst zeigt er nur die laufende Anzahl. Cache-Treffer zählen sofort ohne erneuten Abruf. Weise nach Fehler oder Abbruch noch offene bearbeitete Inputs aus. Scheitert eine Input-Liste, zählt ihre bekannte Anzahl als bearbeitet und offen. Bei unbekannter Anzahl den betroffenen Output separat ausweisen.
+- Der Historienbalken startet bei 0 % ohne separate Anzeigen für Stichtag, Skriptstatistiken und Seiten. Er zeigt die bisher gefundenen Ausgangs-Outputs und ab bekannter Gesamtzahl den Anteil geladener Blocklisten. Seitenübergreifend zählt und lädt die App jede Blockliste nur einmal.
+- Der Layer-Balken bleibt bis zum Abschluss oder Abbruch sichtbar und zählt jeden abgeschlossenen Input-Versuch bezogen auf die anfangs offenen Inputs. Bei bekannter Gesamtzahl startet er bei 0 %, sonst zeigt er nur die laufende Anzahl. Cache-Treffer zählen sofort ohne erneuten Abruf. Weise nach Fehler oder Abbruch noch offene bearbeitete Inputs aus. Scheitert eine Input-Liste, zählt ihre bekannte Anzahl als bearbeitet und offen. Bei unbekannter Anzahl den betroffenen Output separat ausweisen.
 - Redundante Datenabfragen werden möglichst vermieden.
 - Esplora lädt unabhängige Blocklisten der Adresshistorie und Vorgängerdaten eines Layer-Schritts mit bis zu drei gleichzeitigen Anfragen. Abrufe mit fachlichen Abhängigkeiten warten auf die benötigte Antwort.
 - Jede Antwort mit HTTP 429 sowie eine Antwort mit HTTP 503 und gültigem [`Retry-After`](https://www.rfc-editor.org/rfc/rfc9110.html#name-retry-after) lösen eine Drosselung aus. Laufende Anfragen dürfen abschliessen. Wiederhole nur die betroffene Anfrage einmal nach der angegebenen Wartezeit (Sekunden oder HTTP-Datum). Bei 429 ohne gültige Angabe gelten zwei Sekunden. Die Wartezeit bleibt abbrechbar.
@@ -224,7 +242,7 @@ Unter «Einstellungen / API-Abrufe» stehen für die Sitzung drei Optionen zur W
 
 - **Direkte Verbindung.** Blockstream oder eine eigene HTTP(S)-Esplora-URL im Internet oder LAN. Eine numerische private IP in der URL wird automatisch als LAN-Ziel verwendet.
 - **Über Tor.** Blockstream oder eine eigene externe HTTP(S)-Esplora-URL über den konfigurierten SOCKS-Endpunkt. Für [zulässige Ziele](#141-adressen-und-routenbindung) und [Einrichtung](#142-tor-einrichten) gelten die folgenden Regeln.
-- **Offline-Beispieldaten.** Die App verwendet lokale Beispieldaten und füllt das Adressfeld bei «Übernehmen» mit der Taproot-Beispieladresse. Die Adresse `bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4` kann manuell für Musterbeispiele eingegeben werden. Andere gültige Adressen haben im Beispiel keine überprüfbare Abdeckung.
+- **Offline-Beispieldaten.** Die App verwendet lokale Beispieldaten und füllt das Adressfeld bei «Übernehmen» mit der Taproot-Beispieladresse. Eine [zweite Beispieladresse](../README.md#offline-ausprobieren) deckt die auffälligen Transaktionsmuster ab. Andere gültige Adressen haben im Beispiel keine überprüfbare Abdeckung.
 
 «Übernehmen» validiert ohne Netzwerkzugriff. Fehler erscheinen im Dialog und lassen die bisherige Konfiguration bestehen. Letzte bestätigte eigene URL und SOCKS-Endpunkt bleiben beim Umschalten erhalten.
 
@@ -304,83 +322,3 @@ Die erste Version schliesst folgende Funktionen aus. Für Abstammung, Stichtag u
 - Ordinal Theory, FIFO, LIFO, proportionale Verteilung, Taint-Analysen und Risikobewertungen von Bitcoins oder Adressen.
 - Annahmen über Besitzer oder Wallet-Zusammengehörigkeit, Identifizierung, Wallet-Clustering und heuristische Wechselgelderkennung einzelner Outputs.
 - Erstellen, Signieren oder Übermitteln von Transaktionen sowie Verwaltung privater Schlüssel.
-
-## 17. Fachliche Abnahmekriterien
-
-Alle fachlichen Regeln sind verbindlich. Die folgenden Fälle konkretisieren die Abnahme. Prüfe auch die [Sonderfälle](#11-sonderfälle).
-
-| Testfall | Erwartetes Verhalten |
-|---|---|
-| 5 Inputs und 5 gleich hohe Outputs an 5 verschiedene Skripte | Betragsgleiche Outputs haben Vorrang vor Aufteilung. |
-| 2 Inputs, 2 positive Outputs und ein OP_RETURN-Output | Standardzahlung mit sichtbarem Merkmal Datenausgabe. |
-| 10 Inputs und 30 relevante Outputs mit unterschiedlichen Beträgen | Sammelzahlung. |
-| Ungültige Zeichenfolge, gültige Testnet-Adresse und gültige unbekannte Mainnet-Witness-Adresse im Offline-Modus | Nur die dritte Eingabe erreicht die Datenquelle. Die Meldungen unterscheiden Formatfehler, falsches Netz und fehlende Abdeckung. |
-| Leere Historienseite bei einem laut Skriptstatistik bestätigten Treffer | Die App meldet «Vollständigkeit der Historie nicht überprüfbar», sperrt die Rückverfolgung und bietet einen erneuten Abruf an. |
-| Abbruch beim Laden von Layer 0 | Geprüfte Outputs bleiben auswählbar, Rückverfolgung gesperrt. Scheitert bereits der Stichtag, Grund anzeigen und keine Historie abfragen. |
-| Zwei Historienseiten mit Treffern in den Blöcken A und B bzw. B und C | Der [Fortschritt](#13-performance-und-benutzerfreundlichkeit) zählt drei Blocklisten. Für B erfolgt ein Abruf. |
-| Drei parallele Anfragen, zwei Erfolge und einmal HTTP 429 ohne `Retry-After` | Die vierte Anfrage wiederholt nach frühestens zwei Sekunden nur den gedrosselten Abruf. Beide Erfolge bleiben erhalten. |
-| Erster Layer-Schritt im Offline-Referenzgraph | Bei zwei Outputs mit je zwei Inputs zählt der [Fortschritt](#13-performance-und-benutzerfreundlichkeit) vier Versuche. Der Balken verschwindet nach Abschluss oder Abbruch. |
-| Gemäss Quelle vollständige Historie mit abgeschlossenen Pfaden | Beide Vollständigkeitsangaben sind sichtbar. Im Prototyp ist der Abschluss mit ausgewiesenen Quelleneinschränkungen auch ohne unabhängige Verifikation möglich |
-| Unabhängig verifizierte Historie bei offenen Abstammungspfaden | Die Verifikation ist sichtbar. Die Pfade und die Analyse bleiben unvollständig |
-| Zwei Ausgangs-Outputs über 30’000 und 20’000 Satoshis, der erste nachweislich ausgegeben, der zweite verfügbar | Vor dem ersten Layer-Schritt zeigt die [Statistik](#81-allgemeine-kennzahlen) «Teilweise ausgegeben», eine Ausgabe, 0.0005 BTC historische Eingänge und 0.0002 BTC noch verfügbar. |
-| Ausgabe nach dem Stichtag oder unvollständige Historie | Spätere Ausgaben werden für diesen Lauf ignoriert. Bei unvollständiger Historie bleiben belegte Ausgaben sichtbar und nicht belegte Ausgaben unbekannt. |
-| 26 bestätigte Transaktionen an dieselbe Adresse auf zwei Seiten, davon eine Transaktion mit zwei passenden Outputs | Layer 0 enthält 27 Knoten aus 26 Transaktionen. |
-| Eine Transaktion mit drei Inputs, davon einer mehrdeutig | Für den betroffenen Output erscheinen drei Inputs, zwei ausgehende Kanten und eine offene Referenz. |
-| Zwei Ausgangs-Outputs mit genau einem gemeinsamen Vorgänger und keinen weiteren Inputs | Nach einem Schritt enthält der Graph drei Knoten und zwei Kanten. |
-| Zwei untersuchte Outputs einer Transaktion mit drei Inputs | Zwei eigenständige Output-Knoten mit insgesamt sechs Kanten zu den drei Vorgänger-Outputs. Die tatsächliche Input-Anzahl der Transaktion ist drei |
-| Input-Anzahl vor einem Layer-Schritt | Beide Ausgangs-Outputs im Offline-Referenzgraph zeigen vor dem ersten Schritt «2 Inputs», obwohl der Graph noch keine Kanten hat. Die neu geladenen Outputs zeigen vor dem zweiten Schritt «1 Input». Die Coinbase erscheint als Endpunkt. |
-| Offline-Referenzgraph mit zwei Ausgangs-Outputs, zwei gemeinsamen Vorgänger-Outputs und einem Coinbase-Output | Die Coinbase hat vier bekannte Pfade, je zwei Pfade mit zwei Schritten von jedem Ausgangs-Output. Jeder Ausgangs-Output hat einen eigenen Pfad mit null Schritten. Für den Coinbase-Output zeigt die Detailansicht einen tatsächlichen Transaktions-Input, null Kanten zu Vorgänger-Outputs und zwei anliegende Graphkanten |
-| Statistik des Offline-Referenzgraphs | Die Übersicht zeigt nach dem Laden 2 Outputs, 1 Transaktionsvorkommen und 0 Kanten. Nach den Layer-Schritten zeigt sie erst 4 Outputs, 2 Transaktionsvorkommen und 4 Kanten, dann 5 Outputs, 3 Transaktionsvorkommen und 6 Kanten. Mit abgeschlossener Rückverfolgung entfällt «Vorläufig» |
-| Suche nach der TXID der Ausgangs-Outputs im Offline-Referenzgraph | Vor und nach dem ersten Layer-Schritt gibt es zwei Treffer mit den Indizes 0 und 1. |
-| Layer 1 im Offline-Referenzgraph ausblenden | Die zwei Ausgangs-Outputs und der Coinbase-Output bleiben an ihrer Position sichtbar. Die sechs Kanten sind ausgeblendet. Die Statistik zählt weiterhin fünf Outputs und sechs Kanten. Die Auswahl eines Suchtreffers aus Layer 1 blendet ihn wieder ein und zentriert den Treffer bei gleicher Zoomstufe |
-| Auffälliges Transaktionsmuster bei Zoom 0,89 und 0,9 | Bei 0,89 fehlt das Symbol, bei 0,9 erscheint es neben der Blockhöhe. Die zugängliche Beschreibung nennt auf beiden Zoomstufen das Muster. Die logische Knotengrösse bleibt unverändert und die zoomabhängigen Beschriftungen bleiben lesbar. Unauffällige Transaktionen ohne Datenausgabe zeigen kein Symbol. |
-| Offline-Sammelzahlung mit 2 Inputs, 11 Outputs insgesamt, 10 relevanten Outputs und einem OP_RETURN-Output | Die Details in Seitenansicht und schmalem Dialog nennen «Sammelzahlung», beide Outputzahlen und «Datenausgabe · 1 OP_RETURN-Output». Der Detailabschnitt steht offen nach «Transaktion und Block» und nennt mögliche Erklärungen gesondert. |
-| Transaktionsgruppierung bei einzelnem Ausgangs-Output | [Schalter](#62-interaktionsmöglichkeiten) erst nach Entstehung einer sichtbaren Gruppe aktiv. Einzelne Auswahl bleibt möglich. |
-| Minimap bei kleinem Graphen | [Ein- und Ausblenden](#62-interaktionsmöglichkeiten) erhält Zoom, Position und Auswahl. |
-| Navigation mit der Minimap | Rahmen folgt Verschieben, Zoomen und Einpassen. [Zentrierung](#62-interaktionsmöglichkeiten) auch bei Klick ausserhalb des Ausschnitts prüfen. |
-| Gemeinsame Vorfahren im Offline-Referenzgraph hervorheben | In Layer 0 ist kein Output markiert. Nach dem ersten Untersuchungsschritt sind beide Vorgänger-Outputs markiert, nach dem zweiten zusätzlich die Coinbase. Bei ausgeblendetem Layer 1 bleibt nur die Markierung an der Coinbase sichtbar. Das Umschalten der Hervorhebung erhält Auswahl, Zoom, Positionen, Kanten und Kennzahlen |
-| Ausgangsknoten ist gleichzeitig Vorfahre | Ein Knoten in Layer 0, sämtliche Kanten bleiben erhalten. Der eigene Null-Kanten-Pfad und die Pfade anderer Ausgangsknoten werden gezählt |
-| Ausgabe innerhalb desselben Blocks | Die Kante führt zum Output der früheren Transaktion im selben Block. Der Layer ergibt sich aus der Pfadlänge |
-| In Layer 0 bis 65 liegen jeweils zwei Outputs derselben Transaktion. Jede dieser Transaktionen verwendet beide Outputs des Folgelayers, die letzte nur den Coinbase-Output in Layer 66. | Die Coinbase in Layer 66 hat 73’786’976’294’838’206’464 Pfade von zwei Ausgangs-Outputs. Kürzester und längster Pfad haben je 66 Schritte. |
-| Ein einziger Ausgangs-Output aus einer Coinbase bei vollständiger Historie | Schon vor dem ersten Layer-Schritt gibt es einen Endpunkt, einen Pfad der Länge null und keine offene Aufgabe. |
-| CoinJoin, Wechselgeld, Multisignatur, Pay-to-Public-Key und unbekannte Skripttypen | [Alle Inputs](#32-rückverfolgung-der-herkunft), bei fehlender Adresse [Skriptanzeige](#7-informationen-zu-einzelnen-knoten). |
-| Auswahl eines Outputs im Graphen | Die Übersicht in den [Output-Details](#7-informationen-zu-einzelnen-knoten) zeigt den Adresstyp unter der verkürzten Adresse, sofern eine Adresse zuordenbar ist. Für den zweiten Ausgangs-Output des Offline-Referenzgraphs steht oben «Output #1 von 2» |
-| Doppelte TXID | [Identität](#41-knoten), [offene Mehrdeutigkeit](#42-kanten) und [Explorer-Ersatzlink](#62-interaktionsmöglichkeiten) mit und ohne eindeutigen Block prüfen. Kein Link zum anderen Vorkommen. |
-| Vorgänger ausserhalb von Layer 0 mit einer eingehenden Graphkante und zwei eigenen offenen Inputs | Die Details zeigen «Ausgabe belegt». Die offenen Inputs betreffen seine Herkunft. |
-| Kein Ausgabenachweis bis zum Stichtag | Unbestätigte oder spätere Ausgaben und vorübergehende Sperren belegen keine Ausgabe. Bei mehrdeutiger historischer Überschreibung bleibt der Status unbekannt. |
-| Bearbeitbare Aufgaben in Layer 1 und 3, Layer 0 abgeschlossen | Die App bietet Layer 1 an. |
-| Nicht auflösbare Aufgabe mit weiteren erreichbaren Vorfahren | Eine ausdrückliche Anforderung erlaubt die Untersuchung eines tieferen Layers. Die übersprungene Aufgabe bleibt im aktuellen Lauf offen und erneut untersuchbar. Die Analyse bleibt unvollständig |
-| Später aufgelöster Input legt einen kürzeren Pfad frei | Die Anwendung bestimmt die betroffenen Layer und Pfadstatistiken neu und berücksichtigt die neue Zuordnung bei der Auswahl des nächsten Layers |
-| Stichtag bei Höhe 100, erste Seite ausschliesslich mit neueren Treffern, zweite Seite mit je einem passenden Output aus Block 100 und 99 | Nur die beiden Outputs der zweiten Seite erscheinen in Layer 0. |
-| Ein Quellenabruf für einen Input liefert einen Treffer oberhalb der Stichtagshöhe oder ohne Bestätigung | Der Input bleibt offen. Der Treffer erzeugt weder Knoten noch Kante. |
-| Neustart mit gleicher oder anderer Adresse | [Neuer Analysestand](#9-einzelne-analyseläufe) mit eigenem Stichtag und Altersbezugspunkt. Auch nach Fehler oder Abbruch nur Ergebnisse des neuen Laufs zeigen. |
-| Sichtbare Ergebnisse | Ungültige Eingabe bleibt neben der bisherigen Analyse samt Adresse sichtbar. Bei gültiger Eingabe öffnen Klick und Enter die [Warnung](#9-einzelne-analyseläufe). Abbrechen und Escape erhalten die Ansicht. |
-| App nach einem Offline-Lauf schliessen und erneut öffnen | Die [Startvorgaben](#14-datenanbieter) gelten wieder. Weder Beispieladresse noch Graph sind sichtbar. |
-| Nach dem Offline-Wechsel eine gültige Mainnet-Adresse ausserhalb der beiden Beispieladressen eingeben | Die App meldet fehlende Abdeckung und bietet keinen Layer-Schritt an. |
-| Offline-Musteradresse laden | Zehn Ausgangs-Outputs aus neun Transaktionen decken alle vorgesehenen sichtbaren Muster ab. Zwei Transaktionen enthalten einen OP_RETURN-Output. Bei der Sammelzahlung kommt er zum sichtbaren Muster hinzu, beim Einzeltransfer ist er allein sichtbar. |
-| Fortsetzen einer unterbrochenen Untersuchung im selben Lauf | Teilergebnisse und offene Referenzen bleiben erhalten. Der Altersbezugspunkt bleibt gleich. Für einen unveränderten Datenstand bleiben Alterswerte und Zeitverteilungen identisch |
-| Blockierter Esplora-Abruf in einem Layer-Schritt | Der Fortschrittsbalken bleibt sichtbar und der Input-Zähler bleibt bis zum Ende des Bearbeitungsversuchs gleich. Nach Abbruch und Fortsetzen ergibt sich derselbe Graph wie im ununterbrochenen Lauf |
-| Zeitliche Gruppierung der Coinbase-Ergebnisse | UTC-Jahresgrenzen und Halving-Grenzen nach Blockhöhe liefern die erwarteten Gruppen. Die Coinbase des Offline-Referenzgraphs erscheint nach dem zweiten Layer-Schritt einmal unter 2024 und einmal in der Epoche ab Block 840’000 |
-| Systemzeitzone `Pacific/Honolulu` | Die Einstellungen zeigen die Zeitzone schreibgeschützt. Der Graph zeigt für den Coinbase-Output `19.04.2024 14:09` und für die Ausgangs-Outputs `20.04.2024 06:59`. In den Coinbase-Details und in der Statistik erscheint `14:09` |
-| Coinbase-Extremwerte bei fehlenden oder nicht mit der Blockhöhe ansteigenden Zeitstempeln | Die zeitlichen Extremwerte verwenden die bekannten Blockzeiten. Alle erreichten Coinbase-Vorkommen gehen in die Blockhöhengrenzen ein. Im Offline-Referenzgraph stimmen nach dem zweiten Layer-Schritt beide zeitlichen Extremwerte überein und beide Blockhöhengrenzen zeigen 840’000 |
-| Wechsel von Anbieter A zu B auf derselben Route während eines Layer-Schritts | Nach Abbruch und Fortsetzen gehen offene Anfragen weiter an A. B erhält erst beim nächsten Lauf die Stichtagsanfrage. |
-| Erster Wechsel zu einer neuen Online-API bei sichtbarem Graphen | Nach bestätigter Verlustwarnung den [Datenschutzhinweis](#15-datenschutz) abbrechen. Die neue API erhält keine Anfrage, Auswahl und Graph bleiben erhalten. |
-| Standard-Explorer bei eindeutigem Online-Vorkommen | Transaktionslink und Blocklink führen zu `mempool.space/tx/<TXID>` bzw. `mempool.space/block/<Block-Hash>`. |
-| Direkt geladener Graph nach Wechsel zu Tor | Explorer-Link aktivieren und Escape drücken. Der Browser erhält keine URL. Bei erneutem Öffnen und Bestätigen erhält er genau eine URL. |
-| Netzunterbrechung während einer Programmsitzung | Bereits ermittelte Daten sind untersuchbar. Fehlende Netzwerkdaten bleiben als offen erkennbar |
-
-### 17.1 Netzwerk und Browser
-
-Prüfe die [Einrichtung](#142-tor-einrichten) für Dienst, Browser und LAN sowie die Statusanzeige ohne Graph. Bediene die App in Standardgrösse und bei 500 × 360 Pixeln.
-
-| Bereich | Prüffälle |
-| --- | --- |
-| [Adressprüfung und Routing](#141-adressen-und-routenbindung) | Provider- und Modusmatrix, Ablehnung privater Ziele im Tor-Modus und direkte Aufrufe öffentlicher oder privater Ziele. Alternative IPv6-Schreibweisen und IPv4-Mapping. Tatsächliche IPv4- und IPv6-SOCKS-Verbindungen, auch zu einem LAN-Listener. HTTP und HTTPS mit Zielhostname im SOCKS-Request. Sämtliche Esplora-Abrufe inklusive Wiederholungen sowie lokale DNS-Aktivität beobachten. Bei Endpunktausfall, gesetztem Umgebungsproxy, `NO_PROXY` und Redirect keine Verbindung ausserhalb der gewählten Route. |
-| [Routenwechsel](#141-adressen-und-routenbindung) | Verzögerte Worker-Fertigmeldung nach Abbruch, beidseitige Startsperre, verspätete Ergebnisse, A → B → A und reiner Anbieterwechsel. Kein Neustart allein durch äquivalente Endpunkt-Schreibweise. |
-| [SOCKS-LED](#143-socks-status) | HTTP-Fehler, Body-Timeout nach Antwortheadern, wiederverwendete Verbindung, Aufbau- und TLS-Fehler, mehrdeutiger Timeout, gemischte Batch-Ergebnisse in verschiedener Reihenfolge, erfolgreicher Retry und Abbruch. |
-| [Tor-Prüfung](#144-manuelle-tor-prüfung) | Injizierter HTTPS-Testdienst über SOCKS. Methode, Pfad und fehlende Analysedaten prüfen. Alle Antworten der Statustabelle, einschliesslich Fehler nach negativem Befund und erfolgreicher Wiederholungsprüfung. Sperre bei Start, Retry und Fortsetzen sowie nach Rückkehr zum selben Endpunkt prüfen. |
-| [Browser-Aktion](#15-datenschutz) | Seitenleiste, Detaildialog und Einrichtungshilfe mit Maus, Tastatur, Mittelklick und Modifikatortasten. URL-Übergaben beim ersten Klick, beim Dialog-Link und bei Abbruch erfassen. |
-
-Unter Linux je einen echten lokalen und einen im Testnetz erreichbaren Tor-Dienst verwenden. Den App-Prozess auf den jeweiligen SOCKS-Endpunkt als ausgehendes Ziel beschränken, Tor Check auslösen, einen Esplora-Lauf bis zum ersten Layer-Schritt durchführen und den Fehler nach Abschalten des Dienstes prüfen.
-
-Den gleichen Esplora-Ablauf bei direkter Verbindung mit einem privaten Test-Endpunkt prüfen. Den ausgehenden Zugriff auf diesen Endpunkt beschränken und den Serverausfall ohne Fallback testen.
