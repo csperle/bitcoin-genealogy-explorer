@@ -1,8 +1,10 @@
 # Implementierungsplan – Transaktionsmuster
 
+> Abgeschlossener Plan vom 20. Dezember 2026. Massgeblich sind die [Klassifikation und Knotendetails](../SPEC.md#72-klassifikation-von-transaktionsmustern) und die [Graphdarstellung](../SPEC.md#61-visuelle-unterscheidung).
+
 ## 1. Ziel
 
-Der Bitcoin Genealogy Explorer soll auffällige Transaktionsmuster im Graphen, in der Kurzinfo und in den Knotendetails sichtbar machen. Gewöhnliche Zahlungen und Einzeltransfers ohne zusätzliche Datenausgabe bleiben in allen drei Ansichten unverändert.
+Der Bitcoin Genealogy Explorer soll auffällige Transaktionsmuster im Graphen und in den Knotendetails sichtbar machen. Gewöhnliche Zahlungen und Einzeltransfers ohne zusätzliche Datenausgabe bleiben in beiden Ansichten unverändert.
 
 Jeder Knoten steht weiterhin für einen historischen Output. Die Einordnung beschreibt die **erzeugende Transaktion**. Alle Outputs desselben historischen Transaktionsvorkommens erhalten dieselbe Einordnung, auch wenn nur ein Teil davon im Graphen sichtbar ist.
 
@@ -69,7 +71,7 @@ Die erste passende Regel ersetzt das Grundmuster. Trifft keine zu, bleibt das Gr
 
 Die Regeln müssen unabhängig von der Reihenfolge der Inputs und Outputs funktionieren. Die Anteile dienen nur der internen Berechnung.
 
-**Datenausgabe** wird unabhängig vom Grundmuster erfasst. Bei einer sonst unauffälligen Transaktion erscheint nur die Datenausgabe. Bei einem bereits auffälligen Muster bleibt dessen Symbol bestehen. Kurzinfo und Details nennen zusätzlich die Datenausgabe.
+**Datenausgabe** wird unabhängig vom Grundmuster erfasst. Bei einer sonst unauffälligen Transaktion erscheint nur die Datenausgabe. Bei einem bereits auffälligen Muster bleibt dessen Symbol bestehen. Die Details nennen zusätzlich die Datenausgabe.
 
 ## 4. Darstellung
 
@@ -90,22 +92,7 @@ Zuerst die Platzierung in den bestehenden 174 × 82 logischen Pixel grossen Knot
 
 Symbole mit egui-Zeichenoperationen zeichnen. Das sichtbare Muster unabhängig von der Zoomstufe in die zugängliche Knotenbeschreibung aufnehmen.
 
-### 4.2 Kurzinfo
-
-Bei auffälligen Transaktionen die vorhandene Kurzinfo um Muster, Messwerte und mögliche Erklärungen ergänzen. Diese Angaben stehen auch bei ausgeblendetem Symbol und bei hohem Zoom zur Verfügung.
-
-```text
-Sammelzahlung
-
-2 Inputs → 87 Outputs
-
-Mögliche Erklärungen
-• Börsenauszahlung
-• Mining-Pool-Auszahlung
-• Andere gebündelte Zahlungen
-```
-
-### 4.3 Knotendetails
+### 4.2 Knotendetails
 
 Nur für auffällige Transaktionen unmittelbar nach «Transaktion und Block» den aufklappbaren Abschnitt «Transaktionsmuster» ergänzen. Die Messwerte sollen die Einordnung nachvollziehbar machen. Weicht die Zahl relevanter Outputs von der Gesamtzahl ab, beide Zahlen eindeutig benennen.
 
@@ -167,13 +154,13 @@ Nur für auffällige Transaktionen unmittelbar nach «Transaktion und Block» de
 
 ### Desktop-Anwendung und Dokumentation
 
-- Symbole, Kurzinfos, zugängliche Beschreibungen und Detailabschnitt integrieren. Deutsche Texte zentral in der Darstellungsschicht pflegen und vorhandene Betrags- und Zahlenformatierung verwenden.
+- Symbole, zugängliche Beschreibungen und Detailabschnitt integrieren. Deutsche Texte zentral in der Darstellungsschicht pflegen und vorhandene Betrags- und Zahlenformatierung verwenden.
 - Repräsentative Offline-Beispiele ergänzen. Für diese Umsetzung sind keine neuen Bibliotheken vorgesehen.
-- Bei der Implementierung die Abschnitte 6, 7, 16 und 17 der [Spezifikation](SPEC.md) anpassen. Beobachtete Merkmale und mögliche Zwecke klar trennen. Die bisherige Einschränkung für heuristische Wechselgelderkennung einzelner Outputs bleibt bestehen.
+- Bei der Implementierung die Abschnitte 6, 7, 16 und 17 der [Spezifikation](../SPEC.md) anpassen. Beobachtete Merkmale und mögliche Zwecke klar trennen. Die bisherige Einschränkung für heuristische Wechselgelderkennung einzelner Outputs bleibt bestehen.
 
 ### Vorgehen in vier Schritten
 
-Jeder Schritt ist ein eigener Implementierungsauftrag und baut auf dem geprüften, funktionsfähigen Zwischenstand des vorherigen Schritts auf. Tests und Dokumentation einschliesslich der betroffenen Abschnitte von [SPEC.md](SPEC.md) im jeweiligen Schritt mitführen. Vor dem nächsten Auftrag die für die Änderung vorgesehenen Prüfungen und Reviews gemäss [AGENTS.md](../AGENTS.md) abschliessen.
+Jeder Schritt ist ein eigener Implementierungsauftrag und baut auf dem geprüften, funktionsfähigen Zwischenstand des vorherigen Schritts auf. Tests und Dokumentation einschliesslich der betroffenen Abschnitte von [SPEC.md](../SPEC.md) im jeweiligen Schritt mitführen. Vor dem nächsten Auftrag die für die Änderung vorgesehenen Prüfungen und Reviews gemäss [AGENTS.md](../../AGENTS.md) abschliessen.
 
 #### Schritt 1 – Klassifikation in der Engine
 
@@ -193,11 +180,11 @@ Zuerst die Platzierung im bestehenden Knoten mit den Offline-Beispielen prototyp
 
 **Abnahme** · Die graphbezogenen Kriterien aus [Abschnitt 6.3](#63-benutzeroberfläche) mit `egui_kittest` und in der nativen App prüfen. Unmittelbar unter und ab Zoom 0,9 bleiben Beschriftungen und Markierungen lesbar und die Knotengeometrie unverändert. Die zugängliche Beschreibung nennt das Muster auf beiden Zoomstufen.
 
-#### Schritt 4 – Kurzinfo, Knotendetails und Gesamtabnahme
+#### Schritt 4 – Knotendetails und Gesamtabnahme
 
-Kurzinfo und aufklappbaren Detailabschnitt gemäss den Abschnitten 4.2 und 4.3 ergänzen. Die gemeinsamen Musterbezeichnungen wiederverwenden und die deutschen Texte für Messwerte und mögliche Erklärungen zentral ergänzen.
+Den aufklappbaren Detailabschnitt gemäss Abschnitt 4.3 ergänzen. Die gemeinsamen Musterbezeichnungen wiederverwenden und die deutschen Texte für Messwerte und mögliche Erklärungen zentral ergänzen.
 
-**Abnahme** · Alle drei Ansichten gemeinsam anhand von [Abschnitt 6.3](#63-benutzeroberfläche) prüfen, einschliesslich gewöhnlicher Transaktionen und schmaler Fenster. Die Gesamtabnahme gemäss [Abschnitt 6.4](#64-abschluss-der-implementierung) abschliessen.
+**Abnahme** · Graph und Details gemeinsam anhand von [Abschnitt 6.3](#63-benutzeroberfläche) prüfen, einschliesslich gewöhnlicher Transaktionen und schmaler Fenster. Die Gesamtabnahme gemäss [Abschnitt 6.4](#64-abschluss-der-implementierung) abschliessen.
 
 ## 6. Tests und Abnahme
 
@@ -240,16 +227,16 @@ Alle Schwellenwerte unmittelbar unterhalb, auf und oberhalb der Grenze prüfen. 
 
 Mit `egui_kittest` und der nativen Anwendung prüfen.
 
-- Gewöhnliche Transaktionen ohne zusätzliche Datenausgabe bleiben in Graph, Kurzinfo und Details unverändert.
+- Gewöhnliche Transaktionen ohne zusätzliche Datenausgabe bleiben in Graph und Details unverändert.
 - Symbole sind unterscheidbar und verdecken keine Beschriftungen. Zoomstufen unmittelbar unter und ab 0,9 prüfen.
-- Kurzinfos und zugängliche Beschreibungen enthalten das Muster auch bei ausgeblendetem Symbol.
+- Zugängliche Beschreibungen enthalten das Muster auch bei ausgeblendetem Symbol.
 - Detailabschnitte erscheinen ausschliesslich bei auffälligen Mustern. Seitenansicht und Dialog bei schmalen Fenstern prüfen.
 - Auswahl, Untersuchungsstatus, gemeinsame Vorfahren und Transaktionsgruppierung bleiben gleichzeitig erkennbar.
 - Keine Wahrscheinlichkeiten oder Vertrauensstufen für Transaktionsmuster in irgendeiner Ansicht.
 
 ### 6.4 Abschluss der Implementierung
 
-Gemäss [AGENTS.md](../AGENTS.md) die Formatierung mit `cargo fmt --all`, den vollständigen Prüflauf mit `scripts/verify.sh --check`, native GUI-Tests, Sichtprüfung, Dokumentationsprüfung, fachliche Abnahme und Architekturreview durchführen. Änderungen zur Prüfung im Arbeitsbaum belassen.
+Gemäss [AGENTS.md](../../AGENTS.md) die Formatierung mit `cargo fmt --all`, den vollständigen Prüflauf mit `scripts/verify.sh --check`, native GUI-Tests, Sichtprüfung, Dokumentationsprüfung, fachliche Abnahme und Architekturreview durchführen. Änderungen zur Prüfung im Arbeitsbaum belassen.
 
 ## 7. Abgrenzung
 

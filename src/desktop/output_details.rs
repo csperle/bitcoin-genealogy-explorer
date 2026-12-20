@@ -1,3 +1,5 @@
+mod pattern_info;
+
 use bitcoin::AddressType;
 use bitcoin_genealogy_explorer::{
     Analysis, Inspection, Node, OpenReason, PathStatistics, SpendStatus,
@@ -69,6 +71,13 @@ fn show_details(
         show_transaction(ui, analysis, node, display)
     })
     .flatten();
+    if let Some(pattern) = node.output.metadata.transaction_pattern.as_deref()
+        && let Some(kind) = pattern.visible_kind()
+    {
+        detail_section(ui, "Transaktionsmuster", true, |ui| {
+            pattern_info::show(ui, pattern, kind)
+        });
+    }
     detail_section(ui, "Untersuchungsstatus", true, |ui| {
         show_inspection(ui, node, edges)
     });

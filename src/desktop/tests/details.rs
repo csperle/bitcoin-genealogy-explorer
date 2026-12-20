@@ -288,3 +288,165 @@ fn node_labels_fit_long_indices_and_mark_missing_block_times() {
     assert!(paints(&app, "Output #10’000 · 20.04.2024 16:59"));
     assert!(paints(&app, "Output #1 · Zeit unbekannt"));
 }
+
+fn pattern_harness(height: f32) -> Harness<'static, ExplorerApp> {
+    let mut app = example_harness();
+    app.set_size(vec2(2400.0, height));
+    app.run();
+    app.state_mut().address = example::PATTERN_ADDRESS.to_owned();
+    app.run();
+    load_history(&mut app);
+    app
+}
+
+fn pattern_node_label(app: &Harness<'_, ExplorerApp>, index: usize) -> String {
+    let output = &analysis(app.state()).graph().nodes()[index].output;
+    format!(
+        "{} · Output #{} · Block {} · Position {}",
+        output_format::short_identity(output),
+        output_format::number(output.id.index),
+        output_format::number(output.block_height),
+        output_format::number(output.id.transaction.position),
+    )
+}
+
+#[test]
+fn transaction_pattern_details_are_open_collapsible_and_follow_transaction_section() {
+    let mut app = pattern_harness(1100.0);
+    let labels: Vec<_> = (0..10)
+        .map(|index| pattern_node_label(&app, index))
+        .collect();
+    app.get_by_role_and_label(Role::Button, &labels[1]).click();
+    app.run();
+    let transaction = app.get_by_label("Transaktion und Block").rect();
+    let pattern = app.get_by_label("Transaktionsmuster").rect();
+    assert!(pattern.top() > transaction.top());
+    for label in [
+        "Sammelzahlung",
+        "2 Inputs → 11 Outputs insgesamt",
+        "10 relevante Outputs",
+        "Datenausgabe · 1 OP_RETURN-Output",
+        "9 unterschiedliche Ausgabeskripte",
+        "10 unterschiedliche Beträge",
+        "Mögliche Erklärungen",
+        "• Börsenauszahlung",
+        "• Mining-Pool-Auszahlung",
+    ] {
+        app.get_by_label(label);
+    }
+    app.get_by_label("Transaktionsmuster").click();
+    app.run();
+    assert!(app.query_by_label("10 relevante Outputs").is_none());
+    app.get_by_label("Transaktionsmuster").click();
+    app.run();
+    app.get_by_label("10 relevante Outputs");
+
+    app.get_by_role_and_label(Role::Button, &labels[7]).click();
+    app.run();
+    app.get_by_label("5 Outputs mit je 0,001 BTC");
+    app.get_by_label("• CoinJoin");
+    app.get_by_role_and_label(Role::Button, &labels[9]).click();
+    app.run();
+    app.get_by_label("Datenausgabe");
+    app.get_by_label("1 OP_RETURN-Output");
+    app.get_by_label("• Verankerung von Daten");
+}
+
+#[test]
+fn ordinary_output_has_no_transaction_pattern_section() {
+    let mut app = example_harness();
+    app.get_by_role_and_label(Role::Button, ROOT_A).click();
+    app.run();
+    app.get_by_label("Transaktion und Block");
+    assert!(app.query_by_label("Transaktionsmuster").is_none());
+}
+
+#[test]
+fn transaction_pattern_details_are_available_in_narrow_dialog() {
+    let mut app = pattern_harness(800.0);
+    let label = pattern_node_label(&app, 1);
+    app.get_by_role_and_label(Role::Button, &label).click();
+    app.run();
+    app.set_size(vec2(500.0, 360.0));
+    app.run();
+    app.get_by_label("Details").click();
+    app.run();
+    app.get_by_label("Output-Details");
+    app.get_by_label("Transaktionsmuster");
+    for label in [
+        "Sammelzahlung",
+        "2 Inputs → 11 Outputs insgesamt",
+        "10 relevante Outputs",
+        "Datenausgabe · 1 OP_RETURN-Output",
+        "Mögliche Erklärungen",
+        "• Börsenauszahlung",
+        "• Mining-Pool-Auszahlung",
+    ] {
+        app.get_by_label(label);
+    }
+}
+
+#[test]
+fn transaction_pattern_hover_shows_no_popup_at_either_zoom() {
+    let mut app = pattern_harness(800.0);
+    let label = pattern_node_label(&app, 1);
+    app.ctx
+        .global_style_mut(|style| style.interaction.tooltip_delay = 0.0);
+    app.hover_at(egui::pos2(950.0, 400.0));
+    for factor in [0.9, 0.89 / 0.9] {
+        app.event(egui::Event::Zoom(factor));
+        app.run();
+        let node = app.get_by_role_and_label(Role::Button, &label);
+        assert!(
+            node.accesskit_node()
+                .description()
+                .unwrap()
+                .contains("Transaktionsmuster: Sammelzahlung")
+        );
+        let rect = node.rect();
+        app.hover_at(rect.center());
+        app.run();
+        for text in [
+            "Sammelzahlung",
+            "2 Inputs → 11 Outputs insgesamt",
+            "10 relevante Outputs",
+            "Datenausgabe · 1 OP_RETURN-Output",
+            "Mögliche Erklärungen",
+            "• Börsenauszahlung",
+        ] {
+            assert!(!paints(&app, text), "unexpected tooltip text: {text}");
+        }
+        assert!(!app.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Text(text)
+                if text.galley.job.text.contains('\n') && text.galley.job.text.contains("Output #"))
+        }));
+        app.hover_at(egui::pos2(950.0, 400.0));
+        app.run();
+    }
+}
+
+#[test]
+fn ordinary_output_hover_shows_no_popup_at_either_zoom() {
+    let mut app = example_harness();
+    app.set_size(vec2(2400.0, 800.0));
+    app.ctx
+        .global_style_mut(|style| style.interaction.tooltip_delay = 0.0);
+    app.run();
+    app.hover_at(egui::pos2(950.0, 400.0));
+    for factor in [0.9, 0.89 / 0.9] {
+        app.event(egui::Event::Zoom(factor));
+        app.run();
+        let rect = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
+        app.hover_at(rect.center());
+        app.run();
+        assert!(!paints(&app, "Transaktionsmuster"));
+        assert!(!paints(&app, "Mögliche Erklärungen"));
+        assert!(!paints(&app, "Sammelzahlung"));
+        assert!(!app.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Text(text)
+                if text.galley.job.text.contains('\n') && text.galley.job.text.contains("Output #"))
+        }));
+        app.hover_at(egui::pos2(950.0, 400.0));
+        app.run();
+    }
+}

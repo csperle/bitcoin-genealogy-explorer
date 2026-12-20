@@ -12,7 +12,6 @@ pub(super) struct NodeLabel {
     pub root_role: Option<String>,
     pub input_count: Option<String>,
     pub detail: bool,
-    pub tooltip: Option<String>,
     pub description: String,
     pub pattern: Option<TransactionPatternKind>,
 }
@@ -47,22 +46,18 @@ impl NodeLabel {
         let caption = format!("{index_label} · {block_time}");
         let input_count = input_count_label(node);
         let detail = scale >= 0.9;
-        let tooltip = (!detail).then(|| {
-            [
-                Some(identity.as_str()),
-                Some(caption.as_str()),
-                root_role.as_deref(),
-                highlighted.then_some(SHARED_ANCESTOR_LABEL),
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join("\n")
-        });
-        let mut description = tooltip.clone().unwrap_or_else(|| block_time.clone());
-        if detail && let Some(role) = &root_role {
+        let mut description = if detail {
+            block_time
+        } else {
+            format!("{identity}\n{caption}")
+        };
+        if let Some(role) = &root_role {
             description.push('\n');
             description.push_str(role);
+        }
+        if !detail && highlighted {
+            description.push('\n');
+            description.push_str(SHARED_ANCESTOR_LABEL);
         }
         if !node.output.coinbase {
             let count = input_count.as_deref().unwrap_or("Input-Anzahl unbekannt");
@@ -87,7 +82,6 @@ impl NodeLabel {
             root_role,
             input_count,
             detail,
-            tooltip,
             description,
             pattern,
         }
@@ -129,11 +123,13 @@ mod tests {
         let detailed = NodeLabel::new(root, &zone, 0.9, true);
         assert_eq!(compact.label, detailed.label);
         assert!(compact.label.ends_with(SHARED_ANCESTOR_LABEL));
-        let tooltip = compact.tooltip.unwrap();
-        assert!(tooltip.contains(&compact.caption));
-        assert!(tooltip.ends_with(SHARED_ANCESTOR_LABEL));
-        assert_eq!(compact.description, format!("{tooltip}\n2 Inputs"));
-        assert!(detailed.tooltip.is_none());
+        assert!(compact.description.contains(&compact.caption));
+        assert!(compact.description.contains("Ausgangs-Output"));
+        assert!(
+            compact
+                .description
+                .ends_with("Gemeinsamer Vorfahr\n2 Inputs")
+        );
         assert!(detailed.description.contains("Ausgangs-Output"));
         assert!(detailed.description.ends_with("2 Inputs"));
     }

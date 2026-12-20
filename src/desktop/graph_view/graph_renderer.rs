@@ -110,7 +110,6 @@ impl GraphView {
             root_role,
             input_count,
             detail,
-            tooltip,
             description,
             pattern,
         } = NodeLabel::new(node, time_zone, scale, highlighted);
@@ -152,9 +151,6 @@ impl GraphView {
             graph_painter.circle_stroke(marker, 3.0 * scale, Stroke::new(scale, marker_color));
         } else {
             graph_painter.circle_filled(marker, 3.0 * scale, marker_color);
-        }
-        if let Some(tooltip) = tooltip {
-            hit.on_hover_text(tooltip);
         }
         if scale >= 0.65 {
             let text_start = rect.left_center() + vec2(22.0 * scale, 0.0);

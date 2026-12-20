@@ -98,7 +98,7 @@ Beim Hinzufügen neuer Layer soll die bisherige Anordnung des Graphen möglichst
 
 ## 7. Informationen zu einzelnen Knoten
 
-Die Details erscheinen neben dem Graphen (bis 400 logische Pixel breit) oder bei wenig Platz als Dialog. Zeige verfügbare Daten ohne Vermutungen. Bitcoin-Adresse, TXID, Ausgabeskript (Hex) und Block-Hash lassen sich jeweils vollständig kopieren.
+Die Details erscheinen neben dem Graphen (bis 400 logische Pixel breit) oder bei wenig Platz als Dialog. Zeige verfügbare Daten und kennzeichne mögliche Erklärungen gemäss [Abschnitt 7.2](#72-klassifikation-von-transaktionsmustern) als solche. Bitcoin-Adresse, TXID, Ausgabeskript (Hex) und Block-Hash lassen sich jeweils vollständig kopieren.
 
 - Ausgabeskript und Skripttyp, vollständige Adresse (ersatzweise Skriptdarstellung), Coinbase-Eigenschaft und [Ausgabestatus](#71-ausgabestatus).
 - TXID, Position im Block, Input- und Output-Anzahl, Blockhöhe, Hash, Datum, Uhrzeit und Alter des Outputs.
@@ -106,7 +106,7 @@ Die Details erscheinen neben dem Graphen (bis 400 logische Pixel breit) oder bei
 
 Oben stehen Output-Kennung, Layer, gegebenenfalls Graphrolle und Betrag in BTC und Satoshis. Zeige den nullbasierten Index mit bekannter Gesamtzahl als «Output #1 von 2», sonst allein. Zahlen verwenden Schweizer Tausendertrennzeichen und passende Einzahl oder Mehrzahl.
 
-Aufklappbar sind «Output-Eigenschaften», «Transaktion und Block», «Untersuchungsstatus», «Abstammungspfade» und «Technische Details». Für «Untersucht» gilt der [Untersuchungsstatus](#12-fehlerbehandlung-und-vollständigkeit). Ein Balken zeigt den Anteil aufgelöster an bekannten Input-Referenzen.
+Aufklappbar sind «Output-Eigenschaften», «Transaktion und Block», gegebenenfalls [«Transaktionsmuster»](#72-klassifikation-von-transaktionsmustern), «Untersuchungsstatus», «Abstammungspfade» und «Technische Details». Für «Untersucht» gilt der [Untersuchungsstatus](#12-fehlerbehandlung-und-vollständigkeit). Ein Balken zeigt den Anteil aufgelöster an bekannten Input-Referenzen.
 
 In der Übersicht steht der Adresstyp in einer eigenen Zeile direkt unter der verkürzten Adresse. Die Anzeige unterscheidet Legacy (P2PKH), P2SH, Native SegWit (P2WPKH oder P2WSH), Taproot (P2TR) und Pay-to-Anchor (P2A). Adressen mit unbekanntem Typ erhalten den Zusatz «Unbekannter Typ». Bei Outputs ohne zuordenbare Adresse erscheint die Skriptkennung allein.
 
@@ -334,6 +334,7 @@ Alle fachlichen Regeln sind verbindlich. Die folgenden Fälle konkretisieren die
 | Suche nach der TXID der Ausgangs-Outputs im Offline-Referenzgraph | Vor und nach dem ersten Layer-Schritt gibt es zwei Treffer mit den Indizes 0 und 1. |
 | Layer 1 im Offline-Referenzgraph ausblenden | Die zwei Ausgangs-Outputs und der Coinbase-Output bleiben an ihrer Position sichtbar. Die sechs Kanten sind ausgeblendet. Die Statistik zählt weiterhin fünf Outputs und sechs Kanten. Die Auswahl eines Suchtreffers aus Layer 1 blendet ihn wieder ein und zentriert den Treffer bei gleicher Zoomstufe |
 | Auffälliges Transaktionsmuster bei Zoom 0,89 und 0,9 | Bei 0,89 fehlt das Symbol, bei 0,9 erscheint es neben der Blockhöhe. Die zugängliche Beschreibung nennt auf beiden Zoomstufen das Muster. Die logische Knotengrösse bleibt unverändert und die zoomabhängigen Beschriftungen bleiben lesbar. Unauffällige Transaktionen ohne Datenausgabe zeigen kein Symbol. |
+| Offline-Sammelzahlung mit 2 Inputs, 11 Outputs insgesamt, 10 relevanten Outputs und einem OP_RETURN-Output | Die Details in Seitenansicht und schmalem Dialog nennen «Sammelzahlung», beide Outputzahlen und «Datenausgabe · 1 OP_RETURN-Output». Der Detailabschnitt steht offen nach «Transaktion und Block» und nennt mögliche Erklärungen gesondert. |
 | Transaktionsgruppierung bei einzelnem Ausgangs-Output | [Schalter](#62-interaktionsmöglichkeiten) erst nach Entstehung einer sichtbaren Gruppe aktiv. Einzelne Auswahl bleibt möglich. |
 | Minimap bei kleinem Graphen | [Ein- und Ausblenden](#62-interaktionsmöglichkeiten) erhält Zoom, Position und Auswahl. |
 | Navigation mit der Minimap | Rahmen folgt Verschieben, Zoomen und Einpassen. [Zentrierung](#62-interaktionsmöglichkeiten) auch bei Klick ausserhalb des Ausschnitts prüfen. |
