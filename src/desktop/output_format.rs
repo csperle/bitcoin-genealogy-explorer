@@ -1,3 +1,4 @@
+use bitcoin_genealogy_explorer::transaction_pattern::TransactionPatternKind;
 use bitcoin_genealogy_explorer::{Node, Output, SpendStatus};
 use chrono::{DateTime, Utc};
 
@@ -94,5 +95,22 @@ pub(super) fn short_identity(output: &Output) -> String {
             format!("Skript {prefix}{suffix}")
         }
         None => "Skript unbekannt".to_owned(),
+    }
+}
+
+pub(super) fn pattern_label(kind: TransactionPatternKind) -> &'static str {
+    use TransactionPatternKind::*;
+    match kind {
+        SingleTransfer => "Einzeltransfer",
+        StandardPayment => "Standardzahlung",
+        MultiplePayment => "Mehrfachzahlung",
+        BatchPayment => "Sammelzahlung",
+        SmallConsolidation => "Kleine Konsolidierung",
+        Consolidation => "Konsolidierung",
+        ManyInputPayment => "Zahlung mit vielen Inputs",
+        Complex => "Komplexe Transaktion",
+        EqualAmounts => "Betragsgleiche Outputs",
+        Split => "Aufteilung",
+        DataOutput => "Datenausgabe",
     }
 }

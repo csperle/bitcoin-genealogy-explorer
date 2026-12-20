@@ -1,5 +1,6 @@
 use super::{DisplayTimeZone, output_format};
 use bitcoin_genealogy_explorer::Node;
+use bitcoin_genealogy_explorer::transaction_pattern::TransactionPatternKind;
 
 const SHARED_ANCESTOR_LABEL: &str = "Gemeinsamer Vorfahr";
 
@@ -10,8 +11,10 @@ pub(super) struct NodeLabel {
     pub spend_label: Option<&'static str>,
     pub root_role: Option<String>,
     pub input_count: Option<String>,
+    pub detail: bool,
     pub tooltip: Option<String>,
     pub description: String,
+    pub pattern: Option<TransactionPatternKind>,
 }
 
 impl NodeLabel {
@@ -66,6 +69,16 @@ impl NodeLabel {
             description.push('\n');
             description.push_str(count);
         }
+        let pattern = node
+            .output
+            .metadata
+            .transaction_pattern
+            .as_deref()
+            .and_then(|pattern| pattern.visible_kind());
+        if let Some(kind) = pattern {
+            description.push_str("\nTransaktionsmuster: ");
+            description.push_str(output_format::pattern_label(kind));
+        }
         Self {
             identity,
             label,
@@ -73,8 +86,10 @@ impl NodeLabel {
             spend_label,
             root_role,
             input_count,
+            detail,
             tooltip,
             description,
+            pattern,
         }
     }
 }

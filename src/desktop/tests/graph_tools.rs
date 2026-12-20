@@ -441,3 +441,105 @@ fn graph_search_reveals_a_hidden_layer_at_the_current_zoom() {
         Some(egui::accesskit::Toggled::False)
     );
 }
+
+fn pattern_symbol_lines(app: &Harness<'_, ExplorerApp>, rect: egui::Rect, zoom: f32) -> usize {
+    app.output()
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape {
+                let within = |p: egui::Pos2| {
+                    p.x >= rect.right() - 28.0 * zoom - 0.1
+                        && p.x <= rect.right() - 8.0 * zoom + 0.1
+                        && (p.y - (rect.center().y + 26.0 * zoom)).abs() <= 10.0 * zoom
+                };
+                stroke.color == theme::MUTED
+                    && (stroke.width - 1.5 * zoom).abs() < 0.01
+                    && points.iter().copied().all(within)
+            } else {
+                false
+            }
+        })
+        .count()
+}
+
+#[test]
+fn transaction_pattern_symbols_respect_zoom_and_keep_accessible_descriptions() {
+    let mut app = example_harness();
+    app.set_size(vec2(2400.0, 800.0));
+    app.run();
+    app.state_mut().address = example::PATTERN_ADDRESS.to_owned();
+    load_history(&mut app);
+    let labels: Vec<_> = analysis(app.state())
+        .graph()
+        .nodes()
+        .iter()
+        .map(|root| {
+            format!(
+                "{} · Output #{} · Block {} · Position {}",
+                output_format::short_identity(&root.output),
+                output_format::number(root.output.id.index),
+                output_format::number(root.output.block_height),
+                output_format::number(root.output.id.transaction.position),
+            )
+        })
+        .collect();
+    let patterns = [
+        "Mehrfachzahlung",
+        "Sammelzahlung",
+        "Sammelzahlung",
+        "Kleine Konsolidierung",
+        "Konsolidierung",
+        "Zahlung mit vielen Inputs",
+        "Aufteilung",
+        "Betragsgleiche Outputs",
+        "Komplexe Transaktion",
+        "Datenausgabe",
+    ];
+    assert_eq!(labels.len(), patterns.len());
+    app.hover_at(egui::pos2(950.0, 400.0));
+    for (zoom, factor) in [(0.9, 0.9), (0.89, 0.89 / 0.9)] {
+        app.event(egui::Event::Zoom(factor));
+        app.run();
+        for (label, pattern) in labels.iter().zip(patterns) {
+            let node = app.get_by_role_and_label(Role::Button, label.as_str());
+            let rect = node.rect();
+            assert!(
+                node.accesskit_node()
+                    .description()
+                    .unwrap()
+                    .ends_with(pattern)
+            );
+            assert!((rect.width() - 174.0 * zoom).abs() < 0.1);
+            assert!((rect.height() - 82.0 * zoom).abs() < 0.1);
+            let lines = pattern_symbol_lines(&app, rect, zoom);
+            if zoom < 0.9 {
+                assert_eq!(lines, 0, "unexpected symbol for {pattern}");
+            } else {
+                assert!(lines > 0, "missing symbol for {pattern}");
+            }
+        }
+    }
+
+    let mut ordinary = example_harness();
+    ordinary.set_size(vec2(2400.0, 800.0));
+    ordinary.hover_at(egui::pos2(950.0, 400.0));
+    for (zoom, factor) in [(0.9, 0.9), (0.89, 0.89 / 0.9)] {
+        ordinary.event(egui::Event::Zoom(factor));
+        ordinary.run();
+        for label in [ROOT_A, ROOT_B] {
+            let node = ordinary.get_by_role_and_label(Role::Button, label);
+            assert!(
+                !node
+                    .accesskit_node()
+                    .description()
+                    .unwrap()
+                    .contains("Transaktionsmuster")
+            );
+            let rect = node.rect();
+            assert!((rect.width() - 174.0 * zoom).abs() < 0.1);
+            assert!((rect.height() - 82.0 * zoom).abs() < 0.1);
+            assert_eq!(pattern_symbol_lines(&ordinary, rect, zoom), 0);
+        }
+    }
+}

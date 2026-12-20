@@ -25,6 +25,7 @@ const SHARED_ANCESTOR_TOGGLE: &str = "Gemeinsame Vorfahren hervorheben";
 mod graph_camera;
 mod graph_node_label;
 mod graph_renderer;
+mod pattern_symbol;
 use graph_camera::Camera;
 
 struct NodeHit {

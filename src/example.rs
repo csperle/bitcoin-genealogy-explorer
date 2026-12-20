@@ -12,7 +12,7 @@ use bitcoin_genealogy_explorer::{
 };
 
 pub(crate) const ADDRESS: &str = "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0";
-const PATTERN_ADDRESS: &str = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+pub(crate) const PATTERN_ADDRESS: &str = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 const COINBASE_HEIGHT: u32 = 840_000;
 const COINBASE_TIME: u32 = 1_713_571_767;
 pub(crate) const CUTOFF: ChainCutoff = ChainCutoff {

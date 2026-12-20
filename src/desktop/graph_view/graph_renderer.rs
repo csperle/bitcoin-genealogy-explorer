@@ -109,10 +109,11 @@ impl GraphView {
             spend_label,
             root_role,
             input_count,
+            detail,
             tooltip,
             description,
+            pattern,
         } = NodeLabel::new(node, time_zone, scale, highlighted);
-        let detail = tooltip.is_none();
         hit.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
         hit.ctx
             .accesskit_node_builder(hit.id, |builder| builder.set_description(description));
@@ -202,6 +203,10 @@ impl GraphView {
             if detail {
                 let [amount, block] = node_metadata(node);
                 let amount_offset = if node.is_root { 13.0 } else { 3.0 };
+                if let Some(kind) = pattern {
+                    let center = rect.right_center() + vec2(-18.0, amount_offset + 13.0) * scale;
+                    pattern_symbol::paint(&text_painter, center, scale, kind);
+                }
                 for (offset, text, color) in [
                     (0.0, root_role.as_deref(), theme::MUTED),
                     (amount_offset, Some(amount.as_str()), theme::TEXT),

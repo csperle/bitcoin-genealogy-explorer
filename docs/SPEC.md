@@ -68,6 +68,8 @@ Ausgangsknoten, Zwischenknoten und Coinbase-Endpunkte, Auswahl, [Untersuchungsst
 
 Beschrifte Knoten mit verkürzter Adresse oder ersatzweise dem Ausgabeskript. Neben dem Output-Index stehen [lokales Datum und Uhrzeit](#131-anzeige-der-systemzeitzone) des bestätigenden Blocks oder «Zeit unbekannt». Bei höherem Zoom erscheinen BTC-Betrag des Outputs und Blockhöhe. Eine Markierung zeigt den Untersuchungszustand, die [Details](#7-informationen-zu-einzelnen-knoten) dessen Bezeichnung.
 
+Ab Zoom 0,9 zeigt ein neutrales Symbol neben der Blockhöhe das sichtbare [Transaktionsmuster](#72-klassifikation-von-transaktionsmustern). Die zugängliche Knotenbeschreibung nennt das Muster unabhängig vom Zoom. Knotengrösse und Position bleiben erhalten.
+
 Bei ausreichendem Zoom steht «Inputs» unter Nicht-Coinbase-Knoten neben den ausgehenden Pfeilen. Schon vor dem nächsten Schritt zählt die Anzeige ohne Zusatzabruf alle [Input-Referenzen](#42-kanten), auch offene und solche zu geladenen Outputs. Die Zahl neuer Knoten hängt von Auflösung und [Layer-Zuordnung](#44-layer) ab.
 
 Eine zuschaltbare Ansicht kennzeichnet benachbarte Outputs desselben historischen Transaktionsvorkommens innerhalb eines Layers durch einen gemeinsamen Rahmen mit verkürzter TXID. Jeder Output bleibt einzeln auswählbar. Die Gruppierung ist anfangs aus. Umschalten erhält die Positionen.
@@ -120,7 +122,7 @@ Für andere Knoten zeigt die Detailansicht «Ausgabe belegt», sobald eine aufge
 
 ### 7.2 Klassifikation von Transaktionsmustern
 
-Die Engine klassifiziert vollständige Transaktionen unabhängig von Netzwerk und Oberfläche nach den [Klassifikationsregeln](TRANSACTION_PATTERNS.md#3-klassifikationsalgorithmus). Die Datenversorgung übernimmt das optionale Muster bei der Adresshistorie und bei der Auflösung von Vorgänger-Outputs aus vollständigen Transaktionsdaten ohne zusätzliche Abfragen. Geschwister-Outputs desselben historischen Transaktionsvorkommens verwenden das Muster gemeinsam. Die Oberfläche zeigt Muster noch nicht an. Anteile werden exakt ganzzahlig verglichen. Unter mehreren passenden Betragsgruppen entscheidet zuerst die Gruppengrösse, dann die Zahl unterschiedlicher Skripte und zuletzt der kleinste Satoshi-Betrag.
+Die Engine klassifiziert vollständige Transaktionen unabhängig von Netzwerk und Oberfläche nach den [Klassifikationsregeln](TRANSACTION_PATTERNS.md#3-klassifikationsalgorithmus). Die Datenversorgung übernimmt das optionale Muster bei der Adresshistorie und bei der Auflösung von Vorgänger-Outputs aus vollständigen Transaktionsdaten ohne zusätzliche Abfragen. Geschwister-Outputs desselben historischen Transaktionsvorkommens verwenden das Muster gemeinsam. Der Graph zeigt das sichtbare Muster gemäss [Abschnitt 6.1](#61-visuelle-unterscheidung). Anteile werden exakt ganzzahlig verglichen. Unter mehreren passenden Betragsgruppen entscheidet zuerst die Gruppengrösse, dann die Zahl unterschiedlicher Skripte und zuletzt der kleinste Satoshi-Betrag.
 
 ## 8. Statistische Auswertungen
 
@@ -331,6 +333,7 @@ Alle fachlichen Regeln sind verbindlich. Die folgenden Fälle konkretisieren die
 | Statistik des Offline-Referenzgraphs | Die Übersicht zeigt nach dem Laden 2 Outputs, 1 Transaktionsvorkommen und 0 Kanten. Nach den Layer-Schritten zeigt sie erst 4 Outputs, 2 Transaktionsvorkommen und 4 Kanten, dann 5 Outputs, 3 Transaktionsvorkommen und 6 Kanten. Mit abgeschlossener Rückverfolgung entfällt «Vorläufig» |
 | Suche nach der TXID der Ausgangs-Outputs im Offline-Referenzgraph | Vor und nach dem ersten Layer-Schritt gibt es zwei Treffer mit den Indizes 0 und 1. |
 | Layer 1 im Offline-Referenzgraph ausblenden | Die zwei Ausgangs-Outputs und der Coinbase-Output bleiben an ihrer Position sichtbar. Die sechs Kanten sind ausgeblendet. Die Statistik zählt weiterhin fünf Outputs und sechs Kanten. Die Auswahl eines Suchtreffers aus Layer 1 blendet ihn wieder ein und zentriert den Treffer bei gleicher Zoomstufe |
+| Auffälliges Transaktionsmuster bei Zoom 0,89 und 0,9 | Bei 0,89 fehlt das Symbol, bei 0,9 erscheint es neben der Blockhöhe. Die zugängliche Beschreibung nennt auf beiden Zoomstufen das Muster. Die logische Knotengrösse bleibt unverändert und die zoomabhängigen Beschriftungen bleiben lesbar. Unauffällige Transaktionen ohne Datenausgabe zeigen kein Symbol. |
 | Transaktionsgruppierung bei einzelnem Ausgangs-Output | [Schalter](#62-interaktionsmöglichkeiten) erst nach Entstehung einer sichtbaren Gruppe aktiv. Einzelne Auswahl bleibt möglich. |
 | Minimap bei kleinem Graphen | [Ein- und Ausblenden](#62-interaktionsmöglichkeiten) erhält Zoom, Position und Auswahl. |
 | Navigation mit der Minimap | Rahmen folgt Verschieben, Zoomen und Einpassen. [Zentrierung](#62-interaktionsmöglichkeiten) auch bei Klick ausserhalb des Ausschnitts prüfen. |
