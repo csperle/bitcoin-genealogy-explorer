@@ -19,10 +19,17 @@ use crate::data_provider::DataProvider;
 
 const PROGRESS_REPAINT_DELAY: Duration = Duration::from_millis(50);
 
+#[derive(Clone, Copy)]
+pub(super) enum TraceTarget {
+    Layer(usize),
+    Node(usize),
+}
+
 pub(super) enum LayerTrace {
     Idle,
     Running {
         layer: usize,
+        target: TraceTarget,
         cancelled: Arc<AtomicBool>,
         progress: Option<LayerInputProgress>,
     },
@@ -39,7 +46,7 @@ impl LayerTrace {
 pub(super) struct LayerRequest {
     pub(super) run: RunId,
     pub(super) analysis: Arc<Analysis>,
-    pub(super) layer: usize,
+    pub(super) target: TraceTarget,
     pub(super) cancelled: Arc<AtomicBool>,
 }
 
@@ -73,7 +80,7 @@ impl LayerWorker {
                 for LayerRequest {
                     run,
                     mut analysis,
-                    layer,
+                    target,
                     cancelled,
                 } in pending
                 {
@@ -85,18 +92,28 @@ impl LayerWorker {
                         let Some(source) = source.as_deref_mut() else {
                             return LayerEvent::SourceUnavailable;
                         };
-                        Arc::make_mut(&mut analysis).trace_layer_with_updates(
-                            layer,
-                            source,
-                            &cancelled,
-                            |update| {
-                                if let LayerUpdate::InputProgress(update) = update {
-                                    *latest_progress.lock().expect("layer progress lock") =
-                                        Some(update);
-                                    context.request_repaint_after(PROGRESS_REPAINT_DELAY);
-                                }
-                            },
-                        );
+                        let report_update = |update| {
+                            if let LayerUpdate::InputProgress(update) = update {
+                                *latest_progress.lock().expect("layer progress lock") =
+                                    Some(update);
+                                context.request_repaint_after(PROGRESS_REPAINT_DELAY);
+                            }
+                        };
+                        let analysis_mut = Arc::make_mut(&mut analysis);
+                        match target {
+                            TraceTarget::Layer(layer) => analysis_mut.trace_layer_with_updates(
+                                layer,
+                                source,
+                                &cancelled,
+                                report_update,
+                            ),
+                            TraceTarget::Node(index) => analysis_mut.trace_node_with_updates(
+                                index,
+                                source,
+                                &cancelled,
+                                report_update,
+                            ),
+                        };
                         LayerEvent::Finished {
                             analysis,
                             unreachable_proxy: provider.take_unreachable_proxy(),

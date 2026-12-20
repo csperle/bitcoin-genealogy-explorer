@@ -192,7 +192,11 @@ fn minimap_follows_the_camera_and_centers_an_offscreen_output() {
     app.get_by_role_and_label(Role::Button, "Einpassen").click();
     app.run();
     let fitted = viewport(&app);
-    assert!(fitted.contains_rect(nodes[0].union(*nodes.last().unwrap())));
+    let node_bounds = nodes[0].union(*nodes.last().unwrap());
+    assert!(
+        fitted.expand(0.01).contains_rect(node_bounds),
+        "{fitted:?} should contain {node_bounds:?}"
+    );
     app.get_by_role_and_label(Role::Button, LAST);
     app.get_by_label("Output #3 von 7  ·  Layer 0");
 

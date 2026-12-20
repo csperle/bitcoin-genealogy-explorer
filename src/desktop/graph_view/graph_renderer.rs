@@ -1,6 +1,6 @@
-use super::graph_node_label::{NodeLabel, node_metadata};
+use super::graph_node_label::{NodeLabel, node_metadata, node_name};
 use super::*;
-use bitcoin_genealogy_explorer::Inspection;
+use bitcoin_genealogy_explorer::{Inspection, Node};
 
 impl GraphView {
     pub(super) fn paint_graph(
@@ -9,9 +9,9 @@ impl GraphView {
         painter: &Painter,
         canvas: Rect,
         graph: &Ancestry,
-        time_zone: &DisplayTimeZone,
+        display: DisplayOptions<'_>,
         hits: Vec<NodeHit>,
-    ) {
+    ) -> Option<usize> {
         painter.rect_filled(canvas, 8.0, theme::CANVAS);
         painter.rect_stroke(
             canvas,
@@ -76,7 +76,7 @@ impl GraphView {
                 egui::Label::new(egui::RichText::new("Alle Layer sind ausgeblendet.").weak())
                     .halign(egui::Align::Center),
             );
-            return;
+            return None;
         }
 
         if self.group_transactions {
@@ -84,9 +84,79 @@ impl GraphView {
         }
 
         self.paint_edges(&graph_painter, canvas, plot, graph);
-        for hit in hits {
-            self.paint_node(&graph_painter, canvas, graph, time_zone, hit);
+        for hit in &hits {
+            self.paint_node(&graph_painter, canvas, graph, display.time_zone, hit);
         }
+
+        let mut buttons = ui.new_child(egui::UiBuilder::new().id_salt("node_trace").max_rect(plot));
+        buttons.set_clip_rect(graph_painter.clip_rect());
+        if !display.can_fetch {
+            buttons.disable();
+        }
+        let mut requested_node = None;
+        for hit in hits {
+            let node = &graph.nodes()[hit.index];
+            if !node.inspection.is_complete()
+                && self.node_trace_button(&mut buttons, hit.index, hit.rect, node)
+            {
+                requested_node = Some(hit.index);
+            }
+        }
+        requested_node
+    }
+
+    fn node_trace_button(
+        &self,
+        ui: &mut egui::Ui,
+        index: usize,
+        node_rect: Rect,
+        node: &Node,
+    ) -> bool {
+        const LABEL: &str = "Inputs untersuchen";
+        let scale = self.camera.zoom.min(1.0);
+        let size = NODE_TRACE_SIZE * scale;
+        let center = node_rect.center_bottom() + vec2(0.0, NODE_TRACE_GAP * scale + size / 2.0);
+        let rect = Rect::from_center_size(center, Vec2::splat(size));
+        if !ui.is_rect_visible(rect) {
+            return false;
+        }
+        let button = ui.interact(rect, ui.scope_id().with(index), Sense::click());
+        button.widget_info(|| {
+            WidgetInfo::labeled(
+                Role::Button,
+                button.enabled(),
+                format!("{LABEL} · {}", node_name(node)),
+            )
+        });
+        let visuals = ui.style().interact(&button);
+        let stroke = Stroke::new((1.4 * scale).max(0.8), visuals.fg_stroke.color);
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            4.0 * scale,
+            visuals.weak_bg_fill,
+            visuals.bg_stroke,
+            StrokeKind::Inside,
+        );
+        painter.line_segment(
+            [
+                center + vec2(0.0, -5.0) * scale,
+                center + vec2(0.0, 4.0) * scale,
+            ],
+            stroke,
+        );
+        painter.add(egui::Shape::line(
+            [vec2(-4.0, 0.0), vec2(0.0, 4.0), vec2(4.0, 0.0)]
+                .map(|offset| center + offset * scale)
+                .to_vec(),
+            stroke,
+        ));
+        let clicked = button.clicked();
+        button
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(LABEL)
+            .on_disabled_hover_text("Input-Abruf derzeit nicht verfügbar.");
+        clicked
     }
 
     fn paint_node(
@@ -95,8 +165,11 @@ impl GraphView {
         canvas: Rect,
         graph: &Ancestry,
         time_zone: &DisplayTimeZone,
-        NodeHit { index, rect, hit }: NodeHit,
+        node_hit: &NodeHit,
     ) {
+        let index = node_hit.index;
+        let rect = node_hit.rect;
+        let hit = &node_hit.hit;
         let plot = canvas_plot(canvas);
         let node = &graph.nodes()[index];
         let selected = self.selected == Some(index);

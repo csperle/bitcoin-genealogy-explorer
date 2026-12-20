@@ -227,6 +227,24 @@ impl Analysis {
         self.trace(|graph| graph.trace_layer_with_updates(layer, source, cancelled, report_update))
     }
 
+    /// Traces only the open inputs of the output at the given stable graph index.
+    /// Returns whether the index, inspection status and history coverage permit tracing.
+    pub fn trace_node_with_updates(
+        &mut self,
+        index: usize,
+        source: &mut dyn Source,
+        cancelled: &AtomicBool,
+        report_update: impl FnMut(LayerUpdate),
+    ) -> bool {
+        let Some(node) = self.graph.nodes().get(index) else {
+            return false;
+        };
+        if node.inspection.is_complete() {
+            return false;
+        }
+        self.trace(|graph| graph.trace_node_with_updates(index, source, cancelled, report_update))
+    }
+
     fn trace(&mut self, trace_graph: impl FnOnce(&mut Ancestry)) -> bool {
         if !self.can_trace() {
             return false;

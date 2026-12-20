@@ -1,6 +1,44 @@
 use super::*;
 
 #[test]
+fn traces_one_node_without_selecting_it_or_tracing_its_sibling() {
+    let mut app = example_harness();
+    let action_a = format!("Inputs untersuchen · {ROOT_A}");
+    let action_b = format!("Inputs untersuchen · {ROOT_B}");
+    let root = app.get_by_role_and_label(Role::Button, ROOT_A).rect();
+    let action = app.get_by_role_and_label(Role::Button, &action_a);
+    assert!(action.rect().top() >= root.bottom());
+    action.click();
+    app.step();
+    finish_layer(&mut app);
+
+    assert_eq!(
+        analysis(app.state()).graph().edges().collect::<Vec<_>>(),
+        [(0, 2), (0, 3)]
+    );
+    assert_eq!(analysis(app.state()).graph().next_layer(), Some(0));
+    assert!(app.query_by_label("Output #0 von 2  ·  Layer 0").is_none());
+    assert!(
+        app.query_by_role_and_label(Role::Button, &action_a)
+            .is_none()
+    );
+    app.get_by_role_and_label(Role::Button, &action_b);
+    for predecessor in [PREDECESSOR_A, PREDECESSOR_B] {
+        app.get_by_label(predecessor);
+        app.get_by_role_and_label(Role::Button, &format!("Inputs untersuchen · {predecessor}"));
+    }
+    app.get_by_label(FIRST_LAYER);
+    trace_layer(&mut app, FIRST_LAYER);
+    assert_eq!(analysis(app.state()).graph().edges().count(), 4);
+    trace_layer(&mut app, SECOND_LAYER);
+    app.get_by_role_and_label(Role::Button, COINBASE);
+    assert!(
+        app.query_by_role_and_label(Role::Button, &format!("Inputs untersuchen · {COINBASE}"))
+            .is_none()
+    );
+}
+
+#[test]
 fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
     struct ControlledSource {
         started: mpsc::Sender<()>,
@@ -279,6 +317,7 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
     );
     load_history(&mut app);
     trace_layer(&mut app, FIRST_LAYER);
+    app.get_by_role_and_label(Role::Button, &format!("Inputs untersuchen · {ROOT_A}"));
     app.get_by_role_and_label(Role::Button, ROOT_A).click();
     app.run();
     app.get_by_label("Transaktion und Block").click();
@@ -297,6 +336,15 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
     assert!(!analysis(app.state()).graph().paths_complete());
 
     ambiguous.store(false, Ordering::Relaxed);
+    app.get_by_role_and_label(Role::Button, &format!("Inputs untersuchen · {ROOT_A}"))
+        .click();
+    app.step();
+    finish_layer(&mut app);
+    assert_eq!(
+        analysis(app.state()).graph().edges().collect::<Vec<_>>(),
+        [(0, 2), (0, 4), (1, 2), (2, 3)]
+    );
+    app.get_by_role_and_label(Role::Button, &format!("Inputs untersuchen · {ROOT_B}"));
     app.get_by_label("Offene Layer").click();
     app.run();
     trace_layer(&mut app, "Layer 0 untersuchen");

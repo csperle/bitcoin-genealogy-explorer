@@ -49,6 +49,7 @@ pub(crate) use display_time::DisplayTimeZone;
 use graph_view::GraphView;
 #[cfg(test)]
 use history_loader::HistoryEvent;
+use layer_worker::TraceTarget;
 #[cfg(test)]
 use layer_worker::{LayerEvent, LayerTrace};
 use run_types::{FailedStep, RouteId};
@@ -317,8 +318,13 @@ impl ExplorerApp {
             || self.settings_dialog.is_some()
     }
 
+    #[cfg(test)]
     fn trace_layer(&mut self, layer: usize) {
-        if !self.layer_blocked() && self.session.trace_layer(layer, self.tor_analysis_blocked()) {
+        self.trace(TraceTarget::Layer(layer));
+    }
+
+    fn trace(&mut self, target: TraceTarget) {
+        if !self.layer_blocked() && self.session.trace(target, self.tor_analysis_blocked()) {
             self.unreachable_proxy = None;
         }
     }
@@ -344,6 +350,7 @@ impl ExplorerApp {
             FailedStep::Cutoff => "Stichtagsermittlung".to_owned(),
             FailedStep::History => "Historienabruf".to_owned(),
             FailedStep::Layer(layer) => format!("Layer {layer}"),
+            FailedStep::Node(layer) => format!("Knoten in Layer {layer}"),
             FailedStep::TorCheck => "Tor-Prüfung".to_owned(),
         };
         let endpoint = endpoint.socket_addr();
@@ -666,7 +673,7 @@ impl eframe::App for ExplorerApp {
                         });
                     let can_fetch = !self.layer_blocked()
                         && self.session.can_trace(self.tor_analysis_blocked());
-                    let (requested_layer, browser_link) = analysis_view::show(
+                    let (trace_target, browser_link) = analysis_view::show(
                         ui,
                         analysis,
                         self.address.trim(),
@@ -682,8 +689,8 @@ impl eframe::App for ExplorerApp {
                     if let Some(link) = browser_link {
                         self.browser.request(ui, link, self.uses_tor());
                     }
-                    if let Some(layer) = requested_layer {
-                        self.trace_layer(layer);
+                    if let Some(target) = trace_target {
+                        self.trace(target);
                         ui.ctx().request_repaint();
                     }
                 } else if self.session.history_load.is_running()

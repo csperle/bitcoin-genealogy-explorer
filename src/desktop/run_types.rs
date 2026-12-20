@@ -11,5 +11,6 @@ pub(super) enum FailedStep {
     Cutoff,
     History,
     Layer(usize),
+    Node(usize),
     TorCheck,
 }

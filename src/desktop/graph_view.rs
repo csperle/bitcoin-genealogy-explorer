@@ -14,7 +14,8 @@ use super::{
 const NODE_SIZE: Vec2 = vec2(174.0, 82.0);
 const GROUP_TOP: f32 = 21.0;
 const GROUP_PADDING: f32 = 6.0;
-const INPUT_LABEL_HEIGHT: f32 = 15.0;
+const NODE_TRACE_SIZE: f32 = 18.0;
+const NODE_TRACE_GAP: f32 = 2.0;
 const LAYER_LABEL_WIDTH: f32 = 60.0;
 const VIEWPORT_BUTTON_SIZE: f32 = 30.0;
 const VIEWPORT_BUTTON_GAP: f32 = 4.0;
@@ -205,7 +206,7 @@ impl GraphView {
         compact: bool,
         target: Option<usize>,
         display: DisplayOptions<'_>,
-    ) -> Option<Link> {
+    ) -> (Option<usize>, Option<Link>) {
         let graph = analysis.graph();
         let previous_camera = self.camera;
         let hint = !compact;
@@ -276,7 +277,7 @@ impl GraphView {
             self.camera.pan += plot.center() - self.node_rect(index, canvas).center();
         }
         let hits = self.interact_nodes(ui, canvas, graph);
-        self.paint_graph(ui, &painter, canvas, graph, display.time_zone, hits);
+        let requested_node = self.paint_graph(ui, &painter, canvas, graph, display, hits);
         if let Some(minimap) = minimap {
             let visible = Rect::from_min_max(
                 self.camera.graph_position(plot.min, canvas),
@@ -327,12 +328,12 @@ impl GraphView {
                 });
             if enabled {
                 self.details_open = !(modal.inner.0 || modal.should_close());
-                return modal.inner.1;
+                return (requested_node, modal.inner.1);
             }
         } else if !compact {
             self.details_open = false;
         }
-        None
+        (requested_node, None)
     }
 
     fn show_transaction_group_toggle(&mut self, ui: &mut egui::Ui, rect: Rect, graph: &Ancestry) {
@@ -394,7 +395,7 @@ impl GraphView {
             first -= GROUP_TOP;
             graph_width += 2.0 * GROUP_PADDING;
         }
-        last += INPUT_LABEL_HEIGHT;
+        last += NODE_TRACE_GAP + NODE_TRACE_SIZE;
         Rect::from_min_max(
             pos2(-graph_width / 2.0, first),
             pos2(graph_width / 2.0, last),

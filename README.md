@@ -18,7 +18,7 @@ cargo run --locked
 
 1. Öffne **Einstellungen**, wähle **Offline-Beispieldaten** als Datenanbieter und klicke auf **Übernehmen**. Die App trägt die Beispieladresse ein.
 2. Klicke auf **Analyse starten**. Der Graph zeigt zwei Ausgangs-Outputs.
-3. Wähle einen Ausgangs-Output. Unter «Transaktionsmuster» siehst du die Merkmale einer Standardzahlung. Untersuche danach die angebotenen Layer nacheinander.
+3. Wähle einen Ausgangs-Output. Unter «Transaktionsmuster» siehst du die Merkmale einer Standardzahlung. Untersuche danach die angebotenen Layer oder klicke auf den Pfeil unter einem Knoten, um dessen offene Inputs zu untersuchen.
 
 Für weitere Offline-Beispiele kann die Adresse `bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4` manuell eingegeben werden. Starte damit eine neue Analyse. Wähle zum Beispiel einen Output einer Sammelzahlung. Unter «Transaktionsmuster» findest du neben den Messwerten auch mögliche Erklärungen.
 

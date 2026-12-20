@@ -54,7 +54,7 @@ Der Layer ist die kürzeste bekannte Entfernung von einem beliebigen Ausgangskno
 
 1. [Eingegebene Adresse prüfen](#31-ausgangspunkt-der-analyse), [Lauf starten](#9-einzelne-analyseläufe), [Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit) bestimmen und Historie laden. Bekannte Ausgangs-Outputs dürfen als vorläufiger Layer 0 erscheinen.
 2. Bei [ausreichender Abdeckung](#121-vollständigkeit-der-adresshistorie) den niedrigsten Layer mit offenen, bearbeitbaren Aufgaben anbieten. Sind frühere Aufgaben unauflösbar, darf der Benutzer ausdrücklich einen tieferen erreichbaren Layer wählen.
-3. Pro Anforderung genau einen Layer untersuchen, Knoten und Kanten ergänzen, Coinbase-Endpunkte markieren und Statistiken aktualisieren. Es gibt keine feste Tiefengrenze. Ein Layer ist vollständig verarbeitet, wenn alle zu untersuchenden Knoten erfolgreich verarbeitet sind.
+3. Auf Anforderung einen ganzen Layer oder nur die offenen Inputs eines gewählten Knotens untersuchen, Knoten und Kanten ergänzen, Coinbase-Endpunkte markieren und Statistiken aktualisieren. Für beide Aktionen gelten dieselben Voraussetzungen für Historie und Route sowie dieselben Regeln für Abbruch und Fortsetzung. Es gibt keine feste Tiefengrenze. Ein Layer ist vollständig verarbeitet, wenn alle zu untersuchenden Knoten erfolgreich verarbeitet sind.
 
 Auch während eines Input-Abrufs sind Abbruch und Fortsetzung im selben Lauf möglich. Beim Fortsetzen nur offene Inputs untersuchen. Bei unverändertem Datenstand muss derselbe Graph wie bei einem ununterbrochenen Lauf entstehen. Nachträglich aufgelöste Referenzen erfordern eine Neuberechnung von Layern und Pfadstatistiken.
 
@@ -75,6 +75,8 @@ Bei ausreichendem Zoom steht «Inputs» unter Nicht-Coinbase-Knoten neben den au
 Eine zuschaltbare Ansicht kennzeichnet benachbarte Outputs desselben historischen Transaktionsvorkommens innerhalb eines Layers durch einen gemeinsamen Rahmen mit verkürzter TXID. Jeder Output bleibt einzeln auswählbar. Die Gruppierung ist anfangs aus.
 
 ### 6.2 Interaktionsmöglichkeiten
+
+Unter jedem Knoten mit offenen Inputs steht die Symbolschaltfläche «Inputs untersuchen». Sie untersucht die offenen Inputs dieses Knotens und ergänzt seine direkten Vorgänger im Graphen. Sobald alle Inputs aufgelöst sind, verschwindet die Schaltfläche. Ist der Abruf nicht verfügbar, ist sie deaktiviert.
 
 Der Graph lässt sich stufenlos zoomen und frei verschieben. Die Auswahl eines Knotens öffnet seine [Details](#7-informationen-zu-einzelnen-knoten). Beim Einpassen bleiben die schwebenden Bedienelemente frei.
 
@@ -221,9 +223,9 @@ Der Gesamtabschluss erfordert zusätzlich [ausreichende Historienabdeckung](#121
 
 ## 13. Performance und Benutzerfreundlichkeit
 
-- Die Oberfläche bleibt bedienbar. «Abbrechen» ist während des gesamten Historien- und Layer-Abrufs verfügbar.
+- Die Oberfläche bleibt bedienbar. «Abbrechen» ist während des gesamten Abrufs von Historie und Inputs verfügbar.
 - Der Historienbalken startet bei 0 % ohne separate Anzeigen für Stichtag, Skriptstatistiken und Seiten. Er zeigt die bisher gefundenen Ausgangs-Outputs und ab bekannter Gesamtzahl den Anteil geladener Blocklisten. Seitenübergreifend zählt und lädt die App jede Blockliste nur einmal.
-- Der Layer-Balken bleibt bis zum Abschluss oder Abbruch sichtbar und zählt jeden abgeschlossenen Input-Versuch bezogen auf die anfangs offenen Inputs. Bei bekannter Gesamtzahl startet er bei 0 %, sonst zeigt er nur die laufende Anzahl. Cache-Treffer zählen sofort ohne erneuten Abruf. Weise nach Fehler oder Abbruch noch offene bearbeitete Inputs aus. Scheitert eine Input-Liste, zählt ihre bekannte Anzahl als bearbeitet und offen. Bei unbekannter Anzahl den betroffenen Output separat ausweisen.
+- Während der Untersuchung eines Layers oder Knotens bleibt der Fortschrittsbalken bis zum Abschluss oder Abbruch sichtbar und zählt jeden abgeschlossenen Input-Versuch bezogen auf die anfangs offenen Inputs. Bei bekannter Gesamtzahl startet er bei 0 %, sonst zeigt er nur die laufende Anzahl. Cache-Treffer zählen sofort ohne erneuten Abruf. Weise nach Fehler oder Abbruch noch offene bearbeitete Inputs aus. Scheitert eine Input-Liste, zählt ihre bekannte Anzahl als bearbeitet und offen. Bei unbekannter Anzahl den betroffenen Output separat ausweisen.
 - Redundante Datenabfragen werden möglichst vermieden.
 - Esplora lädt unabhängige Blocklisten der Adresshistorie und Vorgängerdaten eines Layer-Schritts mit bis zu drei gleichzeitigen Anfragen. Abrufe mit fachlichen Abhängigkeiten warten auf die benötigte Antwort.
 - Jede Antwort mit HTTP 429 sowie eine Antwort mit HTTP 503 und gültigem [`Retry-After`](https://www.rfc-editor.org/rfc/rfc9110.html#name-retry-after) lösen eine Drosselung aus. Laufende Anfragen dürfen abschliessen. Wiederhole nur die betroffene Anfrage einmal nach der angegebenen Wartezeit (Sekunden oder HTTP-Datum). Bei 429 ohne gültige Angabe gelten zwei Sekunden. Die Wartezeit bleibt abbrechbar.

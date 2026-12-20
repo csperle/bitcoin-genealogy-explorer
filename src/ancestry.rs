@@ -419,8 +419,8 @@ impl Ancestry {
         layer: usize,
         source: &mut (impl Source + ?Sized),
         cancelled: &AtomicBool,
-        mut should_continue: impl FnMut() -> bool,
-        mut report_update: impl FnMut(LayerUpdate),
+        should_continue: impl FnMut() -> bool,
+        report_update: impl FnMut(LayerUpdate),
     ) {
         let work: Vec<_> = self
             .nodes
@@ -429,12 +429,34 @@ impl Ancestry {
             .filter(|(_, node)| node.layer == layer && !node.inspection.is_complete())
             .map(|(index, node)| (index, node.open_input_count()))
             .collect();
+        self.trace_work(&work, source, cancelled, should_continue, report_update);
+    }
+
+    pub(crate) fn trace_node_with_updates(
+        &mut self,
+        index: usize,
+        source: &mut dyn Source,
+        cancelled: &AtomicBool,
+        report_update: impl FnMut(LayerUpdate),
+    ) {
+        let work = [(index, self.nodes[index].open_input_count())];
+        self.trace_work(&work, source, cancelled, || true, report_update);
+    }
+
+    fn trace_work(
+        &mut self,
+        work: &[(usize, Option<usize>)],
+        source: &mut (impl Source + ?Sized),
+        cancelled: &AtomicBool,
+        mut should_continue: impl FnMut() -> bool,
+        mut report_update: impl FnMut(LayerUpdate),
+    ) {
         let mut progress = LayerProgress {
             total: work.len(),
             ..LayerProgress::default()
         };
         let mut input_progress = InputProgressTracker::default();
-        for &(_, expected) in &work {
+        for &(_, expected) in work {
             if let Some(count) = expected {
                 input_progress.known_total += count;
             } else {
@@ -443,7 +465,7 @@ impl Ancestry {
         }
         report_update(LayerUpdate::Progress(progress));
         input_progress.report(&mut report_update);
-        for (index, expected) in work {
+        for &(index, expected) in work {
             if cancelled.load(Ordering::Relaxed) || !should_continue() {
                 break;
             }

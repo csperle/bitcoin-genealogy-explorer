@@ -4,7 +4,7 @@ use eframe::egui::{Vec2, vec2};
 use super::output_format;
 
 const FIRST_ROW: f32 = 68.0;
-const ROW_SPACING: f32 = 112.0;
+const ROW_SPACING: f32 = 126.0;
 pub(super) const COLUMN_SPACING: f32 = 196.0;
 
 #[derive(Clone, Copy, Default)]

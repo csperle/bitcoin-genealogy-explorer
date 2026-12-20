@@ -58,9 +58,13 @@ fn tor_route_switch_waits_for_completion_and_invalidates_the_old_run_even_after_
                     app.step();
                     finish_history(&mut app);
                     let old_run = app.state().session.run.as_ref().unwrap().id;
-                    let root = app.get_by_label_contains("Output #0 · Block 200");
-                    let root_label = root.accesskit_node().label().unwrap().to_owned();
-                    root.click();
+                    let trace = app.get_by_label_contains("Inputs untersuchen · ");
+                    let trace_label = trace.accesskit_node().label().unwrap().to_owned();
+                    let root_label = trace_label
+                        .strip_prefix("Inputs untersuchen · ")
+                        .unwrap()
+                        .to_owned();
+                    app.get_by_label(&root_label).click();
                     app.run();
 
                     set_tor_route(&mut app, "::ffff:127.0.0.1".parse().unwrap(), first.port());
@@ -92,6 +96,11 @@ fn tor_route_switch_waits_for_completion_and_invalidates_the_old_run_even_after_
 
                     set_tor_route(&mut app, second.ip(), second.port());
                     app.get_by_label_contains("Netzwerkroute geändert");
+                    assert!(
+                        app.get_by_label(&trace_label)
+                            .accesskit_node()
+                            .is_disabled()
+                    );
                     assert!(
                         app.get_by_label(&root_label).accesskit_node().toggled()
                             == Some(egui::accesskit::Toggled::True)

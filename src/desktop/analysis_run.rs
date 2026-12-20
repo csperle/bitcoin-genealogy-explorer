@@ -1,6 +1,6 @@
 use super::{
     history_loader::{HistoryEvent, HistoryJob, HistoryLoader},
-    layer_worker::{LayerEvent, LayerRequest, LayerTrace, LayerWorker},
+    layer_worker::{LayerEvent, LayerRequest, LayerTrace, LayerWorker, TraceTarget},
     run_types::{FailedStep, RouteId, RunId},
 };
 use crate::data_provider::DataProvider;
@@ -224,20 +224,33 @@ impl AnalysisSession {
         self.trace_inputs(blocked).is_some()
     }
 
-    pub(super) fn trace_layer(&mut self, layer: usize, blocked: bool) -> bool {
+    pub(super) fn trace(&mut self, target: TraceTarget, blocked: bool) -> bool {
         let Some((id, analysis, worker)) = self.trace_inputs(blocked) else {
             return false;
+        };
+        let layer = match target {
+            TraceTarget::Layer(layer) => layer,
+            TraceTarget::Node(index) => {
+                let Some(node) = analysis.graph().nodes().get(index) else {
+                    return false;
+                };
+                if node.inspection.is_complete() {
+                    return false;
+                }
+                node.layer
+            }
         };
         let cancelled = Arc::new(AtomicBool::new(false));
         let request = LayerRequest {
             run: id,
             analysis: Arc::clone(analysis),
-            layer,
+            target,
             cancelled: Arc::clone(&cancelled),
         };
         self.layer_trace = if worker.submit(request) {
             LayerTrace::Running {
                 layer,
+                target,
                 cancelled,
                 progress: None,
             }
@@ -250,6 +263,7 @@ impl AnalysisSession {
     fn poll_layer(&mut self) -> Option<Completion> {
         let LayerTrace::Running {
             layer,
+            target,
             ref mut progress,
             ..
         } = self.layer_trace
@@ -271,7 +285,10 @@ impl AnalysisSession {
                     self.analysis = Some(analysis);
                     self.layer_trace = LayerTrace::Idle;
                     return Some(Completion::Finished(
-                        FailedStep::Layer(layer),
+                        match target {
+                            TraceTarget::Layer(_) => FailedStep::Layer(layer),
+                            TraceTarget::Node(_) => FailedStep::Node(layer),
+                        },
                         unreachable_proxy,
                     ));
                 }

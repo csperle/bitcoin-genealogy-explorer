@@ -9,7 +9,7 @@ use super::{
     DisplayOptions, DisplayTimeZone, analysis_statistics,
     browser::Link,
     graph_view::GraphView,
-    layer_worker::LayerTrace,
+    layer_worker::{LayerTrace, TraceTarget},
     output_format::{number, quantity},
     theme,
 };
@@ -26,7 +26,7 @@ pub(super) fn show(
     trace: &LayerTrace,
     statistics_open: &mut bool,
     display: DisplayOptions<'_>,
-) -> (Option<usize>, Option<Link>) {
+) -> (Option<TraceTarget>, Option<Link>) {
     let graph = analysis.graph();
     let can_trace = analysis.can_trace();
     if draft_address != analysis.address() {
@@ -55,11 +55,12 @@ pub(super) fn show(
             ui.set_width(ui.available_width());
             if let LayerTrace::Running {
                 layer,
+                target,
                 cancelled,
                 progress,
             } = trace
             {
-                show_layer_progress(ui, *layer, cancelled, *progress);
+                show_layer_progress(ui, *layer, *target, cancelled, *progress);
                 return None;
             }
             ui.horizontal_wrapped(|ui| {
@@ -106,17 +107,25 @@ pub(super) fn show(
         );
     }
 
-    let link = workspace(ui, analysis, view, trace, statistics_open, display);
-    (requested_layer, link)
+    let (requested_node, link) = workspace(ui, analysis, view, trace, statistics_open, display);
+    let target = requested_node
+        .map(TraceTarget::Node)
+        .or(requested_layer.map(TraceTarget::Layer));
+    (target, link)
 }
 
 fn show_layer_progress(
     ui: &mut egui::Ui,
     layer: usize,
+    target: TraceTarget,
     cancelled: &AtomicBool,
     progress: Option<LayerInputProgress>,
 ) {
     let progress = progress.unwrap_or_default();
+    let subject = match target {
+        TraceTarget::Layer(_) => format!("Layer {}", number(layer)),
+        TraceTarget::Node(_) => format!("Knoten in Layer {}", number(layer)),
+    };
     let fraction = progress
         .total
         .map(|total| progress.processed as f32 / total.max(1) as f32);
@@ -142,10 +151,8 @@ fn show_layer_progress(
             ui.vertical(|ui| {
                 let label = ui
                     .horizontal_wrapped(|ui| {
-                        let label = ui.label(
-                            RichText::new(format!("Layer {} wird untersucht …", number(layer)))
-                                .strong(),
-                        );
+                        let label = ui
+                            .label(RichText::new(format!("{subject} wird untersucht …")).strong());
                         ui.weak(count);
                         if progress.unresolved > 0 {
                             ui.weak(format!("{} davon offen", number(progress.unresolved)));
@@ -175,7 +182,7 @@ fn workspace(
     trace: &LayerTrace,
     statistics_open: &mut bool,
     display: DisplayOptions<'_>,
-) -> Option<Link> {
+) -> (Option<usize>, Option<Link>) {
     let width = ui.available_width();
     let height = ui.available_height().max(88.0);
     let columns_width = width - ui.spacing().item_spacing.x;
@@ -189,13 +196,13 @@ fn workspace(
         } else {
             columns_width - inspector_width
         };
-        let compact_link = ui
+        let (requested_node, compact_link) = ui
             .allocate_ui_with_layout(
                 vec2(graph_width, height),
                 egui::Layout::top_down(egui::Align::LEFT),
                 |ui| {
                     let target = view.show_toolbar(ui, analysis.graph(), compact, statistics_open);
-                    let link = if has_graph {
+                    let graph_action = if has_graph {
                         view.show(ui, analysis, compact, target, display)
                     } else {
                         if analysis.can_trace() {
@@ -211,7 +218,7 @@ fn workspace(
                                 "Versuche es mit «Neue Analyse starten» erneut.",
                             );
                         }
-                        None
+                        (None, None)
                     };
                     if compact && *statistics_open {
                         analysis_statistics::show_modal(
@@ -222,11 +229,11 @@ fn workspace(
                             display.time_zone,
                         );
                     }
-                    link
+                    graph_action
                 },
             )
             .inner;
-        if single_pane {
+        let link = if single_pane {
             compact_link
         } else {
             ui.allocate_ui_with_layout(
@@ -247,7 +254,8 @@ fn workspace(
                 },
             )
             .inner
-        }
+        };
+        (requested_node, link)
     })
     .inner
 }

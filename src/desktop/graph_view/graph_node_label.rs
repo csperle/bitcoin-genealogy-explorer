@@ -25,9 +25,7 @@ impl NodeLabel {
     ) -> Self {
         let identity = output_format::short_identity(&node.output);
         let index_label = output_index(node);
-        let block = output_format::number(node.output.block_height);
-        let position = output_format::number(node.output.id.transaction.position);
-        let mut label = format!("{identity} · {index_label} · Block {block} · Position {position}");
+        let mut label = output_name(node, &identity, &index_label);
         if highlighted {
             label.push_str(" · ");
             label.push_str(SHARED_ANCESTOR_LABEL);
@@ -86,6 +84,20 @@ impl NodeLabel {
             pattern,
         }
     }
+}
+
+pub(super) fn node_name(node: &Node) -> String {
+    output_name(
+        node,
+        &output_format::short_identity(&node.output),
+        &output_index(node),
+    )
+}
+
+fn output_name(node: &Node, identity: &str, index_label: &str) -> String {
+    let block = output_format::number(node.output.block_height);
+    let position = output_format::number(node.output.id.transaction.position);
+    format!("{identity} · {index_label} · Block {block} · Position {position}")
 }
 
 fn output_index(node: &Node) -> String {
