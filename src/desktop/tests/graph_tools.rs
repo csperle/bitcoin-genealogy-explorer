@@ -188,6 +188,12 @@ fn layer_filter_changes_only_the_rendered_graph() {
         );
     }
     assert!(filtered.graph().paths_complete());
+    app.get_by_label("Abstammungspfade vollständig");
+    let visible = app.state().graph_view.visible_node_count();
+    app.get_by_label(&format!(
+        "Analyse abgeschlossen ({} Knoten)",
+        output_format::number(visible)
+    ));
 
     app.get_by_role_and_label(Role::Button, "Layer filtern")
         .click();
@@ -542,4 +548,36 @@ fn transaction_pattern_symbols_respect_zoom_and_keep_accessible_descriptions() {
             assert_eq!(pattern_symbol_lines(&ordinary, rect, zoom), 0);
         }
     }
+}
+
+#[test]
+fn status_counts_nodes_in_visible_layers() {
+    let mut app = example_harness();
+    let count = analysis(app.state()).graph().nodes().len();
+    app.get_by_label(&format!(
+        "Analyse gestartet ({} Knoten)",
+        output_format::number(count)
+    ));
+    app.get_by_role_and_label(Role::Button, "Layer filtern")
+        .click();
+    app.run();
+    app.get_by_role_and_label(Role::CheckBox, "Layer 0").click();
+    app.run();
+    app.get_by_label("Analyse gestartet (0 Knoten)");
+    app.state_mut().session.layer_trace = LayerTrace::RouteChanged;
+    app.run();
+    app.get_by_label("Analyse gestartet (0 Knoten)");
+    app.state_mut().session.layer_trace = LayerTrace::Unavailable;
+    app.run();
+    app.get_by_label("Datenquelle nicht verfügbar");
+    app.state_mut().session.layer_trace = LayerTrace::Idle;
+    app.run();
+    app.get_by_label("Analyse gestartet (0 Knoten)");
+    app.get_by_role_and_label(Role::Button, "Alle Layer anzeigen")
+        .click();
+    app.run();
+    app.get_by_label(&format!(
+        "Analyse gestartet ({} Knoten)",
+        output_format::number(count)
+    ));
 }

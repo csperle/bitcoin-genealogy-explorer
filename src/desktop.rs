@@ -49,13 +49,15 @@ pub(crate) use display_time::DisplayTimeZone;
 use graph_view::GraphView;
 #[cfg(test)]
 use history_loader::HistoryEvent;
-use layer_worker::TraceTarget;
 #[cfg(test)]
-use layer_worker::{LayerEvent, LayerTrace};
+use layer_worker::LayerEvent;
+use layer_worker::{LayerTrace, TraceTarget};
 use run_types::{FailedStep, RouteId};
 
 pub(crate) const APP_TITLE: &str = "Bitcoin Genealogy Explorer";
 pub(crate) const DEFAULT_WINDOW_SIZE: [f32; 2] = [1242.0, 720.0];
+const ANALYSIS_STARTED: &str = "Analyse gestartet";
+const ANALYSIS_COMPLETE: &str = "Analyse abgeschlossen";
 const START_ANALYSIS: &str = "Analyse starten";
 const RESTART_ANALYSIS: &str = "Neue Analyse starten";
 const HISTORY_PROGRESS_LABEL: &str = "Adresshistorie";
@@ -156,6 +158,32 @@ impl ExplorerApp {
             address_error: None,
             graph_view: GraphView::default(),
             statistics_open: false,
+        }
+    }
+
+    fn app_status(&self) -> &'static str {
+        if self.tor_checks.is_running() {
+            "Tor wird geprüft..."
+        } else if self.session.history_load.is_running() {
+            "Adresshistorie wird geladen..."
+        } else if self.session.layer_trace.is_running() {
+            "Graph wird erweitert..."
+        } else if self.session.analysis.as_ref().is_some_and(|analysis| {
+            analysis.can_trace()
+                && !analysis.graph().nodes().is_empty()
+                && analysis.graph().paths_complete()
+        }) {
+            ANALYSIS_COMPLETE
+        } else if matches!(
+            self.session.history_load,
+            HistoryLoad::Unavailable | HistoryLoad::CutoffFailed(_)
+        ) || matches!(self.session.layer_trace, LayerTrace::Unavailable)
+        {
+            "Datenquelle nicht verfügbar"
+        } else if self.session.analysis.is_some() {
+            ANALYSIS_STARTED
+        } else {
+            "Bereit"
         }
     }
 
@@ -611,8 +639,16 @@ impl eframe::App for ExplorerApp {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(50));
         }
+        let app_status = self.app_status();
+        let status = if matches!(app_status, ANALYSIS_STARTED | ANALYSIS_COMPLETE) {
+            let count = self.graph_view.visible_node_count();
+            format!("{} ({} Knoten)", app_status, output_format::number(count))
+        } else {
+            app_status.to_owned()
+        };
         let open_settings = status_bar::show(
             ui,
+            &status,
             self.network.as_ref().and_then(HttpNetwork::socks_status),
             self.tor_endpoint()
                 .map(|endpoint| self.tor_checks.status(endpoint)),

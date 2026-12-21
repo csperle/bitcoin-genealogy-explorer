@@ -310,3 +310,16 @@ fn painted_graph_edges(app: &Harness<'_, ExplorerApp>) -> usize {
         })
         .count()
 }
+
+#[test]
+fn status_bar_reflects_session_state() {
+    let mut app = build_app_with_providers([]);
+    app.run();
+    app.get_by_label("Bereit");
+    app.state_mut().session.history_load = HistoryLoad::Unavailable;
+    app.run();
+    app.get_by_label("Datenquelle nicht verfügbar");
+    app.state_mut().session.history_load = HistoryLoad::Idle;
+    app.run();
+    app.get_by_label("Bereit");
+}

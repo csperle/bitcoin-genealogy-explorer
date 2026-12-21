@@ -362,6 +362,7 @@ fn tor_check_and_analysis_exclude_each_other_and_the_block_survives_endpoint_cha
             submit_history(&mut app);
             let context = app.ctx.clone();
             assert!(app.state().pending_start.is_some());
+            assert_eq!(app.state().app_status(), "Bereit");
             app.state_mut().start_tor_check(&context);
             assert!(!app.state().tor_checks.is_running());
             app.get_by_label(privacy_notice::CONTINUE).click();

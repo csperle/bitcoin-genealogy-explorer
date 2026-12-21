@@ -275,7 +275,7 @@ Ist der SOCKS-Endpunkt nachweislich unerreichbar, nennt die Fehlermeldung Adress
 
 ### 14.3 SOCKS-Status
 
-Die feste Statuszeile am unteren Fensterrand zeigt ganz rechts eine runde SOCKS-LED mit gewölbter Linse, Lichtreflex und dunkler Fassung. Sie füllt die normale Zeilenhöhe bis auf einen schmalen Rand aus und hat einen Tooltip und einen zugänglichen Namen. Im Tor-Modus steht daneben die separate Meldung zur manuellen Prüfung und bei Bedarf der Sperrhinweis. Die Anzeige bleibt ohne Graph und bei 500 × 360 Pixeln lesbar und erzeugt keine Hintergrundanfragen.
+Die feste Statuszeile am unteren Fensterrand zeigt links den aktuellen Zustand der Anwendung. Rechts steht eine runde SOCKS-LED mit gewölbter Linse, Lichtreflex und dunkler Fassung. Sie füllt die normale Zeilenhöhe bis auf einen schmalen Rand aus und hat einen Tooltip und einen zugänglichen Namen. Im Tor-Modus steht daneben die separate Meldung zur manuellen Prüfung und bei Bedarf der Sperrhinweis. Die Anzeige bleibt ohne Graph und bei 500 × 360 Pixeln lesbar und erzeugt keine Hintergrundanfragen.
 
 | LED | Meldung | Beobachtung |
 | --- | --- | --- |

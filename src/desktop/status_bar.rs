@@ -8,6 +8,7 @@ const YELLOW: Color32 = Color32::from_rgb(255, 216, 102);
 
 pub(super) fn show(
     root: &mut egui::Ui,
+    status: &str,
     socks: Option<SocksStatus>,
     check: Option<CheckStatus>,
     blocked: bool,
@@ -24,34 +25,41 @@ pub(super) fn show(
         .show(root, |ui| {
             ui.spacing_mut().interact_size.y = 16.0;
             ui.spacing_mut().item_spacing.y = 3.0;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                socks_led(ui, socks);
-                ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                    ui.set_width(ui.available_width());
-                    if let Some(check) = check {
-                        ui.horizontal_wrapped(|ui| {
-                            if blocked
-                                && matches!(check, CheckStatus::Finished(TorCheckOutcome::Failed))
-                            {
-                                ui.label(
-                                    RichText::new("Zuletzt kein Tor-Ausgang erkannt")
-                                        .small()
-                                        .weak(),
-                                );
-                            }
-                            ui.label(RichText::new(check_label(check)).small());
-                        });
-                    }
-                    blocked
-                        && ui
-                            .horizontal_wrapped(|ui| {
-                                let open_settings = ui
-                                    .link(RichText::new("Tor-Einstellungen öffnen").small())
-                                    .clicked();
-                                ui.label(RichText::new(BLOCKED).small().color(theme::ERROR));
-                                open_settings
-                            })
-                            .inner
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(status).small());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    socks_led(ui, socks);
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+                        ui.set_width(ui.available_width());
+                        if let Some(check) = check {
+                            ui.horizontal_wrapped(|ui| {
+                                if blocked
+                                    && matches!(
+                                        check,
+                                        CheckStatus::Finished(TorCheckOutcome::Failed)
+                                    )
+                                {
+                                    ui.label(
+                                        RichText::new("Zuletzt kein Tor-Ausgang erkannt")
+                                            .small()
+                                            .weak(),
+                                    );
+                                }
+                                ui.label(RichText::new(check_label(check)).small());
+                            });
+                        }
+                        blocked
+                            && ui
+                                .horizontal_wrapped(|ui| {
+                                    let open_settings = ui
+                                        .link(RichText::new("Tor-Einstellungen öffnen").small())
+                                        .clicked();
+                                    ui.label(RichText::new(BLOCKED).small().color(theme::ERROR));
+                                    open_settings
+                                })
+                                .inner
+                    })
+                    .inner
                 })
                 .inner
             })

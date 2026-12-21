@@ -51,6 +51,16 @@ pub(super) struct GraphView {
 }
 
 impl GraphView {
+    pub(super) fn visible_node_count(&self) -> usize {
+        self.layout
+            .row_lengths
+            .iter()
+            .enumerate()
+            .filter(|(layer, _)| self.layer_filter.is_visible(*layer))
+            .map(|(_, count)| count)
+            .sum()
+    }
+
     pub(super) fn update_layout(&mut self, graph: &Ancestry) {
         self.layout = GraphLayout::new(graph);
         self.layer_filter.update_layer_count(self.layout.row_count);
@@ -209,16 +219,7 @@ impl GraphView {
     ) -> (Option<usize>, Option<Link>) {
         let graph = analysis.graph();
         let previous_camera = self.camera;
-        let hint = !compact;
-        let hint_height = if hint {
-            ui.text_style_height(&egui::TextStyle::Small) + ui.spacing().item_spacing.y
-        } else {
-            0.0
-        };
-        let canvas_size = vec2(
-            ui.available_width(),
-            (ui.available_height() - hint_height).max(48.0),
-        );
+        let canvas_size = vec2(ui.available_width(), ui.available_height().max(48.0));
         let (response, painter) = ui.allocate_painter(canvas_size, Sense::drag());
         let canvas = response.rect;
         let plot = canvas_plot(canvas);
@@ -308,9 +309,6 @@ impl GraphView {
         }
         if self.camera != previous_camera {
             ui.ctx().request_repaint();
-        }
-        if hint {
-            ui.label(egui::RichText::new("Ziehen zum Verschieben  ·  Mausrad zum Zoomen  ·  Output anklicken für Details").small().color(theme::MUTED));
         }
         if compact && self.details_open {
             let style = ui.style().clone();
