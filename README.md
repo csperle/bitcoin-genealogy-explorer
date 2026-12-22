@@ -8,7 +8,29 @@ Bitcoin Genealogy Explorer ist eine native Linux-Desktop-App, die die Transaktio
 
 ## Starten
 
-Du brauchst Linux mit einer X11- oder Wayland-Sitzung, einen Grafiktreiber mit `wgpu`-Unterstützung (zum Beispiel Vulkan mit Mesa) und aktuelles stabiles Rust mit Cargo. Starte die App im geklonten Repository.
+Du brauchst Linux mit einer X11- oder Wayland-Sitzung und einen Grafiktreiber mit `wgpu`-Unterstützung (zum Beispiel Vulkan mit Mesa).
+
+### Rust installieren
+
+Installiere Rust mit Cargo über [rustup](https://rustup.rs/):
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+Lade danach die Umgebung in deine aktuelle Shell und prüfe die Installation:
+
+```sh
+source "$HOME/.cargo/env"
+rustc --version
+cargo --version
+```
+
+Die passende stabile Toolchain wird beim ersten Cargo-Aufruf automatisch anhand von `rust-toolchain.toml` eingerichtet.
+
+### App starten
+
+Starte die App im geklonten Repository:
 
 ```sh
 cargo run --locked
