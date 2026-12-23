@@ -37,7 +37,7 @@ fn shows_mixed_spend_statuses_before_tracing() {
     app.run();
     assert_row_value(&app, "Ausgabestatus am Stichtag", "Teilweise ausgegeben");
     assert_row_value(&app, "Davon ausgegeben", "1");
-    assert_row_value(&app, "Noch verfügbar (UXTOs)", "3,1251 BTC");
+    assert_row_value(&app, "Noch verfügbar (UTXOs)", "3,1251 BTC");
     assert!(app.query_by_label("Ausgabestatus unbekannt").is_none());
 }
 

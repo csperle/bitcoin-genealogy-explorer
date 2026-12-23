@@ -111,7 +111,7 @@ pub(super) fn show(
                 row(ui, "Davon ausgegeben", &number(counts.spent), None);
                 row(
                     ui,
-                    "Noch verfügbar (UXTOs)",
+                    "Noch verfügbar (UTXOs)",
                     &statistics
                         .unspent_sat
                         .map_or_else(|| UNKNOWN.to_owned(), btc),
