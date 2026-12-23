@@ -9,10 +9,7 @@ use crate::{
     },
 };
 
-use super::{
-    browser::{Link, LinkKind},
-    theme,
-};
+use super::theme;
 
 pub(super) const TITLE: &str = "Einstellungen";
 pub(super) const APPLY: &str = "Übernehmen";
@@ -22,7 +19,7 @@ pub(super) const TIME_ZONE: &str = "Zeitzone";
 pub(super) const DIRECT_MODE: &str = "Direkte Verbindung";
 pub(super) const TOR_MODE: &str = "Über Tor";
 pub(super) const CHECK_TOR: &str = "Tor-Verbindung prüfen";
-const SOCKS_ADDRESS: &str = "SOCKS-Adresse";
+const SOCKS_ADDRESS: &str = "Tor SOCKS-Adresse (siehe README)";
 const SOCKS_PORT: &str = "SOCKS-Port";
 const INVALID_URL: &str =
     "Gib eine vollständige HTTP- oder HTTPS-URL ohne Zugangsdaten, Query oder Fragment ein.";
@@ -41,7 +38,6 @@ pub(super) struct Dialog {
     offline_provider: Option<ProviderSelection>,
     socks_address: String,
     socks_port: String,
-    tor_help_open: bool,
     presets: Vec<ProviderPreset>,
     error: Option<ProviderSelectionError>,
 }
@@ -51,7 +47,6 @@ pub(super) enum Action {
     Cancel,
     Apply(AppSettings),
     CheckTor,
-    OpenLink(Link),
 }
 
 impl Dialog {
@@ -93,7 +88,6 @@ impl Dialog {
             offline_provider,
             socks_address,
             socks_port,
-            tor_help_open: false,
             presets,
             error: None,
         }
@@ -154,7 +148,7 @@ impl Dialog {
                 let panel =
                     theme::panel(theme::CANVAS).inner_margin(egui::Margin::symmetric(12, 10));
                 let reserved_height = if self.error.is_some() { 168.0 } else { 122.0 };
-                let (check, link) = panel
+                let check = panel
                     .show(contents, |ui| {
                         ui.set_min_width(ui.available_width());
                         let top = ui.cursor().top();
@@ -170,14 +164,13 @@ impl Dialog {
                         let scroll = &mut ui.spacing_mut().scroll;
                         scroll.floating = false;
                         scroll.bar_width = 6.0;
-                        let link = egui::ScrollArea::vertical()
+                        egui::ScrollArea::vertical()
                             .id_salt("api-settings")
                             .max_height(
                                 (viewport.height() - reserved_height - mode_height).max(80.0),
                             )
-                            .show(ui, |ui| self.api_details(ui, busy))
-                            .inner;
-                        (check && self.matches_applied_network(applied), link)
+                            .show(ui, |ui| self.api_details(ui, busy));
+                        check && self.matches_applied_network(applied)
                     })
                     .inner;
 
@@ -198,12 +191,12 @@ impl Dialog {
                         },
                     )
                     .inner;
-                (apply, cancel, check, link)
+                (apply, cancel, check)
             });
         if !ui.is_enabled() {
             return Action::KeepOpen;
         }
-        let (apply, cancel, check, _) = modal.inner;
+        let (apply, cancel, check) = modal.inner;
         if apply {
             match self.submitted_settings() {
                 Ok(draft) => return Action::Apply(draft),
@@ -217,8 +210,6 @@ impl Dialog {
             Action::Cancel
         } else if check {
             Action::CheckTor
-        } else if let Some(link) = modal.inner.3 {
-            Action::OpenLink(link)
         } else {
             Action::KeepOpen
         }
@@ -241,28 +232,28 @@ impl Dialog {
         });
     }
 
-    fn api_details(&mut self, ui: &mut egui::Ui, busy: bool) -> Option<Link> {
+    fn api_details(&mut self, ui: &mut egui::Ui, busy: bool) {
         ui.spacing_mut().item_spacing.y = 3.0;
         if busy {
             ui.weak(
                 "Die Netzwerkroute kann nach Abschluss des laufenden Auftrags geändert werden.",
             );
         }
-        ui.weak(match self.mode {
-            Mode::Direct => "Esplora im LAN oder Internet direkt abrufen.",
-            Mode::Tor => "Eine externe Esplora-API über einen Tor-Dienst abrufen.",
-            Mode::Offline => "Die Beispieladresse mit lokalen Daten untersuchen.",
-        });
+        if let Some(description) = match self.mode {
+            Mode::Direct => Some("Esplora im LAN oder Internet direkt abrufen."),
+            Mode::Tor => None,
+            Mode::Offline => Some("Die Beispieladresse mit lokalen Daten untersuchen."),
+        } {
+            ui.weak(description);
+        }
 
         if self.mode != Mode::Offline {
             ui.add_space(3.0);
             self.online_provider(ui);
         }
-        let link = if self.mode == Mode::Tor {
-            self.tor_settings(ui, busy)
-        } else {
-            None
-        };
+        if self.mode == Mode::Tor {
+            self.tor_settings(ui, busy);
+        }
 
         ui.separator();
         ui.horizontal(|ui| {
@@ -281,7 +272,6 @@ impl Dialog {
                 .response
                 .labelled_by(label.id);
         });
-        link
     }
 
     fn matches_applied_network(&self, applied: &AppSettings) -> bool {
@@ -343,17 +333,8 @@ impl Dialog {
         }
     }
 
-    fn tor_settings(&mut self, ui: &mut egui::Ui, busy: bool) -> Option<Link> {
+    fn tor_settings(&mut self, ui: &mut egui::Ui, busy: bool) {
         ui.add_space(3.0);
-        ui.horizontal(|ui| {
-            ui.strong("Tor-Dienst");
-            if ui
-                .add(egui::Button::new("Tor einrichten").selected(self.tor_help_open))
-                .clicked()
-            {
-                self.tor_help_open = !self.tor_help_open;
-            }
-        });
         ui.add_enabled_ui(!busy, |ui| {
             ui.horizontal(|ui| {
                 let width = ui.available_width() - ui.spacing().item_spacing.x;
@@ -371,29 +352,7 @@ impl Dialog {
                 });
             });
         });
-        if self.tor_help_open {
-            ui.indent("tor-help", tor_help).inner
-        } else {
-            None
-        }
     }
-}
-
-fn tor_help(ui: &mut egui::Ui) -> Option<Link> {
-    ui.weak("Die App verwendet einen separat gestarteten Tor-Dienst.");
-    ui.strong("Lokaler Dienst");
-    ui.label("Installiere das Paket tor gemäss der Anleitung für deine Linux-Distribution, starte den Dienst und prüfe den SOCKS-Port. Die Vorgabe ist 127.0.0.1:9050.");
-    let link = Link::show(
-        ui,
-        "Installationsanleitung des Tor Projects",
-        "https://support.torproject.org/little-t-tor/getting-started/installing/",
-        LinkKind::TorInstallation,
-    );
-    ui.strong("Tor Browser");
-    ui.label("Lass den Tor Browser geöffnet und mit Tor verbunden. Lies unter «Einstellungen / Verbindung / Tor-Protokoll anzeigen» den TCP-SOCKS-Endpunkt ab, falls vorhanden. Ein Unix-Socket genügt nicht.");
-    ui.strong("Dienst im LAN");
-    ui.label("Erfrage IP und Port beim Betreiber. Verwende ein vertrauenswürdiges Netz oder VPN und gib den Port nur für berechtigte Rechner frei. SOCKS verschlüsselt den Weg zum Proxy nicht. Zieladressen und bei HTTP auch Inhalte können dort sichtbar sein.");
-    link
 }
 
 fn text_field(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str) -> egui::Response {

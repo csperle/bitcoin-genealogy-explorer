@@ -86,16 +86,44 @@ fn explorer_links_use_the_applied_mode_in_the_sidebar_and_detail_dialog() {
                         app.run();
                         app.get_by_label(browser_ui::TITLE);
                         app.get_by_label_contains(identifier);
+                        app.get_by_label_contains("Netzwerkeinstellungen deines Browsers");
+                        app.get_by_label_contains("IP-Adresse deines Browsers erfahren");
                         let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
                         assert!(
                             viewport
                                 .contains_rect(app.get_by_role_and_label(Role::Link, url).rect())
                         );
 
+                        app.get_by_label(browser_ui::TITLE)
+                            .parent()
+                            .unwrap()
+                            .get_by_role_and_label(Role::Button, "Abbrechen")
+                            .click();
+                        app.step();
+                        assert_browser_output(&app, None);
+                        app.run();
+                        assert!(app.query_by_label(browser_ui::TITLE).is_none());
+
+                        app.get_by_role_and_label(Role::Link, link)
+                            .click_button(egui::PointerButton::Middle);
+                        app.step();
+                        app.run();
+                        app.get_by_label(browser_ui::TITLE);
                         app.key_press(egui::Key::Escape);
                         app.step();
                         assert_browser_output(&app, None);
                         app.run();
+                        assert!(app.query_by_label(browser_ui::TITLE).is_none());
+
+                        app.get_by_role_and_label(Role::Link, link)
+                            .click_button(egui::PointerButton::Middle);
+                        app.step();
+                        app.run();
+                        app.get_by_role_and_label(Role::Link, url).click();
+                        app.step();
+                        assert_browser_output(&app, Some((url, true)));
+                        app.run();
+                        assert_browser_output(&app, None);
                         assert!(app.query_by_label(browser_ui::TITLE).is_none());
 
                         app.get_by_role_and_label(Role::Link, link).focus();
@@ -117,87 +145,6 @@ fn explorer_links_use_the_applied_mode_in_the_sidebar_and_detail_dialog() {
     );
 }
 
-#[test]
-fn installation_link_uses_applied_mode_and_keeps_the_settings_open() {
-    const LABEL: &str = "Installationsanleitung des Tor Projects";
-    const URL: &str = "https://support.torproject.org/little-t-tor/getting-started/installing/";
-    let mut app = app_harness(crate::create_app);
-    app.set_size(vec2(500.0, 360.0));
-    app.run();
-    open_network(&mut app);
-    app.get_by_label(TOR_MODE).click();
-    app.run();
-    reveal_tor_installation(&mut app, LABEL);
-    app.get_by_role_and_label(Role::Link, LABEL)
-        .click_button(egui::PointerButton::Middle);
-    app.step();
-    assert_browser_output(&app, Some((URL, true)));
-    app.run();
-    assert!(app.query_by_label(browser_ui::TITLE).is_none());
-    app.get_by_label(settings_ui::APPLY).click();
-    app.run();
-
-    open_network(&mut app);
-    reveal_tor_installation(&mut app, LABEL);
-    app.get_by_role_and_label(Role::Link, LABEL)
-        .click_modifiers(egui::Modifiers::CTRL);
-    app.step();
-    assert_browser_output(&app, None);
-    app.run();
-    app.get_by_label(browser_ui::TITLE);
-    app.get_by_label_contains("Netzwerkeinstellungen deines Browsers");
-    app.get_by_label(browser_ui::TITLE)
-        .parent()
-        .unwrap()
-        .get_by_role_and_label(Role::Button, "Abbrechen")
-        .click();
-    app.step();
-    assert_browser_output(&app, None);
-    app.run();
-    app.get_by_label(settings_ui::APPLY);
-    assert!(app.query_by_label(browser_ui::TITLE).is_none());
-
-    app.get_by_role_and_label(Role::Link, LABEL)
-        .click_accesskit();
-    app.step();
-    assert_browser_output(&app, None);
-    app.run();
-    app.get_by_role_and_label(Role::Link, URL).focus();
-    app.run();
-    assert!(
-        app.get_by_role_and_label(Role::Link, URL)
-            .accesskit_node()
-            .is_focused()
-    );
-    for pressed in [true, false] {
-        app.event(egui::Event::Key {
-            key: egui::Key::Enter,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        });
-        app.step();
-        assert_browser_output(&app, pressed.then_some((URL, false)));
-    }
-    app.run();
-    assert_browser_output(&app, None);
-    app.get_by_label(settings_ui::APPLY);
-    assert!(app.query_by_label(browser_ui::TITLE).is_none());
-
-    app.key_press(egui::Key::Escape);
-    app.run();
-    open_network(&mut app);
-    reveal_tor_installation(&mut app, LABEL);
-    app.get_by_role_and_label(Role::Link, LABEL).click();
-    app.step();
-    assert_browser_output(&app, None);
-    app.run();
-    app.get_by_role_and_label(Role::Link, URL).click();
-    app.step();
-    assert_browser_output(&app, Some((URL, false)));
-}
-
 fn assert_browser_output(app: &Harness<'_, ExplorerApp>, expected: Option<(&str, bool)>) {
     let opened: Vec<_> = app
         .output()
@@ -210,13 +157,4 @@ fn assert_browser_output(app: &Harness<'_, ExplorerApp>, expected: Option<(&str,
         })
         .collect();
     assert_eq!(opened, expected.into_iter().collect::<Vec<_>>());
-}
-
-fn reveal_tor_installation(app: &mut Harness<'_, ExplorerApp>, label: &str) {
-    app.get_by_label("Tor einrichten").scroll_to_me();
-    app.run();
-    app.get_by_label("Tor einrichten").click();
-    app.run_steps(8);
-    app.get_by_role_and_label(Role::Link, label).scroll_to_me();
-    app.run();
 }

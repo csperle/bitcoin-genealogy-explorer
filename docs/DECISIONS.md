@@ -133,7 +133,7 @@
 
 **Status** Akzeptiert
 
-**Kontext.** Ein Anbietername kann verschiedene API-Endpunkte bezeichnen. Explorer-Links und Einrichtungshilfe können aus mehreren Ansichten und über unterschiedliche Eingabegesten geöffnet werden.
+**Kontext.** Ein Anbietername kann verschiedene API-Endpunkte bezeichnen. Explorer-Links können aus mehreren Ansichten und über unterschiedliche Eingabegesten geöffnet werden.
 
 **Entscheidung.** Für den [Datenschutzhinweis](SPEC.md#15-datenschutz) ordnet der Desktop die Zustimmung der normalisierten API-Basis-URL und der Verbindungsart zu. Externe Links durchlaufen eine [zentrale Browser-Aktion](../src/desktop/browser.rs), die den aktuell übernommenen Modus prüft und pro Freigabe genau ein Ziel übergibt.
 

@@ -7,7 +7,6 @@ pub(super) const TITLE: &str = "Externen Link öffnen";
 pub(super) enum LinkKind {
     Transaction,
     Block,
-    TorInstallation,
 }
 
 pub(super) struct Link {
@@ -73,7 +72,6 @@ impl Browser {
                     LinkKind::Block => {
                         contents.label("Der Link übermittelt den angezeigten Block-Hash an den Explorer.");
                     }
-                    LinkKind::TorInstallation => {}
                 }
                 contents.add_space(6.0);
                 let url = &link.target.url;

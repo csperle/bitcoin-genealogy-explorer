@@ -44,9 +44,17 @@ cargo run --locked
 
 Für weitere Offline-Beispiele kann die Adresse `bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4` manuell eingegeben werden. Starte damit eine neue Analyse. Wähle zum Beispiel einen Output einer Sammelzahlung. Unter «Transaktionsmuster» findest du neben den Messwerten auch mögliche Erklärungen.
 
+## Tor einbinden
+
+Die App startet Tor nicht selbst. Wähle unter «Einstellungen / API-Abrufe» den Modus **Über Tor**, trage unter «Tor SOCKS-Adresse (siehe README)» und «SOCKS-Port» einen SOCKS-Endpunkt aus einer der folgenden Quellen ein und klicke auf **Übernehmen**. Zulässig sind numerische Loopback- oder private IP-Adressen mit Port 1–65535; Hostnamen und Unix-Sockets funktionieren nicht. Mit **Tor-Verbindung prüfen** kannst du den Weg durch Tor testen.
+
+- **Lokaler Dienst.** Installiere das Paket `tor` gemäss der [Installationsanleitung des Tor Projects](https://support.torproject.org/little-t-tor/getting-started/installing/) für deine Linux-Distribution, starte den Dienst und prüfe den SOCKS-Port. Vorgabe: `127.0.0.1:9050`.
+- **Tor Browser.** Halte den Tor Browser geöffnet und mit Tor verbunden. Unter «Einstellungen → Verbindung → Tor-Protokoll anzeigen» findest du gegebenenfalls den TCP-SOCKS-Endpunkt; einen Unix-Socket kannst du nicht verwenden. [Fehlerbehebung](https://support.torproject.org/tor-browser/encountering-issues/troubleshooting/) · [Tor-Browser-Konfiguration](https://archives.seul.org/or/commits/Nov-2024/msg00125.html)
+- **Dienst im LAN.** Erfrage IP und Port beim Betreiber. Der Port muss für deinen Rechner über ein vertrauenswürdiges Netz oder VPN erreichbar und für berechtigte Rechner freigegeben sein. Auf der Strecke ausserhalb des Tor-Netzes verschlüsselt SOCKS nicht: Zieladressen und bei HTTP auch Inhalte können dort sichtbar sein. [Tor-Handbuch zu `SocksPort` und `SocksPolicy`](https://manpages.debian.org/unstable/tor/torrc.5.en.html)
+
 ## Eigene Adresse untersuchen
 
-Prüfe vor dem Start unter «Einstellungen / API-Abrufe» den [Datenanbieter und die Verbindungsart](docs/SPEC.md#14-datenanbieter). Die App startet mit direkter Verbindung zu Blockstream. Für Tor findest du dort die [Einrichtungshilfe](docs/SPEC.md#142-tor-einrichten). Gib deine öffentliche Mainnet-Adresse ein und beachte den [Datenschutzhinweis](docs/SPEC.md#15-datenschutz), bevor du die Anfrage bestätigst.
+Prüfe vor dem Start unter «Einstellungen / API-Abrufe» den [Datenanbieter und die Verbindungsart](docs/SPEC.md#14-datenanbieter). Die App startet mit direkter Verbindung zu Blockstream; für Tor folgst du [Tor einbinden](#tor-einbinden). Gib deine öffentliche Mainnet-Adresse ein und beachte den [Datenschutzhinweis](docs/SPEC.md#15-datenschutz), bevor du die Anfrage bestätigst.
 
 ## Entwicklung
 

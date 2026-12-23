@@ -145,7 +145,11 @@ fn set_tor_route(app: &mut Harness<'_, ExplorerApp>, address: IpAddr, port: u16)
     open_network(app);
     app.get_by_label(TOR_MODE).click();
     app.run();
-    edit_network_field(app, "SOCKS-Adresse", &address.to_string());
+    edit_network_field(
+        app,
+        "Tor SOCKS-Adresse (siehe README)",
+        &address.to_string(),
+    );
     edit_network_field(app, "SOCKS-Port", &port.to_string());
     app.get_by_label(settings_ui::APPLY).click();
     app.run();

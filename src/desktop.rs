@@ -303,10 +303,6 @@ impl ExplorerApp {
             &self.preferences,
         ) {
             settings::Action::KeepOpen => return,
-            settings::Action::OpenLink(link) => {
-                self.browser.request(ui, link, self.uses_tor());
-                return;
-            }
             settings::Action::Cancel => {}
             settings::Action::CheckTor => self.start_tor_check(ui.ctx()),
             settings::Action::Apply(draft) => {

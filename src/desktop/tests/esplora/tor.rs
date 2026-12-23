@@ -178,7 +178,7 @@ fn tor_route_switch_waits_for_completion_and_invalidates_the_old_run_even_after_
 }
 
 #[test]
-fn tor_settings_validate_locally_show_help_and_report_the_unreachable_proxy() {
+fn tor_settings_show_readme_pointer_and_validate_locally() {
     let unused = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = unused.local_addr().unwrap();
     drop(unused);
@@ -187,13 +187,18 @@ fn tor_settings_validate_locally_show_help_and_report_the_unreachable_proxy() {
     open_network(&mut app);
     app.get_by_label(TOR_MODE).click();
     app.run();
-    app.get_by_label("Tor einrichten").scroll_to_me();
+    app.get_by_label("Tor SOCKS-Adresse (siehe README)")
+        .scroll_to_me();
     app.run();
-    app.get_by_label("Tor einrichten").click();
-    app.run_steps(8);
-    app.get_by_label("Lokaler Dienst");
-    app.get_by_label("Tor Browser");
-    app.get_by_label("Dienst im LAN");
+    assert!(app.query_by_label("Tor einrichten").is_none());
+    assert!(
+        app.query_by_label_contains("Die App verwendet einen separat gestarteten Tor-Dienst.")
+            .is_none()
+    );
+    assert!(
+        app.query_by_label_contains("Eine externe Esplora-API")
+            .is_none()
+    );
     app.set_size(vec2(500.0, 360.0));
     app.run();
     let title = app
@@ -213,10 +218,6 @@ fn tor_settings_validate_locally_show_help_and_report_the_unreachable_proxy() {
             .iter()
             .any(|command| matches!(command, egui::OutputCommand::OpenUrl(_)))
     );
-    app.get_by_label("Tor einrichten").scroll_to_me();
-    app.run();
-    app.get_by_label("Tor einrichten").click();
-    app.run_steps(8);
     edit_network_field(&mut app, "SOCKS-Port", "0");
     app.get_by_label(settings_ui::APPLY).click();
     app.run();

@@ -265,11 +265,7 @@ Analyse und Tor-Prüfung schliessen sich bis zum tatsächlichen Auftragsende aus
 
 ### 14.2 Tor einrichten
 
-Bei «Über Tor» stehen die Felder «SOCKS-Adresse» und «SOCKS-Port» unter den Angaben zum API-Anbieter. «Tor einrichten» klappt die Hilfe auf. Der Dienst wird separat betrieben.
-
-- **Lokaler Dienst.** Das Paket `tor` gemäss der Anleitung für die Linux-Distribution installieren, den Dienst starten und den SOCKS-Port prüfen. Die Vorgabe ist `127.0.0.1:9050`. Der Installationslink nutzt die [Browser-Aktion](#15-datenschutz). [Tor Project zur Installation](https://support.torproject.org/little-t-tor/getting-started/installing/)
-- **Tor Browser.** Den Browser geöffnet und mit Tor verbunden halten. Unter «Einstellungen → Verbindung → Tor-Protokoll anzeigen» den TCP-SOCKS-Endpunkt ablesen, falls vorhanden. Ein Unix-Socket genügt dieser Version nicht. [Tor-Protokoll](https://support.torproject.org/tor-browser/encountering-issues/troubleshooting/) · [Tor-Browser-Konfiguration](https://archives.seul.org/or/commits/Nov-2024/msg00125.html)
-- **Dienst im LAN.** IP und Port beim Betreiber erfragen. Der SOCKS-Port muss für diesen Rechner über ein vertrauenswürdiges Netz oder VPN erreichbar sein. Die Strecke zum Proxy liegt ausserhalb des Tor-Netzes und SOCKS verschlüsselt sie nicht selbst. Zieladressen und bei HTTP auch Inhalte können dort sichtbar sein. Den Port nur für berechtigte Rechner freigeben. [Tor-Handbuch zu `SocksPort` und `SocksPolicy`](https://manpages.debian.org/unstable/tor/torrc.5.en.html)
+Bei «Über Tor» stehen die Felder «Tor SOCKS-Adresse (siehe README)» und «SOCKS-Port» unter den Angaben zum API-Anbieter. Die Feldbeschriftung verweist für die Einrichtung auf die [README](../README.md#tor-einbinden). Die App betreibt Tor nicht selbst und öffnet aus dem Dialog keine externen Links.
 
 Ist der SOCKS-Endpunkt nachweislich unerreichbar, nennt die Fehlermeldung Adresse und Port und bietet «Einstellungen öffnen» an. Der Hinweis verweist bei Loopback auf den laufenden Dienst und im LAN zusätzlich auf Erreichbarkeit und Zugriffsfreigabe.
 
@@ -310,7 +306,7 @@ Private Schlüssel, Seed-Phrasen oder andere vertrauliche Wallet-Informationen d
 
 Vor der ersten Datenübermittlung an den [eingestellten Anbieter](#14-datenanbieter) erscheint pro Verbindungsart ein Hinweis. Er nennt den Anbieter und erklärt, dass ihm die abgefragten Adressen und Transaktions-IDs sowie bei direkter Verbindung die IP-Adresse bekannt werden können. Der Hinweis zeigt die API-Basis-URL. Seine Bestätigung gilt je Endpunkt und Verbindungsart für die Sitzung. Bei einem Neustart mit sichtbaren Ergebnissen folgt er der Verlustwarnung. Bis zur Bestätigung bleibt die Analyse erhalten. Offline entfällt der Hinweis.
 
-Die aktuell übernommene Verbindungsart bestimmt den Warnhinweis für Explorer- und Tor-Installationslinks. Der Standardbrowser verwendet seine eigenen Netzwerkeinstellungen.
+Die aktuell übernommene Verbindungsart bestimmt den Warnhinweis für Explorer-Links. Der Standardbrowser verwendet seine eigenen Netzwerkeinstellungen.
 
 - Ohne aktiven Tor-Modus öffnet die erste Aktivierung das Ziel im Standardbrowser.
 - Im Tor-Modus öffnet jede erste Aktivierung den modalen Dialog «Externen Link öffnen», unabhängig davon, wann der Graph geladen wurde. Er zeigt den konkreten Link und erklärt, dass die Netzwerkeinstellungen des Browsers gelten und die Website die IP-Adresse des Browsers erfahren kann. Bei Explorer-Links nennt er zusätzlich die aufgerufenen Transaktions- oder Blockdaten.
