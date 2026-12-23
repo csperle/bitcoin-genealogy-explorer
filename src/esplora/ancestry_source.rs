@@ -85,49 +85,17 @@ impl<T: Transport> EsploraInputSource<T> {
 }
 
 impl<T: Transport> Source for EsploraInputSource<T> {
-    fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
-        self.inputs_cancellable(transaction, &AtomicBool::new(false))
-    }
-
-    fn resolve(
-        &mut self,
-        spending: TransactionIdentity,
-        input_index: usize,
-        previous: OutPoint,
-    ) -> Result<Output, OpenReason> {
-        self.resolve_cancellable(spending, input_index, previous, &AtomicBool::new(false))
-    }
-
-    fn inputs_cancellable(
-        &mut self,
-        transaction: TransactionIdentity,
-        cancelled: &AtomicBool,
-    ) -> Option<Vec<OutPoint>> {
-        self.inputs_with_fetch_progress(transaction, cancelled, &mut |_| {})
-    }
-
-    fn resolve_cancellable(
-        &mut self,
-        spending: TransactionIdentity,
-        input_index: usize,
-        previous: OutPoint,
-        cancelled: &AtomicBool,
-    ) -> Result<Output, OpenReason> {
-        self.resolve_with_fetch_progress(spending, input_index, previous, cancelled, &mut |_| {})
-    }
-
-    fn inputs_with_fetch_progress(
+    fn inputs(
         &mut self,
         transaction: TransactionIdentity,
         cancelled: &AtomicBool,
         report_fetch: &mut dyn FnMut(FetchPhase),
-    ) -> Option<Vec<OutPoint>> {
+    ) -> Result<Vec<OutPoint>, OpenReason> {
         self.spending_transaction(transaction, cancelled, report_fetch)
-            .ok()
             .map(|spending| spending.inputs.clone())
     }
 
-    fn resolve_with_fetch_progress(
+    fn resolve(
         &mut self,
         spending: TransactionIdentity,
         input_index: usize,

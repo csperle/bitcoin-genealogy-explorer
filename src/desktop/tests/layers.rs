@@ -48,9 +48,14 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
     }
 
     impl Source for ControlledSource {
-        fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
+        fn inputs(
+            &mut self,
+            transaction: TransactionIdentity,
+            cancelled: &AtomicBool,
+            report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
+        ) -> Result<Vec<OutPoint>, OpenReason> {
             self.lookups.fetch_add(1, Ordering::Relaxed);
-            self.example.inputs(transaction)
+            self.example.inputs(transaction, cancelled, report_fetch)
         }
 
         fn resolve(
@@ -58,16 +63,8 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
             spending: TransactionIdentity,
             input_index: usize,
             previous: OutPoint,
-        ) -> Result<Output, OpenReason> {
-            self.example.resolve(spending, input_index, previous)
-        }
-
-        fn resolve_cancellable(
-            &mut self,
-            spending: TransactionIdentity,
-            input_index: usize,
-            previous: OutPoint,
             cancelled: &AtomicBool,
+            report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
         ) -> Result<Output, OpenReason> {
             if input_index == 1
                 && let Some(release) = self.release.take()
@@ -86,7 +83,8 @@ fn keeps_the_graph_interactive_and_resumes_a_cancelled_layer() {
                     }
                 }
             }
-            self.resolve(spending, input_index, previous)
+            self.example
+                .resolve(spending, input_index, previous, cancelled, report_fetch)
         }
     }
 
@@ -182,13 +180,18 @@ fn updates_layer_progress_while_the_next_output_is_loading() {
     }
 
     impl Source for DelayedInputs {
-        fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
+        fn inputs(
+            &mut self,
+            transaction: TransactionIdentity,
+            cancelled: &AtomicBool,
+            report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
+        ) -> Result<Vec<OutPoint>, OpenReason> {
             if std::mem::replace(&mut self.first_output, false) {
-                return None;
+                return Err(OpenReason::Unavailable);
             }
             self.second_output.send(()).unwrap();
             self.release.recv_timeout(WORKER_TIMEOUT).unwrap();
-            self.example.inputs(transaction)
+            self.example.inputs(transaction, cancelled, report_fetch)
         }
 
         fn resolve(
@@ -196,8 +199,11 @@ fn updates_layer_progress_while_the_next_output_is_loading() {
             spending: TransactionIdentity,
             input_index: usize,
             previous: OutPoint,
+            cancelled: &AtomicBool,
+            report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
         ) -> Result<Output, OpenReason> {
-            self.example.resolve(spending, input_index, previous)
+            self.example
+                .resolve(spending, input_index, previous, cancelled, report_fetch)
         }
     }
 
@@ -289,8 +295,13 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
     }
 
     impl Source for AmbiguousSource {
-        fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
-            self.example.inputs(transaction)
+        fn inputs(
+            &mut self,
+            transaction: TransactionIdentity,
+            cancelled: &AtomicBool,
+            report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
+        ) -> Result<Vec<OutPoint>, OpenReason> {
+            self.example.inputs(transaction, cancelled, report_fetch)
         }
 
         fn resolve(
@@ -298,11 +309,14 @@ fn offers_an_explicit_retry_for_a_layer_with_ambiguous_inputs() {
             spending: TransactionIdentity,
             input_index: usize,
             previous: OutPoint,
+            cancelled: &AtomicBool,
+            report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
         ) -> Result<Output, OpenReason> {
             if self.ambiguous.load(Ordering::Relaxed) && previous.index == 1 {
                 Err(OpenReason::Ambiguous)
             } else {
-                self.example.resolve(spending, input_index, previous)
+                self.example
+                    .resolve(spending, input_index, previous, cancelled, report_fetch)
             }
         }
     }

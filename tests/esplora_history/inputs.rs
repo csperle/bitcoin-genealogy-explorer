@@ -1,7 +1,25 @@
 use bitcoin_genealogy_explorer::esplora::EsploraInputSource;
-use bitcoin_genealogy_explorer::{Analysis, LayerProgress, LayerUpdate, OpenReason};
+use bitcoin_genealogy_explorer::{Analysis, LayerProgress, LayerUpdate, OpenReason, Source};
 
 use super::*;
+
+fn trace_layer(analysis: &mut Analysis, layer: usize, source: &mut dyn Source) -> bool {
+    analysis.trace_layer_with_updates(layer, source, &AtomicBool::new(false), |_| {})
+}
+
+fn trace_layer_cancellable(
+    analysis: &mut Analysis,
+    layer: usize,
+    source: &mut dyn Source,
+    cancelled: &AtomicBool,
+    mut report_progress: impl FnMut(LayerProgress),
+) -> bool {
+    analysis.trace_layer_with_updates(layer, source, cancelled, |update| {
+        if let LayerUpdate::Progress(progress) = update {
+            report_progress(progress);
+        }
+    })
+}
 
 fn ancestry_fixture(height: u32, block: u8, inputs: &[(u8, u32)]) -> (FixtureTransport, Value) {
     let [coinbase, spending] = transactions();
@@ -102,7 +120,7 @@ fn reuses_a_predecessor_block_list_within_each_run() {
             },
             CUTOFF,
         );
-        assert!(analysis.trace_layer(0, &mut source));
+        assert!(trace_layer(&mut analysis, 0, &mut source));
         let graph = analysis.graph();
         assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 1), (0, 2)]);
         assert_eq!(graph.nodes()[1].output.id.transaction.position, 1);
@@ -181,7 +199,13 @@ fn retries_failed_or_cancelled_predecessor_block_lists() {
         );
         let cancelled = AtomicBool::new(false);
 
-        assert!(analysis.trace_layer_cancellable(0, &mut source, &cancelled, |_| {}));
+        assert!(trace_layer_cancellable(
+            &mut analysis,
+            0,
+            &mut source,
+            &cancelled,
+            |_| {}
+        ));
         assert_eq!(
             cancelled.load(Ordering::Relaxed),
             error == TransportError::Cancelled
@@ -192,7 +216,7 @@ fn retries_failed_or_cancelled_predecessor_block_lists() {
             Err(reason)
         );
 
-        assert!(analysis.trace_layer(0, &mut source));
+        assert!(trace_layer(&mut analysis, 0, &mut source));
         assert_eq!(analysis.graph().edges().collect::<Vec<_>>(), [(0, 1)]);
         assert_eq!(requests, 2);
     }
@@ -213,14 +237,14 @@ fn traces_an_earlier_transaction_in_the_cutoff_block_and_reaches_coinbase() {
     let mut analysis =
         Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(transport.clone())).unwrap();
     let mut source = EsploraInputSource::new(transport, CUTOFF);
-    assert!(analysis.trace_layer(0, &mut source));
+    assert!(trace_layer(&mut analysis, 0, &mut source));
     assert_eq!(analysis.graph().edges().collect::<Vec<_>>(), [(0, 1)]);
     let predecessor = &analysis.graph().nodes()[1];
     assert_eq!(predecessor.output.block_height, CUTOFF.height);
     assert_eq!(predecessor.output.id.transaction.position, 1);
     assert_eq!(predecessor.output.metadata.value_sat, Some(2_000));
 
-    assert!(analysis.trace_layer(1, &mut source));
+    assert!(trace_layer(&mut analysis, 1, &mut source));
     assert_eq!(
         analysis.graph().edges().collect::<Vec<_>>(),
         [(0, 1), (1, 2)]
@@ -256,7 +280,7 @@ fn keeps_ineligible_or_inconsistent_predecessors_open() {
             Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(transport.clone())).unwrap();
         let mut source = EsploraInputSource::new(transport, CUTOFF);
 
-        assert!(analysis.trace_layer(0, &mut source));
+        assert!(trace_layer(&mut analysis, 0, &mut source));
         let graph = analysis.graph();
         assert_eq!(graph.nodes().len(), 1, "{case}");
         assert_eq!(graph.edges().count(), 0, "{case}");
@@ -285,7 +309,7 @@ fn a_txid_lookup_for_a_historical_duplicate_cannot_establish_the_spent_occurrenc
     let mut analysis =
         Analysis::load(ADDRESS, cutoff, &mut Esplora::new(transport.clone())).unwrap();
     let mut source = EsploraInputSource::new(transport, cutoff);
-    assert!(analysis.trace_layer(0, &mut source));
+    assert!(trace_layer(&mut analysis, 0, &mut source));
     let graph = analysis.graph();
     assert_eq!(graph.nodes().len(), 1);
     assert_eq!(
@@ -343,9 +367,13 @@ fn cancellation_keeps_the_resolved_edge_and_retry_requests_only_the_open_input()
     let cancelled = AtomicBool::new(false);
     let mut progress = LayerProgress::default();
 
-    assert!(
-        analysis.trace_layer_cancellable(0, &mut source, &cancelled, |update| progress = update)
-    );
+    assert!(trace_layer_cancellable(
+        &mut analysis,
+        0,
+        &mut source,
+        &cancelled,
+        |update| progress = update
+    ));
     assert!(cancelled.load(Ordering::Relaxed));
     assert_eq!(progress.unresolved, 1);
     assert_eq!(analysis.graph().edges().collect::<Vec<_>>(), [(0, 1)]);
@@ -354,7 +382,7 @@ fn cancellation_keeps_the_resolved_edge_and_retry_requests_only_the_open_input()
         Err(OpenReason::Pending)
     );
 
-    assert!(analysis.trace_layer(0, &mut source));
+    assert!(trace_layer(&mut analysis, 0, &mut source));
     assert_eq!(
         analysis.graph().edges().collect::<Vec<_>>(),
         [(0, 1), (0, 2)]
@@ -385,20 +413,47 @@ fn rejects_inconsistent_spending_transaction_identity_and_retries() {
             .push_front(Ok(response));
         let mut source = EsploraInputSource::new(fixture, CUTOFF);
 
-        assert!(analysis.trace_layer(0, &mut source), "{case}");
+        assert!(trace_layer(&mut analysis, 0, &mut source), "{case}");
         let graph = analysis.graph();
         assert_eq!(graph.nodes().len(), 1, "{case}");
         assert_eq!(graph.edges().count(), 0, "{case}");
+        assert_eq!(
+            graph.nodes()[0].inspection,
+            Inspection::Inconsistent,
+            "{case}"
+        );
         assert!(graph.nodes()[0].inputs().is_none(), "{case}");
         assert!(!graph.paths_complete(), "{case}");
 
-        assert!(analysis.trace_layer(0, &mut source), "{case}");
+        assert!(trace_layer(&mut analysis, 0, &mut source), "{case}");
         assert_eq!(
             analysis.graph().edges().collect::<Vec<_>>(),
             [(0, 1)],
             "{case}"
         );
     }
+}
+
+#[test]
+fn unavailable_spending_transaction_data_remains_unavailable_and_retries() {
+    let (mut fixture, previous) = ancestry_fixture(101, 101, &[(2, 0)]);
+    fixture.json(&transaction_path(2), &previous);
+    let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(fixture.clone())).unwrap();
+    fixture
+        .responses
+        .get_mut(&transaction_path(3))
+        .unwrap()
+        .push_front(Err(TransportError::Unavailable));
+    let mut source = EsploraInputSource::new(fixture, CUTOFF);
+
+    assert!(trace_layer(&mut analysis, 0, &mut source));
+    let graph = analysis.graph();
+    assert_eq!(graph.nodes()[0].inspection, Inspection::Unavailable);
+    assert_eq!(graph.edges().count(), 0);
+    assert!(!graph.paths_complete());
+
+    assert!(trace_layer(&mut analysis, 0, &mut source));
+    assert_eq!(analysis.graph().edges().collect::<Vec<_>>(), [(0, 1)]);
 }
 
 #[test]
@@ -414,22 +469,34 @@ fn cached_inputs_require_the_same_transaction_identity() {
         block_height: output.block_height,
     };
     let mut source = EsploraInputSource::new(fixture, CUTOFF);
-    assert!(source.inputs(identity).is_some());
+    let cancelled = AtomicBool::new(false);
+    let mut report_fetch = |_| {};
     assert!(
         source
-            .inputs(TransactionIdentity {
+            .inputs(identity, &cancelled, &mut report_fetch)
+            .is_ok()
+    );
+    assert_eq!(
+        source.inputs(
+            TransactionIdentity {
                 txid: [4; 32],
                 ..identity
-            })
-            .is_none()
+            },
+            &cancelled,
+            &mut report_fetch
+        ),
+        Err(OpenReason::Inconsistent)
     );
-    assert!(
-        source
-            .inputs(TransactionIdentity {
+    assert_eq!(
+        source.inputs(
+            TransactionIdentity {
                 block_height: 100,
                 ..identity
-            })
-            .is_none()
+            },
+            &cancelled,
+            &mut report_fetch
+        ),
+        Err(OpenReason::Inconsistent)
     );
 }
 
@@ -443,7 +510,7 @@ fn invalid_unrelated_output_script_does_not_prevent_predecessor_resolution() {
     let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(fixture.clone())).unwrap();
     let mut source = EsploraInputSource::new(fixture, CUTOFF);
 
-    assert!(analysis.trace_layer(0, &mut source));
+    assert!(trace_layer(&mut analysis, 0, &mut source));
     let graph = analysis.graph();
     assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 1)]);
     assert_eq!(graph.nodes()[1].output.metadata.value_sat, Some(2_000));
@@ -503,7 +570,7 @@ fn history_and_trace_classify_complete_transaction_for_matching_siblings_with_op
         },
         CUTOFF,
     );
-    assert!(analysis.trace_layer(0, &mut source));
+    assert!(trace_layer(&mut analysis, 0, &mut source));
     let graph = analysis.graph();
     assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 1), (0, 2)]);
     assert_eq!(

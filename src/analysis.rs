@@ -7,8 +7,8 @@ use bitcoin::ScriptBuf;
 
 use crate::{
     AddressHistory, AddressHistorySource, Ancestry, ChainCutoff, CoinbaseDistribution,
-    CoinbaseSummary, GraphStatistics, HistoryIssue, HistoryProgress, HistoryStatus, LayerProgress,
-    LayerUpdate, MainnetAddressError, Source, address_history::mainnet_output_script,
+    CoinbaseSummary, GraphStatistics, HistoryIssue, HistoryProgress, HistoryStatus, LayerUpdate,
+    MainnetAddressError, Source, address_history::mainnet_output_script,
 };
 
 /// Supplies the cutoff and address history for a new analysis.
@@ -171,49 +171,6 @@ impl Analysis {
 
     pub fn coinbase_summary(&self) -> &CoinbaseSummary {
         &self.coinbase_summary
-    }
-
-    /// Runs the requested layer when history coverage permits tracing.
-    /// Returns whether the command was accepted.
-    pub fn trace_layer(&mut self, layer: usize, source: &mut dyn Source) -> bool {
-        self.trace_layer_while(layer, source, || true)
-    }
-
-    /// Runs the requested layer while permitted to start another output.
-    /// Returns whether history coverage allowed the command.
-    pub fn trace_layer_while(
-        &mut self,
-        layer: usize,
-        source: &mut dyn Source,
-        should_continue: impl FnMut() -> bool,
-    ) -> bool {
-        self.trace_layer_with_progress(layer, source, should_continue, |_| {})
-    }
-
-    /// Reports progress when history coverage permits tracing the requested layer.
-    /// Returns whether the command was accepted.
-    pub fn trace_layer_with_progress(
-        &mut self,
-        layer: usize,
-        source: &mut dyn Source,
-        should_continue: impl FnMut() -> bool,
-        report_progress: impl FnMut(LayerProgress),
-    ) -> bool {
-        self.trace(|graph| {
-            graph.trace_layer_with_progress(layer, source, should_continue, report_progress);
-        })
-    }
-
-    /// Reports progress and passes the cancellation signal to ancestry lookups.
-    /// Returns whether history coverage allowed the command.
-    pub fn trace_layer_cancellable(
-        &mut self,
-        layer: usize,
-        source: &mut dyn Source,
-        cancelled: &AtomicBool,
-        report_progress: impl FnMut(LayerProgress),
-    ) -> bool {
-        self.trace(|graph| graph.trace_layer_cancellable(layer, source, cancelled, report_progress))
     }
 
     /// Reports output and input progress and fetch phases when history coverage permits tracing.

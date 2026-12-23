@@ -243,17 +243,21 @@ pub(crate) fn graph() -> bitcoin_genealogy_explorer::Ancestry {
 }
 
 impl Source for ExampleSource {
-    fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
-        Some(
-            self.spender(transaction)?
-                .input
-                .iter()
-                .map(|input| OutPoint {
-                    txid: txid_bytes(input.previous_output.txid),
-                    index: input.previous_output.vout,
-                })
-                .collect(),
-        )
+    fn inputs(
+        &mut self,
+        transaction: TransactionIdentity,
+        _cancelled: &AtomicBool,
+        _report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
+    ) -> Result<Vec<OutPoint>, OpenReason> {
+        let spender = self.spender(transaction).ok_or(OpenReason::Unavailable)?;
+        Ok(spender
+            .input
+            .iter()
+            .map(|input| OutPoint {
+                txid: txid_bytes(input.previous_output.txid),
+                index: input.previous_output.vout,
+            })
+            .collect())
     }
 
     fn resolve(
@@ -261,6 +265,8 @@ impl Source for ExampleSource {
         spending: TransactionIdentity,
         input_index: usize,
         previous: OutPoint,
+        _cancelled: &AtomicBool,
+        _report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
     ) -> Result<Output, OpenReason> {
         let actual = self
             .spender(spending)
@@ -325,6 +331,14 @@ mod tests {
 
     use super::*;
 
+    fn trace_layer(
+        analysis: &mut bitcoin_genealogy_explorer::Analysis,
+        layer: usize,
+        source: &mut impl Source,
+    ) -> bool {
+        analysis.trace_layer_with_updates(layer, source, &AtomicBool::new(false), |_| {})
+    }
+
     #[test]
     fn pattern_examples_cover_all_visible_kinds_and_trace_to_mature_coinbase_outputs() {
         use bitcoin_genealogy_explorer::{
@@ -360,7 +374,7 @@ mod tests {
         assert_eq!(patterns[1].features.op_return_count, 1);
         assert_eq!(patterns[1].features.output_count, 11);
         assert_eq!(patterns[1].features.relevant_output_count, 10);
-        assert!(analysis.trace_layer(0, &mut ExampleSource::default()));
+        assert!(trace_layer(&mut analysis, 0, &mut ExampleSource::default()));
         assert!(analysis.graph().paths_complete());
         assert_eq!(analysis.statistics().edges, 40);
         assert_eq!(analysis.statistics().coinbase_outputs, 38);
@@ -404,7 +418,7 @@ mod tests {
             CoinbaseDistribution::default()
         );
 
-        assert!(analysis.trace_layer(0, &mut source));
+        assert!(trace_layer(&mut analysis, 0, &mut source));
         assert_eq!(
             *analysis.statistics(),
             GraphStatistics {
@@ -422,7 +436,7 @@ mod tests {
             CoinbaseDistribution::default()
         );
 
-        assert!(analysis.trace_layer(1, &mut source));
+        assert!(trace_layer(&mut analysis, 1, &mut source));
         assert_eq!(
             *analysis.statistics(),
             GraphStatistics {
@@ -453,8 +467,8 @@ mod tests {
     fn reference_graph_counts_paths_from_both_starting_outputs() {
         let mut graph = graph();
         let mut source = ExampleSource::default();
-        graph.trace_layer(0, &mut source);
-        graph.trace_layer(1, &mut source);
+        graph.trace_layer_with_updates(0, &mut source, &AtomicBool::new(false), |_| {});
+        graph.trace_layer_with_updates(1, &mut source, &AtomicBool::new(false), |_| {});
         assert!(graph.paths_complete());
         assert_eq!(graph.shared_ancestors(), [false, false, true, true, true]);
 

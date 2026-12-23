@@ -451,7 +451,7 @@ fn run_esplora(transport: &HttpTransport) {
     assert!(analysis.can_trace());
     assert_eq!(analysis.graph().nodes().len(), 3);
     let mut inputs = EsploraInputSource::new(transport.clone(), analysis.cutoff());
-    assert!(analysis.trace_layer(0, &mut inputs));
+    assert!(analysis.trace_layer_with_updates(0, &mut inputs, &AtomicBool::new(false), |_| {}));
     assert_eq!(analysis.graph().edges().count(), 1);
 }
 

@@ -67,60 +67,31 @@ pub struct TransactionIdentity {
 
 /// Supplies confirmed data from the same chain snapshot as the starting outputs.
 pub trait Source {
-    /// Returns all input references in transaction order, or None when unavailable.
-    fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>>;
+    /// Returns all input references in transaction order.
+    ///
+    /// `Unavailable` reports missing data and `Inconsistent` contradictory data.
+    /// `Pending` is only valid after cancellation; the engine treats `Ambiguous` like
+    /// `Inconsistent` here. Blocking adapters can observe the cancellation signal while
+    /// fetching. The engine discards the result if the call returns after cancellation.
+    fn inputs(
+        &mut self,
+        transaction: TransactionIdentity,
+        cancelled: &AtomicBool,
+        report_fetch: &mut dyn FnMut(FetchPhase),
+    ) -> Result<Vec<OutPoint>, OpenReason>;
 
     /// Resolves a reference in the context of the spending transaction.
+    ///
+    /// Blocking adapters can observe the cancellation signal while resolving a predecessor.
+    /// The engine discards the result if the call returns after cancellation.
     fn resolve(
         &mut self,
         spending: TransactionIdentity,
         input_index: usize,
         previous: OutPoint,
+        cancelled: &AtomicBool,
+        report_fetch: &mut dyn FnMut(FetchPhase),
     ) -> Result<Output, OpenReason>;
-
-    /// Blocking adapters can observe the signal while fetching input references.
-    /// The engine discards the result if the call returns after cancellation.
-    fn inputs_cancellable(
-        &mut self,
-        transaction: TransactionIdentity,
-        _cancelled: &AtomicBool,
-    ) -> Option<Vec<OutPoint>> {
-        self.inputs(transaction)
-    }
-
-    /// Blocking adapters can observe the signal while resolving a predecessor.
-    /// The engine discards the result if the call returns after cancellation.
-    fn resolve_cancellable(
-        &mut self,
-        spending: TransactionIdentity,
-        input_index: usize,
-        previous: OutPoint,
-        _cancelled: &AtomicBool,
-    ) -> Result<Output, OpenReason> {
-        self.resolve(spending, input_index, previous)
-    }
-
-    /// Sources that expose fetch phases report them before starting the corresponding work.
-    fn inputs_with_fetch_progress(
-        &mut self,
-        transaction: TransactionIdentity,
-        cancelled: &AtomicBool,
-        _report_fetch: &mut dyn FnMut(FetchPhase),
-    ) -> Option<Vec<OutPoint>> {
-        self.inputs_cancellable(transaction, cancelled)
-    }
-
-    /// Sources that expose fetch phases report them before starting the corresponding work.
-    fn resolve_with_fetch_progress(
-        &mut self,
-        spending: TransactionIdentity,
-        input_index: usize,
-        previous: OutPoint,
-        cancelled: &AtomicBool,
-        _report_fetch: &mut dyn FnMut(FetchPhase),
-    ) -> Result<Output, OpenReason> {
-        self.resolve_cancellable(spending, input_index, previous, cancelled)
-    }
 
     /// Resolves open inputs in order. Report each result once before moving on,
     /// and stop when cancelled. Implementations may fetch independent data early.
@@ -135,13 +106,9 @@ pub trait Source {
             if cancelled.load(Ordering::Relaxed) {
                 break;
             }
-            let result = self.resolve_with_fetch_progress(
-                spending,
-                input_index,
-                previous,
-                cancelled,
-                &mut |phase| report(InputResolution::Fetch(phase)),
-            );
+            let result = self.resolve(spending, input_index, previous, cancelled, &mut |phase| {
+                report(InputResolution::Fetch(phase))
+            });
             report(InputResolution::Finished {
                 input_index,
                 result,
@@ -353,73 +320,12 @@ impl Ancestry {
         self.nodes.iter().all(|node| node.inspection.is_complete())
     }
 
-    pub fn trace_layer(&mut self, layer: usize, source: &mut (impl Source + ?Sized)) {
-        self.trace_layer_while(layer, source, || true);
-    }
-
-    /// Checks before starting each output and retains the results of finished outputs.
-    pub fn trace_layer_while(
-        &mut self,
-        layer: usize,
-        source: &mut (impl Source + ?Sized),
-        should_continue: impl FnMut() -> bool,
-    ) {
-        self.trace_layer_with_progress(layer, source, should_continue, |_| {});
-    }
-
-    /// Reports the work count before the first output and an update after each attempt.
-    pub fn trace_layer_with_progress(
-        &mut self,
-        layer: usize,
-        source: &mut (impl Source + ?Sized),
-        should_continue: impl FnMut() -> bool,
-        mut report_progress: impl FnMut(LayerProgress),
-    ) {
-        self.trace_layer_with_control(
-            layer,
-            source,
-            &AtomicBool::new(false),
-            should_continue,
-            |update| {
-                if let LayerUpdate::Progress(progress) = update {
-                    report_progress(progress);
-                }
-            },
-        );
-    }
-
-    /// Retains resolved inputs and leaves interrupted work pending for a retry.
-    pub fn trace_layer_cancellable(
-        &mut self,
-        layer: usize,
-        source: &mut (impl Source + ?Sized),
-        cancelled: &AtomicBool,
-        mut report_progress: impl FnMut(LayerProgress),
-    ) {
-        self.trace_layer_with_updates(layer, source, cancelled, |update| {
-            if let LayerUpdate::Progress(progress) = update {
-                report_progress(progress);
-            }
-        });
-    }
-
     /// Reports output and input progress and any fetch phases exposed by the source.
     pub fn trace_layer_with_updates(
         &mut self,
         layer: usize,
         source: &mut (impl Source + ?Sized),
         cancelled: &AtomicBool,
-        report_update: impl FnMut(LayerUpdate),
-    ) {
-        self.trace_layer_with_control(layer, source, cancelled, || true, report_update);
-    }
-
-    fn trace_layer_with_control(
-        &mut self,
-        layer: usize,
-        source: &mut (impl Source + ?Sized),
-        cancelled: &AtomicBool,
-        should_continue: impl FnMut() -> bool,
         report_update: impl FnMut(LayerUpdate),
     ) {
         let work: Vec<_> = self
@@ -429,7 +335,7 @@ impl Ancestry {
             .filter(|(_, node)| node.layer == layer && !node.inspection.is_complete())
             .map(|(index, node)| (index, node.open_input_count()))
             .collect();
-        self.trace_work(&work, source, cancelled, should_continue, report_update);
+        self.trace_work(&work, source, cancelled, report_update);
     }
 
     pub(crate) fn trace_node_with_updates(
@@ -440,7 +346,7 @@ impl Ancestry {
         report_update: impl FnMut(LayerUpdate),
     ) {
         let work = [(index, self.nodes[index].open_input_count())];
-        self.trace_work(&work, source, cancelled, || true, report_update);
+        self.trace_work(&work, source, cancelled, report_update);
     }
 
     fn trace_work(
@@ -448,7 +354,6 @@ impl Ancestry {
         work: &[(usize, Option<usize>)],
         source: &mut (impl Source + ?Sized),
         cancelled: &AtomicBool,
-        mut should_continue: impl FnMut() -> bool,
         mut report_update: impl FnMut(LayerUpdate),
     ) {
         let mut progress = LayerProgress {
@@ -466,7 +371,7 @@ impl Ancestry {
         report_update(LayerUpdate::Progress(progress));
         input_progress.report(&mut report_update);
         for &(index, expected) in work {
-            if cancelled.load(Ordering::Relaxed) || !should_continue() {
+            if cancelled.load(Ordering::Relaxed) {
                 break;
             }
             self.trace_node(
@@ -504,16 +409,15 @@ impl Ancestry {
         let mut inputs = match &mut self.nodes[index].inspection {
             Inspection::Inputs(inputs) => std::mem::take(inputs),
             inspection => {
-                let references =
-                    source.inputs_with_fetch_progress(spending, cancelled, &mut |phase| {
-                        report_update(LayerUpdate::Fetch(phase));
-                    });
+                let references = source.inputs(spending, cancelled, &mut |phase| {
+                    report_update(LayerUpdate::Fetch(phase));
+                });
                 if cancelled.load(Ordering::Relaxed) {
                     *inspection = Inspection::Pending;
                     return;
                 }
                 match references {
-                    Some(references) if !references.is_empty() => {
+                    Ok(references) if !references.is_empty() => {
                         if expected != Some(references.len()) {
                             progress.update_count(expected, references.len());
                             progress.report(report_update);
@@ -526,11 +430,13 @@ impl Ancestry {
                             })
                             .collect()
                     }
-                    missing => {
-                        *inspection = if missing.is_some() {
-                            Inspection::Inconsistent
-                        } else {
-                            Inspection::Unavailable
+                    result => {
+                        *inspection = match result {
+                            Ok(_) | Err(OpenReason::Inconsistent | OpenReason::Ambiguous) => {
+                                Inspection::Inconsistent
+                            }
+                            Err(OpenReason::Unavailable) => Inspection::Unavailable,
+                            Err(OpenReason::Pending) => Inspection::Pending,
                         };
                         if let Some(count) = expected {
                             progress.processed += count;

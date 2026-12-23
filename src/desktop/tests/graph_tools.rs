@@ -87,8 +87,8 @@ fn graph_search_aligns_with_the_toolbar_and_opens_a_single_hit_with_enter() {
 fn graph_search_finds_new_outputs_and_jumps_to_a_result_at_the_current_zoom() {
     let mut full_graph = example::graph();
     let mut source = ExampleSource::default();
-    full_graph.trace_layer(0, &mut source);
-    full_graph.trace_layer(1, &mut source);
+    full_graph.trace_layer_with_updates(0, &mut source, &AtomicBool::new(false), |_| {});
+    full_graph.trace_layer_with_updates(1, &mut source, &AtomicBool::new(false), |_| {});
     let coinbase = full_graph
         .nodes()
         .iter()

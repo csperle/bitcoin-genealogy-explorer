@@ -9,6 +9,42 @@ use bitcoin_genealogy_explorer::{
     LayerUpdate, OpenReason, OutPoint, Output, OutputId, Source, SpendStatus, TransactionIdentity,
 };
 
+fn trace_layer(graph: &mut Ancestry, layer: usize, source: &mut (impl Source + ?Sized)) {
+    graph.trace_layer_with_updates(layer, source, &AtomicBool::new(false), |_| {});
+}
+
+fn trace_layer_cancellable(
+    graph: &mut Ancestry,
+    layer: usize,
+    source: &mut (impl Source + ?Sized),
+    cancelled: &AtomicBool,
+    mut report_progress: impl FnMut(LayerProgress),
+) {
+    graph.trace_layer_with_updates(layer, source, cancelled, |update| {
+        if let LayerUpdate::Progress(progress) = update {
+            report_progress(progress);
+        }
+    });
+}
+
+fn trace_layer_with_progress(
+    graph: &mut Ancestry,
+    layer: usize,
+    source: &mut (impl Source + ?Sized),
+    mut should_continue: impl FnMut() -> bool,
+    mut report_progress: impl FnMut(LayerProgress),
+) {
+    let cancelled = AtomicBool::new(false);
+    graph.trace_layer_with_updates(layer, source, &cancelled, |update| {
+        if let LayerUpdate::Progress(progress) = update {
+            report_progress(progress);
+            if progress.processed < progress.total && !should_continue() {
+                cancelled.store(true, Ordering::Relaxed);
+            }
+        }
+    });
+}
+
 #[derive(Default)]
 struct LocalSource {
     inputs: HashMap<HistoricalTransaction, Vec<OutPoint>>,
@@ -40,9 +76,17 @@ impl LocalSource {
 }
 
 impl Source for LocalSource {
-    fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
+    fn inputs(
+        &mut self,
+        transaction: TransactionIdentity,
+        _cancelled: &AtomicBool,
+        _report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
+    ) -> Result<Vec<OutPoint>, OpenReason> {
         self.lookups.push(transaction.occurrence);
-        self.inputs.get(&transaction.occurrence).cloned()
+        self.inputs
+            .get(&transaction.occurrence)
+            .cloned()
+            .ok_or(OpenReason::Unavailable)
     }
 
     fn resolve(
@@ -50,6 +94,8 @@ impl Source for LocalSource {
         spending: TransactionIdentity,
         input_index: usize,
         _previous: OutPoint,
+        _cancelled: &AtomicBool,
+        _report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
     ) -> Result<Output, OpenReason> {
         self.attempts.push((spending.occurrence, input_index));
         self.resolutions
@@ -133,7 +179,7 @@ fn traces_one_layer_and_keeps_each_siblings_edges_to_shared_predecessors() {
     assert_eq!(graph.nodes().len(), 2);
     assert_eq!(graph.edges().count(), 0);
     assert!(!graph.paths_complete());
-    graph.trace_layer(0, &mut source);
+    trace_layer(&mut graph, 0, &mut source);
 
     assert_eq!(graph.nodes().len(), 5);
     assert_eq!(
@@ -153,7 +199,7 @@ fn traces_one_layer_and_keeps_each_siblings_edges_to_shared_predecessors() {
     assert_eq!(graph.nodes()[3].inspection, Inspection::Pending);
     assert_eq!(graph.next_layer(), Some(1));
 
-    graph.trace_layer(1, &mut source);
+    trace_layer(&mut graph, 1, &mut source);
     assert_eq!(graph.nodes()[5].layer, 2);
     assert_eq!(graph.nodes()[5].inspection, Inspection::Coinbase);
     assert!(graph.paths_complete());
@@ -161,7 +207,7 @@ fn traces_one_layer_and_keeps_each_siblings_edges_to_shared_predecessors() {
     assert_eq!(graph.next_layer(), None);
     assert!(!source.lookups.contains(&coinbase.id.transaction));
     let attempts = source.attempts.len();
-    graph.trace_layer(0, &mut source);
+    trace_layer(&mut graph, 0, &mut source);
     assert_eq!(source.attempts.len(), attempts);
 }
 
@@ -175,10 +221,16 @@ fn stops_between_outputs_and_resumes_with_the_same_graph() {
     let mut graph = Ancestry::new(roots.clone());
     let mut started = 0;
 
-    graph.trace_layer_while(0, &mut source, || {
-        started += 1;
-        started == 1
-    });
+    trace_layer_with_progress(
+        &mut graph,
+        0,
+        &mut source,
+        || {
+            started += 1;
+            started == 1
+        },
+        |_| {},
+    );
 
     assert_eq!(source.lookups, [roots[0].id.transaction]);
     assert_eq!(source.attempts.len(), 2);
@@ -189,14 +241,14 @@ fn stops_between_outputs_and_resumes_with_the_same_graph() {
     assert_eq!(graph.nodes()[2].layer, 1);
     assert!(!graph.paths_complete());
 
-    graph.trace_layer(0, &mut source);
+    trace_layer(&mut graph, 0, &mut source);
     assert_eq!(
         source.lookups,
         roots.each_ref().map(|root| root.id.transaction)
     );
     assert_eq!(source.attempts.len(), 4);
     let mut uninterrupted = Ancestry::new(roots);
-    uninterrupted.trace_layer(0, &mut source);
+    trace_layer(&mut uninterrupted, 0, &mut source);
     assert!(graph.edges().eq(uninterrupted.edges()));
     assert_eq!(graph.nodes().len(), uninterrupted.nodes().len());
     for (actual, expected) in graph.nodes().iter().zip(uninterrupted.nodes()) {
@@ -221,8 +273,16 @@ fn cancels_during_input_lookup_and_resumes_only_open_work() {
     }
 
     impl Source for InterruptingSource {
-        fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
-            self.inner.inputs(transaction)
+        fn inputs(
+            &mut self,
+            transaction: TransactionIdentity,
+            cancelled: &AtomicBool,
+            report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
+        ) -> Result<Vec<OutPoint>, OpenReason> {
+            if matches!(self.cancel_at, CancelAt::InputList) {
+                cancelled.store(true, Ordering::Relaxed);
+            }
+            self.inner.inputs(transaction, cancelled, report_fetch)
         }
 
         fn resolve(
@@ -230,32 +290,14 @@ fn cancels_during_input_lookup_and_resumes_only_open_work() {
             spending: TransactionIdentity,
             input_index: usize,
             previous: OutPoint,
-        ) -> Result<Output, OpenReason> {
-            self.inner.resolve(spending, input_index, previous)
-        }
-
-        fn inputs_cancellable(
-            &mut self,
-            transaction: TransactionIdentity,
             cancelled: &AtomicBool,
-        ) -> Option<Vec<OutPoint>> {
-            if matches!(self.cancel_at, CancelAt::InputList) {
-                cancelled.store(true, Ordering::Relaxed);
-            }
-            self.inputs(transaction)
-        }
-
-        fn resolve_cancellable(
-            &mut self,
-            spending: TransactionIdentity,
-            input_index: usize,
-            previous: OutPoint,
-            cancelled: &AtomicBool,
+            report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
         ) -> Result<Output, OpenReason> {
             if matches!(self.cancel_at, CancelAt::SecondPredecessor) && input_index == 1 {
                 cancelled.store(true, Ordering::Relaxed);
             }
-            self.resolve(spending, input_index, previous)
+            self.inner
+                .resolve(spending, input_index, previous, cancelled, report_fetch)
         }
     }
 
@@ -265,7 +307,7 @@ fn cancels_during_input_lookup_and_resumes_only_open_work() {
     let mut source = LocalSource::default();
     source.link(&root, &predecessors);
     let mut uninterrupted = Ancestry::new([root.clone()]);
-    uninterrupted.trace_layer(0, &mut source);
+    trace_layer(&mut uninterrupted, 0, &mut source);
 
     for cancel_at in [CancelAt::InputList, CancelAt::SecondPredecessor] {
         let mut source = InterruptingSource {
@@ -275,9 +317,15 @@ fn cancels_during_input_lookup_and_resumes_only_open_work() {
         source.inner.link(&root, &predecessors);
         let mut graph = Ancestry::new([root.clone()]);
         let mut updates = Vec::new();
-        graph.trace_layer_cancellable(0, &mut source, &AtomicBool::new(false), |progress| {
-            updates.push(progress);
-        });
+        trace_layer_cancellable(
+            &mut graph,
+            0,
+            &mut source,
+            &AtomicBool::new(false),
+            |progress| {
+                updates.push(progress);
+            },
+        );
 
         assert_eq!(source.inner.lookups, [spending]);
         assert_eq!(graph.next_layer(), Some(0));
@@ -317,7 +365,13 @@ fn cancels_during_input_lookup_and_resumes_only_open_work() {
 
         source.inner.lookups.clear();
         source.inner.attempts.clear();
-        graph.trace_layer_cancellable(0, &mut source.inner, &AtomicBool::new(false), |_| {});
+        trace_layer_cancellable(
+            &mut graph,
+            0,
+            &mut source.inner,
+            &AtomicBool::new(false),
+            |_| {},
+        );
         assert_eq!(source.inner.lookups, retry_lookups);
         assert_eq!(source.inner.attempts, retry_inputs);
         assert!(graph.edges().eq(uninterrupted.edges()));
@@ -345,7 +399,8 @@ fn reports_progress_for_the_fixed_work_list_and_recounts_open_outputs_on_retry()
     let mut starts = 0;
     let mut updates = Vec::new();
 
-    graph.trace_layer_with_progress(
+    trace_layer_with_progress(
+        &mut graph,
         0,
         &mut source,
         || {
@@ -381,7 +436,13 @@ fn reports_progress_for_the_fixed_work_list_and_recounts_open_outputs_on_retry()
 
     source.set_resolution(&roots[1], 0, Ok(predecessor));
     updates.clear();
-    graph.trace_layer_with_progress(0, &mut source, || true, |update| updates.push(update));
+    trace_layer_with_progress(
+        &mut graph,
+        0,
+        &mut source,
+        || true,
+        |update| updates.push(update),
+    );
 
     assert_eq!(
         updates,
@@ -471,7 +532,7 @@ fn keeps_a_root_in_layer_zero_when_it_is_also_an_ancestor() {
     source.link(&root, std::slice::from_ref(&coinbase_root));
     let mut graph = Ancestry::new([root, coinbase_root.clone(), coinbase_root]);
 
-    graph.trace_layer(0, &mut source);
+    trace_layer(&mut graph, 0, &mut source);
 
     assert_eq!(graph.nodes().len(), 2);
     assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 1)]);
@@ -500,7 +561,7 @@ fn retries_only_open_inputs_and_updates_the_next_layer_after_a_shorter_path_is_f
     source.link(&spender, std::slice::from_ref(&shared));
     source.link(&shared, std::slice::from_ref(&shorter));
     let mut graph = Ancestry::new([root.clone()]);
-    graph.trace_layer(0, &mut source);
+    trace_layer(&mut graph, 0, &mut source);
 
     assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 1)]);
     assert_eq!(
@@ -510,15 +571,15 @@ fn retries_only_open_inputs_and_updates_the_next_layer_after_a_shorter_path_is_f
     assert_eq!(graph.open_layers(), [0, 1]);
     assert_eq!(graph.next_layer(), Some(1));
 
-    graph.trace_layer(1, &mut source);
-    graph.trace_layer(2, &mut source);
+    trace_layer(&mut graph, 1, &mut source);
+    trace_layer(&mut graph, 2, &mut source);
     assert_eq!(graph.next_layer(), Some(3));
     assert_eq!(graph.open_layers(), [0, 3]);
     assert!(!graph.paths_complete());
     assert_eq!(graph.nodes()[3].output, shared);
 
     source.set_resolution(&root, 1, Ok(shared));
-    graph.trace_layer(0, &mut source);
+    trace_layer(&mut graph, 0, &mut source);
     assert_eq!(graph.nodes()[3].layer, 1);
     assert_eq!(graph.next_layer(), Some(1));
     let paths = graph.path_statistics(3).unwrap();
@@ -539,7 +600,7 @@ fn retries_only_open_inputs_and_updates_the_next_layer_after_a_shorter_path_is_f
         1
     );
 
-    graph.trace_layer(1, &mut source);
+    trace_layer(&mut graph, 1, &mut source);
     assert_eq!(graph.nodes()[4].layer, 2);
     assert!(graph.paths_complete());
 }
@@ -558,7 +619,7 @@ fn keeps_historical_occurrences_of_an_identical_outpoint_distinct() {
     source.set_resolution(&roots[1], 0, Err(OpenReason::Ambiguous));
     let mut graph = Ancestry::new(roots.clone());
 
-    graph.trace_layer(0, &mut source);
+    trace_layer(&mut graph, 0, &mut source);
     assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 2)]);
     assert!(!graph.paths_complete());
     let statistics = graph.statistics();
@@ -567,7 +628,7 @@ fn keeps_historical_occurrences_of_an_identical_outpoint_distinct() {
     assert_eq!(statistics.coinbase_transactions, 1);
 
     source.set_resolution(&roots[1], 0, Ok(newer.clone()));
-    graph.trace_layer(0, &mut source);
+    trace_layer(&mut graph, 0, &mut source);
 
     assert_eq!(graph.nodes()[2].output, older);
     assert_eq!(graph.nodes()[3].output, newer);
@@ -596,12 +657,12 @@ fn moves_already_discovered_descendants_on_retry() {
     let mut graph = Ancestry::new([root.clone()]);
 
     for layer in 0..=2 {
-        graph.trace_layer(layer, &mut source);
+        trace_layer(&mut graph, layer, &mut source);
     }
     assert_eq!(graph.nodes()[3].layer, 3);
 
     source.set_resolution(&root, 1, Ok(parent));
-    graph.trace_layer(0, &mut source);
+    trace_layer(&mut graph, 0, &mut source);
     assert_eq!(graph.nodes()[2].layer, 1);
     assert_eq!(graph.nodes()[3].layer, 2);
     assert!(graph.paths_complete());
@@ -614,13 +675,13 @@ fn rejects_inconsistent_results_and_can_retry_unavailable_transactions() {
     let mut source = LocalSource::default();
     let mut graph = Ancestry::new([root.clone()]);
 
-    graph.trace_layer(0, &mut source);
+    trace_layer(&mut graph, 0, &mut source);
     assert_eq!(graph.nodes()[0].inspection, Inspection::Unavailable);
     source.link(&root, &[]);
-    graph.trace_layer(0, &mut source);
+    trace_layer(&mut graph, 0, &mut source);
     assert_eq!(graph.nodes()[0].inspection, Inspection::Inconsistent);
     source.link(&root, std::slice::from_ref(&root));
-    graph.trace_layer(0, &mut source);
+    trace_layer(&mut graph, 0, &mut source);
     assert_eq!(
         graph.nodes()[0].inputs().unwrap()[0].predecessor,
         Err(OpenReason::Inconsistent)
@@ -645,7 +706,7 @@ fn path_counts_remain_exact_beyond_a_machine_integer() {
     }
     let mut graph = Ancestry::new(parents);
     while let Some(layer) = graph.next_layer() {
-        graph.trace_layer(layer, &mut source);
+        trace_layer(&mut graph, layer, &mut source);
     }
     let target = graph
         .nodes()

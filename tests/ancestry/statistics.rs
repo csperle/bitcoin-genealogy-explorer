@@ -43,7 +43,7 @@ fn sums_only_unspent_roots_and_preserves_unknown_amounts() {
     assert_eq!(statistics.unspent_sat, Some(3_001));
     assert_eq!(statistics.received_sat, None);
     assert_eq!(statistics.root_spend_counts.unknown, 1);
-    graph.trace_layer(0, &mut source);
+    graph.trace_layer_with_updates(0, &mut source, &AtomicBool::new(false), |_| {});
     assert_eq!(graph.statistics().unspent_sat, Some(2_001));
 
     second.metadata.value_sat = None;

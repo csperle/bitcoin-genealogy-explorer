@@ -1,3 +1,5 @@
+use std::sync::atomic::AtomicBool;
+
 use bitcoin_genealogy_explorer::{
     AddressHistory, AddressHistorySource, Analysis, ChainCutoff, HistoricalTransaction,
     HistoryIssue, HistoryStatus, OpenReason, OutPoint, Output, OutputId, OutputMetadata, Source,
@@ -50,10 +52,15 @@ struct AncestryFixture {
 }
 
 impl Source for AncestryFixture {
-    fn inputs(&mut self, transaction: TransactionIdentity) -> Option<Vec<OutPoint>> {
+    fn inputs(
+        &mut self,
+        transaction: TransactionIdentity,
+        _cancelled: &AtomicBool,
+        _report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
+    ) -> Result<Vec<OutPoint>, OpenReason> {
         assert_eq!(transaction.occurrence, ROOT.id.transaction);
         self.calls += 1;
-        Some(vec![OutPoint {
+        Ok(vec![OutPoint {
             txid: [2; 32],
             index: 0,
         }])
@@ -64,6 +71,8 @@ impl Source for AncestryFixture {
         _spending: TransactionIdentity,
         _input_index: usize,
         previous: OutPoint,
+        _cancelled: &AtomicBool,
+        _report_fetch: &mut dyn FnMut(bitcoin_genealogy_explorer::FetchPhase),
     ) -> Result<Output, OpenReason> {
         self.calls += 1;
         Ok(Output {
@@ -95,7 +104,12 @@ fn keeps_provisional_outputs_readable_without_calling_the_ancestry_source() {
         assert_eq!(analysis.history_status(), status);
         assert_eq!(analysis.graph().nodes()[0].output, ROOT);
         assert!(!analysis.can_trace());
-        assert!(!analysis.trace_layer(0, &mut source));
+        assert!(!analysis.trace_layer_with_updates(
+            0,
+            &mut source,
+            &AtomicBool::new(false),
+            |_| {}
+        ));
         assert_eq!(source.calls, 0);
         assert_eq!(analysis.graph().edges().count(), 0);
     }
@@ -109,7 +123,7 @@ fn traces_a_layer_using_the_supplied_source_after_coverage_is_confirmed() {
 
     assert_eq!(analysis.address(), ADDRESS);
     assert!(analysis.can_trace());
-    assert!(analysis.trace_layer(0, &mut source));
+    assert!(analysis.trace_layer_with_updates(0, &mut source, &AtomicBool::new(false), |_| {}));
     assert_eq!(source.calls, 2);
     assert_eq!(analysis.graph().edges().collect::<Vec<_>>(), [(0, 1)]);
     assert!(analysis.graph().paths_complete());
