@@ -28,6 +28,13 @@ const BLOCKSTREAM_LABEL: &str = "Blockstream";
 const BLOCKSTREAM_URL: &str = "https://blockstream.info/api";
 pub(crate) const LAN_LABEL: &str = "Esplora im LAN";
 
+/// Recovers provider state after a worker panic so later runs can retry.
+fn lock_source<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 pub(crate) struct ProviderCatalog {
     blockstream: ProviderId,
     presets: Vec<(ProviderId, Arc<DataProvider>)>,
@@ -190,11 +197,11 @@ impl DataProvider {
     }
 
     pub(crate) fn history(&self) -> MutexGuard<'_, Box<dyn AnalysisHistorySource + Send>> {
-        self.history.lock().expect("provider history lock")
+        lock_source(&self.history)
     }
 
     pub(crate) fn input_source(&self, cutoff: ChainCutoff) -> io::Result<Box<dyn Source>> {
-        self.inputs.lock().expect("provider inputs lock")(cutoff)
+        lock_source(&self.inputs)(cutoff)
     }
 
     pub(crate) fn new(

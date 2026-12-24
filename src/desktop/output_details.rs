@@ -325,7 +325,7 @@ fn show_inspection(ui: &mut egui::Ui, node: &Node, edges: EdgeCounts) {
 }
 
 fn show_paths(ui: &mut egui::Ui, analysis: &Analysis, paths: &PathStatistics) {
-    let complete = analysis.can_trace() && analysis.graph().paths_complete();
+    let complete = analysis.is_complete();
     if complete {
         ui.colored_label(theme::SUCCESS, "Vollständig");
     } else {

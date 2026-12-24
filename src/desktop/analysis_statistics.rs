@@ -46,7 +46,7 @@ pub(super) fn show(
             ui.label(RichText::new("Analyse-Statistik").size(17.0).strong());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let closed = dismissible && ui.button("Schliessen").clicked();
-                if analysis.can_trace() && analysis.graph().paths_complete() {
+                if analysis.is_complete() {
                     ui.colored_label(theme::SUCCESS, "Vollständig");
                 } else {
                     ui.colored_label(theme::ACCENT, "Vorläufig");

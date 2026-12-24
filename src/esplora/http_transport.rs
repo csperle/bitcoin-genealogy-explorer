@@ -338,11 +338,15 @@ impl Transport for HttpTransport {
     }
 
     fn batch_size(&self) -> usize {
-        self.pace
-            .try_lock()
-            .ok()
-            .filter(|pace| !pace.serial)
-            .map_or(1, |_| PARALLEL_REQUESTS)
+        match self.pace.try_lock() {
+            Ok(pace) if !pace.serial => PARALLEL_REQUESTS,
+            Ok(_) | Err(TryLockError::WouldBlock) => 1,
+            Err(TryLockError::Poisoned(poisoned)) => {
+                let serial = poisoned.into_inner().serial;
+                self.pace.clear_poison();
+                if serial { 1 } else { PARALLEL_REQUESTS }
+            }
+        }
     }
 
     fn get_many_cancellable(
@@ -358,7 +362,11 @@ impl Transport for HttpTransport {
             match self.pace.try_lock() {
                 Ok(pace) => break pace,
                 Err(TryLockError::WouldBlock) => thread::sleep(CANCEL_INTERVAL),
-                Err(TryLockError::Poisoned(_)) => panic!("HTTP request pace lock"),
+                Err(TryLockError::Poisoned(poisoned)) => {
+                    let pace = poisoned.into_inner();
+                    self.pace.clear_poison();
+                    break pace;
+                }
             }
         };
         self.network.runtime.block_on(async {
@@ -439,6 +447,24 @@ impl Resolve for RejectLocalDns {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovers_a_poisoned_request_pace_lock() {
+        let mut transport =
+            HttpTransport::new("https://127.0.0.1:1/api", Duration::from_secs(1)).unwrap();
+        for recover_before_batch_size in [true, false] {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _guard = transport.pace.lock().unwrap();
+                panic!("poison request pace");
+            }));
+            if recover_before_batch_size {
+                let mut report = |_: ResponseBody| true;
+                transport.get_many_cancellable(&[], &AtomicBool::new(false), &mut report);
+            }
+            assert_eq!(transport.batch_size(), PARALLEL_REQUESTS);
+            assert!(transport.pace.try_lock().is_ok());
+        }
+    }
 
     #[test]
     fn reads_retry_after_seconds_and_http_dates() {

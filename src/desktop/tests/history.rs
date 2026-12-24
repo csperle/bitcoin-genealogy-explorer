@@ -147,6 +147,84 @@ fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
 }
 
 #[test]
+fn restarts_with_the_same_provider_after_the_history_worker_panicked() {
+    struct PanicsOnce {
+        panic_pending: bool,
+    }
+
+    impl AddressHistorySource for PanicsOnce {
+        fn history(&mut self, script: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+            ExampleSource::default().history(script, cutoff)
+        }
+    }
+
+    impl AnalysisHistorySource for PanicsOnce {
+        fn latest_cutoff(&mut self, _cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
+            if std::mem::take(&mut self.panic_pending) {
+                panic!("expected test panic in the history worker");
+            }
+            Ok(example::CUTOFF)
+        }
+    }
+
+    let mut app = build_app_with_cutoff(
+        PanicsOnce {
+            panic_pending: true,
+        },
+        example_inputs,
+    );
+
+    submit_history(&mut app);
+    wait_for_history(&mut app);
+    assert!(matches!(
+        app.state().session.history_load,
+        HistoryLoad::Unavailable
+    ));
+    app.get_by_label("Die Historienabfrage ist nicht verfügbar.");
+    app.get_by_label("Datenquelle nicht verfügbar");
+    assert!(app.state().session.analysis.is_none());
+    assert!(app.query_by_label(ROOT_A).is_none());
+    assert!(app.query_by_label(ROOT_B).is_none());
+
+    load_history(&mut app);
+    app.get_by_role_and_label(Role::Button, ROOT_A);
+    app.get_by_role_and_label(Role::Button, ROOT_B);
+    assert!(
+        app.query_by_label("Die Historienabfrage ist nicht verfügbar.")
+            .is_none()
+    );
+    assert!(app.query_by_label("Datenquelle nicht verfügbar").is_none());
+}
+
+#[test]
+fn route_change_clears_history_failures_only_for_route_bound_runs() {
+    use super::super::{
+        analysis_run::{AnalysisRun, AnalysisSession},
+        run_types::{RouteId, RunId},
+    };
+
+    for (route, reset) in [(Some(RouteId(0)), true), (None, false)] {
+        for failure in [
+            HistoryLoad::Unavailable,
+            HistoryLoad::CutoffFailed(HistoryStatus::Interrupted(HistoryIssue::Unavailable)),
+        ] {
+            let mut session = AnalysisSession::default();
+            session.run = Some(AnalysisRun {
+                id: RunId { sequence: 0, route },
+                label: DataProvider::OFFLINE_LABEL.to_owned(),
+                example: false,
+            });
+            session.history_load = failure;
+
+            session.change_route();
+
+            assert_eq!(matches!(session.history_load, HistoryLoad::Idle), reset);
+            assert!(session.history_load.can_start());
+        }
+    }
+}
+
+#[test]
 fn displays_partial_roots_and_only_allows_tracing_after_coverage_is_confirmed() {
     let interrupted = HistoryStatus::Interrupted(HistoryIssue::Unavailable);
     let status = Arc::new(Mutex::new(interrupted));
@@ -205,6 +283,8 @@ fn reports_no_historical_hits_only_for_confirmed_coverage() {
         "Vollständigkeit der Historie nicht überprüfbar. Keine Daten aus der Quelle verfügbar.",
     );
     app.get_by_label("Versuche es mit «Neue Analyse starten» erneut.");
+    app.get_by_label("Analyse gestartet (0 Knoten)");
+    assert!(!analysis(app.state()).is_complete());
     assert!(app.query_by_label("Keine historischen Treffer.").is_none());
     assert!(app.query_by_label(FIRST_LAYER).is_none());
     app.get_by_role_and_label(Role::Button, "Statistik").click();
@@ -215,6 +295,8 @@ fn reports_no_historical_hits_only_for_confirmed_coverage() {
     *status.lock().unwrap() = HistoryStatus::CompleteAccordingToSource;
     load_history(&mut app);
     app.get_by_label("Keine historischen Treffer.");
+    app.get_by_label("Analyse abgeschlossen (0 Knoten)");
+    assert!(analysis(app.state()).is_complete());
     assert!(app.query_by_label(FIRST_LAYER).is_none());
     assert!(app.query_by_label("Analyse-Statistik").is_none());
     app.get_by_role_and_label(Role::Button, "Statistik").click();

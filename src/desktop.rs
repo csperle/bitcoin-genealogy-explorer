@@ -168,11 +168,12 @@ impl ExplorerApp {
             "Adresshistorie wird geladen..."
         } else if self.session.layer_trace.is_running() {
             "Graph wird erweitert..."
-        } else if self.session.analysis.as_ref().is_some_and(|analysis| {
-            analysis.can_trace()
-                && !analysis.graph().nodes().is_empty()
-                && analysis.graph().paths_complete()
-        }) {
+        } else if self
+            .session
+            .analysis
+            .as_ref()
+            .is_some_and(|analysis| analysis.is_complete())
+        {
             ANALYSIS_COMPLETE
         } else if matches!(
             self.session.history_load,

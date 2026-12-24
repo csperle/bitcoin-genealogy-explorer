@@ -157,6 +157,11 @@ impl Analysis {
         self.history_status.permits_tracing()
     }
 
+    /// Reports whether history coverage permits tracing and every known path is complete.
+    pub fn is_complete(&self) -> bool {
+        self.can_trace() && self.graph.paths_complete()
+    }
+
     pub fn graph(&self) -> &Ancestry {
         &self.graph
     }

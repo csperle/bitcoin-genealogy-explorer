@@ -115,6 +115,51 @@ fn keeps_provisional_outputs_readable_without_calling_the_ancestry_source() {
     }
 }
 
+struct EmptyHistoryFixture(HistoryStatus);
+
+impl AddressHistorySource for EmptyHistoryFixture {
+    fn history(&mut self, _script: &[u8], cutoff: ChainCutoff) -> AddressHistory {
+        AddressHistory {
+            cutoff,
+            status: self.0,
+            outputs: Vec::new(),
+        }
+    }
+}
+
+#[test]
+fn reports_an_empty_history_as_complete_only_for_confirmed_coverage() {
+    for (status, complete) in [
+        (HistoryStatus::CompleteAccordingToSource, true),
+        (
+            HistoryStatus::Unverifiable(HistoryIssue::CoverageMismatch),
+            false,
+        ),
+        (HistoryStatus::Interrupted(HistoryIssue::Unavailable), false),
+    ] {
+        let analysis = Analysis::load(ADDRESS, CUTOFF, &mut EmptyHistoryFixture(status)).unwrap();
+
+        assert!(analysis.graph().nodes().is_empty());
+        assert_eq!(analysis.is_complete(), complete, "{status:?}");
+    }
+}
+
+#[test]
+fn reports_a_confirmed_history_as_complete_only_after_its_paths_are_traced() {
+    let mut history = HistoryFixture(HistoryStatus::CompleteAccordingToSource);
+    let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut history).unwrap();
+
+    assert!(analysis.can_trace());
+    assert!(!analysis.is_complete());
+    assert!(analysis.trace_layer_with_updates(
+        0,
+        &mut AncestryFixture::default(),
+        &AtomicBool::new(false),
+        |_| {}
+    ));
+    assert!(analysis.is_complete());
+}
+
 #[test]
 fn traces_a_layer_using_the_supplied_source_after_coverage_is_confirmed() {
     let mut history = HistoryFixture(HistoryStatus::CompleteAccordingToSource);

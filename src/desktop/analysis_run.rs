@@ -29,7 +29,7 @@ impl HistoryLoad {
     }
 
     pub(super) fn can_start(&self) -> bool {
-        matches!(self, Self::Idle | Self::CutoffFailed(_))
+        matches!(self, Self::Idle | Self::CutoffFailed(_) | Self::Unavailable)
     }
 }
 
@@ -80,7 +80,10 @@ impl AnalysisSession {
             if self.analysis.is_some() {
                 self.layer_trace = LayerTrace::RouteChanged;
             }
-            if matches!(self.history_load, HistoryLoad::CutoffFailed(_)) {
+            if matches!(
+                self.history_load,
+                HistoryLoad::CutoffFailed(_) | HistoryLoad::Unavailable
+            ) {
                 self.history_load = HistoryLoad::Idle;
             }
         }
