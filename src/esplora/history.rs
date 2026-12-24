@@ -7,8 +7,9 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     AddressHistory, AddressHistorySource, BlockListProgress, ChainCutoff, HistoricalTransaction,
+    HistoryError::{Interrupted, Unverifiable},
     HistoryIssue as Issue, HistoryProgress,
-    HistoryStatus::{CompleteAccordingToSource, Interrupted, Unverifiable},
+    HistoryStatus::CompleteAccordingToSource,
     OutPoint, Output, OutputId, OutputMetadata, SpendStatus, has_ambiguous_mainnet_txid,
 };
 
@@ -234,10 +235,10 @@ impl<T: Transport> AddressHistorySource for Esplora<T> {
         };
         let mut client = Client::new(&mut self.transport, cancelled);
         let mut scan = Scan::default();
-        if let Err(status) =
+        if let Err(error) =
             client.read_history(script_pubkey, &mut history, report_progress, &mut scan)
         {
-            history.status = status;
+            history.status = error.into();
         }
         for (previous, spend) in std::mem::take(&mut scan.pending_spends) {
             scan.record_spend(previous, spend);

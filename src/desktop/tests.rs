@@ -9,8 +9,8 @@ use std::{
 };
 
 use bitcoin_genealogy_explorer::{
-    AddressHistory, AddressHistorySource, AnalysisHistorySource, OpenReason, OutPoint, Output,
-    Source, SpendStatus, TransactionIdentity,
+    AddressHistory, AddressHistorySource, AnalysisHistorySource, HistoryError, HistoryIssue,
+    HistoryStatus, OpenReason, OutPoint, Output, Source, SpendStatus, TransactionIdentity,
 };
 use egui::{Role, vec2};
 
@@ -69,7 +69,7 @@ fn build_app(
     }
 
     impl<T: AddressHistorySource> AnalysisHistorySource for FixedCutoff<T> {
-        fn latest_cutoff(&mut self, _cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
+        fn latest_cutoff(&mut self, _cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryError> {
             Ok(example::CUTOFF)
         }
     }

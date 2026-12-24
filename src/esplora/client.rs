@@ -4,8 +4,9 @@ use std::{
 };
 
 use crate::{
-    ChainCutoff, HistoryIssue as Issue,
-    HistoryStatus::{Interrupted, Unverifiable},
+    ChainCutoff,
+    HistoryError::{Interrupted, Unverifiable},
+    HistoryIssue as Issue,
 };
 
 use super::{
@@ -197,7 +198,7 @@ pub(super) fn parse_positions(body: &[u8]) -> ReadResult<HashMap<Hash, u32>> {
     Ok(positions)
 }
 
-fn transport_status(error: TransportError) -> crate::HistoryStatus {
+fn transport_status(error: TransportError) -> crate::HistoryError {
     match error {
         TransportError::Cancelled => Interrupted(Issue::Cancelled),
         TransportError::Unavailable => Interrupted(Issue::Unavailable),

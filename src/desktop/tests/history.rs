@@ -47,7 +47,7 @@ fn validates_address_input_before_calling_the_source() {
 fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
     struct ControlledCutoff {
         started: mpsc::Sender<()>,
-        response: mpsc::Receiver<Result<ChainCutoff, HistoryStatus>>,
+        response: mpsc::Receiver<Result<ChainCutoff, HistoryError>>,
         history_calls: Arc<AtomicUsize>,
     }
 
@@ -61,7 +61,7 @@ fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
     }
 
     impl AnalysisHistorySource for ControlledCutoff {
-        fn latest_cutoff(&mut self, _cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
+        fn latest_cutoff(&mut self, _cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryError> {
             self.started.send(()).unwrap();
             self.response.recv_timeout(WORKER_TIMEOUT).unwrap()
         }
@@ -122,7 +122,7 @@ fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
     submit_history(&mut app);
     requests.recv_timeout(WORKER_TIMEOUT).unwrap();
     respond
-        .send(Err(HistoryStatus::Unverifiable(
+        .send(Err(HistoryError::Unverifiable(
             HistoryIssue::InvalidResponse,
         )))
         .unwrap();
@@ -159,7 +159,7 @@ fn restarts_with_the_same_provider_after_the_history_worker_panicked() {
     }
 
     impl AnalysisHistorySource for PanicsOnce {
-        fn latest_cutoff(&mut self, _cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
+        fn latest_cutoff(&mut self, _cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryError> {
             if std::mem::take(&mut self.panic_pending) {
                 panic!("expected test panic in the history worker");
             }
@@ -206,7 +206,7 @@ fn route_change_clears_history_failures_only_for_route_bound_runs() {
     for (route, reset) in [(Some(RouteId(0)), true), (None, false)] {
         for failure in [
             HistoryLoad::Unavailable,
-            HistoryLoad::CutoffFailed(HistoryStatus::Interrupted(HistoryIssue::Unavailable)),
+            HistoryLoad::CutoffFailed(HistoryError::Interrupted(HistoryIssue::Unavailable)),
         ] {
             let mut session = AnalysisSession::default();
             session.run = Some(AnalysisRun {

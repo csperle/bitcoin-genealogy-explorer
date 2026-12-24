@@ -15,12 +15,12 @@ pub use http_transport::{
 
 use std::sync::atomic::AtomicBool;
 
-use crate::{AnalysisHistorySource, ChainCutoff, HistoryStatus};
+use crate::{AnalysisHistorySource, ChainCutoff, HistoryError};
 
 use self::client::Client;
 
 type Hash = [u8; 32];
-type ReadResult<T> = Result<T, HistoryStatus>;
+type ReadResult<T> = Result<T, HistoryError>;
 
 pub struct Esplora<T> {
     transport: T,
@@ -34,13 +34,13 @@ impl<T: Transport> Esplora<T> {
     /// Reads the latest confirmed block reported by the configured Mainnet API.
     /// Call once per new analysis. The history and layer lookups use that analysis's cutoff.
     /// Run outside the UI thread when using an HTTP transport.
-    pub fn latest_cutoff(&mut self, cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
+    pub fn latest_cutoff(&mut self, cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryError> {
         Client::new(&mut self.transport, cancelled).latest_cutoff()
     }
 }
 
 impl<T: Transport> AnalysisHistorySource for Esplora<T> {
-    fn latest_cutoff(&mut self, cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
+    fn latest_cutoff(&mut self, cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryError> {
         Esplora::latest_cutoff(self, cancelled)
     }
 }

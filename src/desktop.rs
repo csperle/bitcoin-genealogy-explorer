@@ -5,7 +5,7 @@ use std::sync::{
 };
 
 use bitcoin_genealogy_explorer::{
-    AnalysisStart, HistoryIssue, HistoryProgress, HistoryStatus, MainnetAddressError,
+    AnalysisStart, HistoryError, HistoryIssue, HistoryProgress, MainnetAddressError,
     esplora::{HttpNetwork, HttpRoute, TorSocksEndpoint},
 };
 use eframe::egui;
@@ -475,19 +475,16 @@ impl ExplorerApp {
                         if matches!(self.unreachable_proxy, Some((FailedStep::Cutoff, _))) => {}
                     HistoryLoad::CutoffFailed(status) => {
                         let message = match status {
-                            HistoryStatus::Unverifiable(HistoryIssue::Cancelled)
-                            | HistoryStatus::Interrupted(HistoryIssue::Cancelled) => {
+                            HistoryError::Unverifiable(HistoryIssue::Cancelled)
+                            | HistoryError::Interrupted(HistoryIssue::Cancelled) => {
                                 "Ermittlung des Stichtags abgebrochen.".to_owned()
                             }
-                            HistoryStatus::Unverifiable(issue)
-                            | HistoryStatus::Interrupted(issue) => {
+                            HistoryError::Unverifiable(issue)
+                            | HistoryError::Interrupted(issue) => {
                                 format!(
                                     "Stichtag konnte nicht ermittelt werden. {}",
                                     analysis_view::history_issue(*issue)
                                 )
-                            }
-                            HistoryStatus::CompleteAccordingToSource => {
-                                "Stichtag konnte nicht ermittelt werden.".to_owned()
                             }
                         };
                         ui.colored_label(theme::ERROR, message);

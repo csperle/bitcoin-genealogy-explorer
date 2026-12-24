@@ -5,7 +5,7 @@ use super::{
 };
 use crate::data_provider::DataProvider;
 use bitcoin_genealogy_explorer::{
-    Analysis, AnalysisStart, AnalysisStartProgress, ChainCutoff, HistoryProgress, HistoryStatus,
+    Analysis, AnalysisStart, AnalysisStartProgress, ChainCutoff, HistoryError, HistoryProgress,
     esplora::TorSocksEndpoint,
 };
 use eframe::egui;
@@ -19,7 +19,7 @@ pub(super) enum HistoryLoad {
         cutoff: Option<ChainCutoff>,
         progress: Option<HistoryProgress>,
     },
-    CutoffFailed(HistoryStatus),
+    CutoffFailed(HistoryError),
     Unavailable,
 }
 

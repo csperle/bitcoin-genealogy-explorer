@@ -7,7 +7,7 @@ use std::{
 };
 
 use crate::{
-    ChainCutoff, FetchPhase, HistoricalTransaction, HistoryIssue, HistoryStatus, InputResolution,
+    ChainCutoff, FetchPhase, HistoricalTransaction, HistoryError, HistoryIssue, InputResolution,
     OpenReason, OutPoint, Output, OutputId, Source, TransactionIdentity,
     transaction_pattern::TransactionPattern,
 };
@@ -402,11 +402,12 @@ fn block_at_cutoff(
     Ok((height, hash))
 }
 
-fn open_reason(status: HistoryStatus) -> OpenReason {
-    match status {
-        HistoryStatus::Interrupted(HistoryIssue::Cancelled) => OpenReason::Pending,
-        HistoryStatus::Interrupted(_)
-        | HistoryStatus::Unverifiable(HistoryIssue::HttpStatus(_)) => OpenReason::Unavailable,
-        _ => OpenReason::Inconsistent,
+fn open_reason(error: HistoryError) -> OpenReason {
+    match error {
+        HistoryError::Interrupted(HistoryIssue::Cancelled) => OpenReason::Pending,
+        HistoryError::Interrupted(_) | HistoryError::Unverifiable(HistoryIssue::HttpStatus(_)) => {
+            OpenReason::Unavailable
+        }
+        HistoryError::Unverifiable(_) => OpenReason::Inconsistent,
     }
 }

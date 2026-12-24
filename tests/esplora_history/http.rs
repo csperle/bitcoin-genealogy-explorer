@@ -10,8 +10,8 @@ use std::{
 };
 
 use bitcoin_genealogy_explorer::{
-    AnalysisStart, AnalysisStartProgress, BlockListProgress, ChainCutoff, HistoryRequest,
-    esplora::HttpTransport,
+    AnalysisStart, AnalysisStartProgress, BlockListProgress, ChainCutoff, HistoryError,
+    HistoryRequest, esplora::HttpTransport,
 };
 use serde_json::json;
 
@@ -164,7 +164,7 @@ fn rejects_invalid_or_inconsistent_cutoff_responses() {
                             panic!("invalid cutoff must not report progress")
                         })
                         .err(),
-                    Some(HistoryStatus::Unverifiable(issue))
+                    Some(HistoryError::Unverifiable(issue))
                 );
             }
         },
@@ -206,7 +206,7 @@ fn cancels_an_in_flight_cutoff_request() {
                 release.send(()).unwrap();
                 assert_eq!(
                     actual.expect("cutoff lookup must return before server release"),
-                    Some(HistoryStatus::Interrupted(HistoryIssue::Cancelled))
+                    Some(HistoryError::Interrupted(HistoryIssue::Cancelled))
                 );
             });
         },
@@ -230,7 +230,7 @@ fn times_out_a_cutoff_request_with_an_incomplete_body() {
             release.send(()).unwrap();
             assert_eq!(
                 actual,
-                Err(HistoryStatus::Interrupted(HistoryIssue::Unavailable))
+                Err(HistoryError::Interrupted(HistoryIssue::Unavailable))
             );
         },
     );

@@ -7,13 +7,13 @@ use bitcoin::ScriptBuf;
 
 use crate::{
     AddressHistory, AddressHistorySource, Ancestry, ChainCutoff, CoinbaseDistribution,
-    CoinbaseSummary, GraphStatistics, HistoryIssue, HistoryProgress, HistoryStatus, LayerUpdate,
-    MainnetAddressError, Source, address_history::mainnet_output_script,
+    CoinbaseSummary, GraphStatistics, HistoryError, HistoryIssue, HistoryProgress, HistoryStatus,
+    LayerUpdate, MainnetAddressError, Source, address_history::mainnet_output_script,
 };
 
 /// Supplies the cutoff and address history for a new analysis.
 pub trait AnalysisHistorySource: AddressHistorySource {
-    fn latest_cutoff(&mut self, cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus>;
+    fn latest_cutoff(&mut self, cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryError>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,14 +47,14 @@ impl AnalysisStart {
         source: &mut dyn AnalysisHistorySource,
         cancelled: &AtomicBool,
         mut report_progress: impl FnMut(AnalysisStartProgress),
-    ) -> Result<Analysis, HistoryStatus> {
-        let cancelled_status = HistoryStatus::Interrupted(HistoryIssue::Cancelled);
+    ) -> Result<Analysis, HistoryError> {
+        let cancelled_error = HistoryError::Interrupted(HistoryIssue::Cancelled);
         if cancelled.load(Ordering::Relaxed) {
-            return Err(cancelled_status);
+            return Err(cancelled_error);
         }
         let cutoff = source.latest_cutoff(cancelled);
         if cancelled.load(Ordering::Relaxed) {
-            return Err(cancelled_status);
+            return Err(cancelled_error);
         }
         let cutoff = cutoff?;
         report_progress(AnalysisStartProgress::CutoffResolved(cutoff));

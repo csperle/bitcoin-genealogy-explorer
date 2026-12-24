@@ -37,6 +37,22 @@ impl HistoryStatus {
     }
 }
 
+/// A failed history lookup or progress check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryError {
+    Unverifiable(HistoryIssue),
+    Interrupted(HistoryIssue),
+}
+
+impl From<HistoryError> for HistoryStatus {
+    fn from(error: HistoryError) -> Self {
+        match error {
+            HistoryError::Unverifiable(issue) => Self::Unverifiable(issue),
+            HistoryError::Interrupted(issue) => Self::Interrupted(issue),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct AddressHistory {
     pub cutoff: ChainCutoff,

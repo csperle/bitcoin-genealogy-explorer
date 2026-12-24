@@ -8,8 +8,8 @@ mod statistics;
 pub mod transaction_pattern;
 
 pub use address_history::{
-    AddressHistory, AddressHistorySource, BlockListProgress, ChainCutoff, HistoryIssue,
-    HistoryProgress, HistoryStatus, MainnetAddressError, load_address_history,
+    AddressHistory, AddressHistorySource, BlockListProgress, ChainCutoff, HistoryError,
+    HistoryIssue, HistoryProgress, HistoryStatus, MainnetAddressError, load_address_history,
 };
 pub use analysis::{
     Analysis, AnalysisHistorySource, AnalysisStart, AnalysisStartProgress, HistoryRequest,

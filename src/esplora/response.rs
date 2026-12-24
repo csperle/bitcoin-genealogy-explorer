@@ -4,9 +4,8 @@ use bitcoin::{Amount, ScriptBuf, TxOut};
 use serde::Deserialize;
 
 use crate::{
-    HistoryIssue as Issue,
-    HistoryStatus::Unverifiable,
-    OutPoint, OutputMetadata,
+    HistoryError::Unverifiable,
+    HistoryIssue as Issue, OutPoint, OutputMetadata,
     transaction_pattern::{self, TransactionPattern},
 };
 

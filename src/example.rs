@@ -6,8 +6,8 @@ use bitcoin::{
 };
 use bitcoin_genealogy_explorer::{
     AddressHistory, AddressHistorySource, AnalysisHistorySource, ChainCutoff,
-    HistoricalTransaction, HistoryIssue, HistoryStatus, OpenReason, OutPoint, Output, OutputId,
-    OutputMetadata, Source, TransactionIdentity,
+    HistoricalTransaction, HistoryError, HistoryIssue, HistoryStatus, OpenReason, OutPoint, Output,
+    OutputId, OutputMetadata, Source, TransactionIdentity,
     transaction_pattern::{self, TransactionPattern},
 };
 
@@ -318,7 +318,7 @@ impl AddressHistorySource for ExampleSource {
 }
 
 impl AnalysisHistorySource for ExampleSource {
-    fn latest_cutoff(&mut self, _cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryStatus> {
+    fn latest_cutoff(&mut self, _cancelled: &AtomicBool) -> Result<ChainCutoff, HistoryError> {
         Ok(CUTOFF)
     }
 }

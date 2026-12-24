@@ -9,7 +9,7 @@ use std::{
 };
 
 use bitcoin_genealogy_explorer::{
-    Analysis, AnalysisStart, AnalysisStartProgress, HistoryStatus, esplora::TorSocksEndpoint,
+    Analysis, AnalysisStart, AnalysisStartProgress, HistoryError, esplora::TorSocksEndpoint,
 };
 use eframe::egui;
 
@@ -25,7 +25,7 @@ pub(super) struct HistoryJob {
 pub(super) enum HistoryEvent {
     Progress(AnalysisStartProgress),
     Finished {
-        result: Result<Arc<Analysis>, HistoryStatus>,
+        result: Result<Arc<Analysis>, HistoryError>,
         unreachable_proxy: Option<TorSocksEndpoint>,
     },
 }
