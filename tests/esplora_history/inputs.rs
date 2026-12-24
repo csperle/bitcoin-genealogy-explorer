@@ -130,6 +130,114 @@ fn reuses_a_predecessor_block_list_within_each_run() {
 }
 
 #[test]
+fn keeps_a_predecessor_block_list_after_a_failed_output() {
+    let (mut fixture, previous) = ancestry_fixture(101, 101, &[(2, 1), (4, 0)]);
+    let first = at_block(previous, 99);
+    fixture.json(&transaction_path(2), &first);
+    let mut second = first;
+    second["txid"] = json!(hash(4));
+    fixture.json(&transaction_path(4), &second);
+    fixture.block_txids(99, [1, 2, 4]);
+
+    let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(fixture.clone())).unwrap();
+    let mut requests = Vec::new();
+    let mut source = EsploraInputSource::new(
+        RecordsRequests {
+            fixture,
+            requests: &mut requests,
+        },
+        CUTOFF,
+    );
+    assert!(trace_layer(&mut analysis, 0, &mut source));
+    let graph = analysis.graph();
+    assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 1)]);
+    assert_eq!(
+        graph.nodes()[0].inputs().unwrap()[0].predecessor,
+        Err(OpenReason::Inconsistent)
+    );
+    assert!(graph.nodes()[0].inputs().unwrap()[1].predecessor.is_ok());
+    let block_list = format!("/block/{}/txids", hash(99));
+    assert_eq!(
+        requests.iter().filter(|path| *path == &block_list).count(),
+        1
+    );
+}
+
+#[test]
+fn retries_a_predecessor_block_list_that_contradicts_the_transaction() {
+    let (mut fixture, previous) = ancestry_fixture(101, 101, &[(2, 0)]);
+    let previous = at_block(previous, 99);
+    fixture.json(&transaction_path(2), &previous);
+    fixture.block_txids(99, [1, 4]);
+    fixture.block_txids(99, [1, 2]);
+
+    let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(fixture.clone())).unwrap();
+    let mut requests = Vec::new();
+    let mut source = EsploraInputSource::new(
+        RecordsRequests {
+            fixture,
+            requests: &mut requests,
+        },
+        CUTOFF,
+    );
+    assert!(trace_layer(&mut analysis, 0, &mut source));
+    let graph = analysis.graph();
+    assert_eq!(graph.edges().count(), 0);
+    assert_eq!(
+        graph.nodes()[0].inputs().unwrap()[0].predecessor,
+        Err(OpenReason::Inconsistent)
+    );
+
+    assert!(trace_layer(&mut analysis, 0, &mut source));
+    assert_eq!(analysis.graph().edges().collect::<Vec<_>>(), [(0, 1)]);
+    let block_list = format!("/block/{}/txids", hash(99));
+    assert_eq!(
+        requests.iter().filter(|path| *path == &block_list).count(),
+        2
+    );
+}
+
+#[test]
+fn retries_a_cached_predecessor_block_list_that_contradicts_another_input() {
+    let (mut fixture, previous) = ancestry_fixture(101, 101, &[(2, 0), (4, 0)]);
+    let first = at_block(previous, 99);
+    fixture.json(&transaction_path(2), &first);
+    let mut second = first;
+    second["txid"] = json!(hash(4));
+    fixture.json(&transaction_path(4), &second);
+    fixture.block_txids(99, [1, 2]);
+    fixture.block_txids(99, [1, 2, 4]);
+
+    let mut analysis = Analysis::load(ADDRESS, CUTOFF, &mut Esplora::new(fixture.clone())).unwrap();
+    let mut requests = Vec::new();
+    let mut source = EsploraInputSource::new(
+        RecordsRequests {
+            fixture,
+            requests: &mut requests,
+        },
+        CUTOFF,
+    );
+    assert!(trace_layer(&mut analysis, 0, &mut source));
+    let graph = analysis.graph();
+    assert_eq!(graph.edges().collect::<Vec<_>>(), [(0, 1)]);
+    assert_eq!(
+        graph.nodes()[0].inputs().unwrap()[1].predecessor,
+        Err(OpenReason::Inconsistent)
+    );
+
+    assert!(trace_layer(&mut analysis, 0, &mut source));
+    assert_eq!(
+        analysis.graph().edges().collect::<Vec<_>>(),
+        [(0, 1), (0, 2)]
+    );
+    let block_list = format!("/block/{}/txids", hash(99));
+    assert_eq!(
+        requests.iter().filter(|path| *path == &block_list).count(),
+        2
+    );
+}
+
+#[test]
 fn counts_each_input_when_a_shared_predecessor_is_resolved_from_cache() {
     let (mut fixture, previous) = ancestry_fixture(101, 101, &[(2, 0)]);
     let mut root: Value =

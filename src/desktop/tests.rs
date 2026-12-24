@@ -15,6 +15,7 @@ use bitcoin_genealogy_explorer::{
 use egui::{Role, vec2};
 
 use crate::{
+    data_provider::Preset,
     example::{self, ExampleSource},
     preferences::{CUSTOM_ESPLORA_LABEL, ProviderId},
 };
@@ -82,18 +83,21 @@ fn build_app_with_cutoff(
 ) -> Harness<'static, ExplorerApp> {
     let provider = DataProvider::new(DataProvider::OFFLINE_LABEL, None, history, ancestry)
         .with_example_address(example::ADDRESS);
-    let mut app = build_app_with_providers([(ProviderId::new("offline-fixture"), provider)]);
+    let mut app = build_app_with_providers([(
+        ProviderId::new("offline-fixture"),
+        Preset::Offline(Arc::new(provider)),
+    )]);
     select_provider(&mut app, DataProvider::OFFLINE_LABEL);
     app
 }
 
 fn build_app_with_providers(
-    additional_providers: impl IntoIterator<Item = (ProviderId, DataProvider)>,
+    additional_providers: impl IntoIterator<Item = (ProviderId, Preset)>,
 ) -> Harness<'static, ExplorerApp> {
     app_harness(|context| {
         ExplorerApp::new(
             context,
-            ProviderCatalog::new(additional_providers, DataProvider::custom_esplora),
+            ProviderCatalog::new(additional_providers, crate::http_network),
             DisplayTimeZone::named("UTC"),
         )
     })

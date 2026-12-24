@@ -28,15 +28,21 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
                     let mut app = build_app_with_providers([
                         (
                             ProviderId::new("offline-example"),
-                            DataProvider::offline_example(),
+                            Preset::Offline(Arc::new(DataProvider::offline_example())),
                         ),
                         (
                             ProviderId::new("provider-a"),
-                            esplora_provider("Anbieter A", first_url),
+                            Preset::Esplora {
+                                label: "Anbieter A".to_owned(),
+                                url: first_url.to_owned(),
+                            },
                         ),
                         (
                             ProviderId::new("provider-b"),
-                            esplora_provider("Anbieter B", second_url),
+                            Preset::Esplora {
+                                label: "Anbieter B".to_owned(),
+                                url: second_url.to_owned(),
+                            },
                         ),
                     ]);
                     select_provider(&mut app, DataProvider::OFFLINE_LABEL);

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use bitcoin_genealogy_explorer::esplora::HttpNetwork;
+use bitcoin_genealogy_explorer::esplora::{HttpNetwork, HttpRoute};
 use eframe::egui;
 
 mod data_provider;
@@ -11,8 +11,12 @@ mod preferences;
 use data_provider::ProviderCatalog;
 use desktop::{DisplayTimeZone, ExplorerApp};
 
+fn http_network(route: HttpRoute) -> std::io::Result<HttpNetwork> {
+    HttpNetwork::new(route, Duration::from_secs(15))
+}
+
 fn provider_catalog() -> ProviderCatalog {
-    ProviderCatalog::built_in(|route| HttpNetwork::new(route, Duration::from_secs(15)))
+    ProviderCatalog::built_in(http_network)
 }
 
 fn create_app(context: &egui::Context) -> ExplorerApp {

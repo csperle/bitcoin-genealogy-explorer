@@ -21,12 +21,16 @@ use crate::{
 
 type InputSourceFactory = dyn FnMut(ChainCutoff) -> io::Result<Box<dyn Source>> + Send;
 type NetworkFactory = fn(HttpRoute) -> io::Result<HttpNetwork>;
-#[cfg(test)]
-type TestCustomProviderFactory = dyn Fn(&str) -> io::Result<DataProvider>;
 
+const DEFAULT_PROVIDER_ID: &str = "blockstream";
 const BLOCKSTREAM_LABEL: &str = "Blockstream";
 const BLOCKSTREAM_URL: &str = "https://blockstream.info/api";
 pub(crate) const LAN_LABEL: &str = "Esplora im LAN";
+
+pub(crate) enum Preset {
+    Offline(Arc<DataProvider>),
+    Esplora { label: String, url: String },
+}
 
 /// Recovers provider state after a worker panic so later runs can retry.
 fn lock_source<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -36,58 +40,61 @@ fn lock_source<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub(crate) struct ProviderCatalog {
-    blockstream: ProviderId,
-    presets: Vec<(ProviderId, Arc<DataProvider>)>,
+    presets: Vec<(ProviderId, Preset)>,
     create_network: NetworkFactory,
-    #[cfg(test)]
-    create_test_custom: Option<Box<TestCustomProviderFactory>>,
 }
 
 impl ProviderCatalog {
     pub(crate) fn built_in(create_network: NetworkFactory) -> Self {
         Self {
-            blockstream: ProviderId::new("blockstream"),
-            presets: vec![(
-                ProviderId::new("offline-example"),
-                Arc::new(DataProvider::offline_example()),
-            )],
+            presets: vec![
+                (
+                    ProviderId::new(DEFAULT_PROVIDER_ID),
+                    Preset::Esplora {
+                        label: BLOCKSTREAM_LABEL.to_owned(),
+                        url: BLOCKSTREAM_URL.to_owned(),
+                    },
+                ),
+                (
+                    ProviderId::new("offline-example"),
+                    Preset::Offline(Arc::new(DataProvider::offline_example())),
+                ),
+            ],
             create_network,
-            #[cfg(test)]
-            create_test_custom: None,
         }
     }
 
     #[cfg(test)]
     pub(crate) fn new(
-        additional: impl IntoIterator<Item = (ProviderId, DataProvider)>,
-        create_custom: impl Fn(&str) -> io::Result<DataProvider> + 'static,
+        additional: impl IntoIterator<Item = (ProviderId, Preset)>,
+        create_network: NetworkFactory,
     ) -> Self {
-        let mut catalog = crate::provider_catalog();
-        catalog.presets = additional
-            .into_iter()
-            .map(|(id, provider)| (id, Arc::new(provider)))
-            .collect();
-        catalog.create_test_custom = Some(Box::new(create_custom));
+        let mut catalog = Self::built_in(create_network);
+        let default = ProviderId::new(DEFAULT_PROVIDER_ID);
+        catalog.presets.retain(|(id, _)| *id == default);
+        catalog.presets.extend(additional);
         catalog
     }
 
     pub(crate) fn default_selection(&self) -> ProviderSelection {
-        ProviderSelection::Preset(self.blockstream.clone())
+        ProviderSelection::Preset(ProviderId::new(DEFAULT_PROVIDER_ID))
     }
 
     pub(crate) fn presets(&self) -> impl Iterator<Item = ProviderPreset> + '_ {
-        std::iter::once(ProviderPreset {
-            id: self.blockstream.clone(),
-            label: BLOCKSTREAM_LABEL.to_owned(),
-            endpoint: Some(BLOCKSTREAM_URL.to_owned()),
-            offline: false,
+        self.presets.iter().map(|(id, preset)| match preset {
+            Preset::Offline(provider) => ProviderPreset {
+                id: id.clone(),
+                label: provider.label.clone(),
+                endpoint: None,
+                offline: true,
+            },
+            Preset::Esplora { label, url } => ProviderPreset {
+                id: id.clone(),
+                label: label.clone(),
+                endpoint: Some(url.clone()),
+                offline: false,
+            },
         })
-        .chain(self.presets.iter().map(|(id, provider)| ProviderPreset {
-            id: id.clone(),
-            label: provider.label.clone(),
-            endpoint: provider.online_endpoint.clone(),
-            offline: provider.online_endpoint.is_none(),
-        }))
     }
 
     pub(crate) fn network(&self, route: HttpRoute) -> Result<HttpNetwork, ProviderSelectionError> {
@@ -99,50 +106,56 @@ impl ProviderCatalog {
         settings: &ProviderSettings,
         network: Option<&HttpNetwork>,
     ) -> Result<Arc<DataProvider>, ProviderSelectionError> {
-        if let ProviderSelection::Preset(id) = &settings.selection
-            && *id != self.blockstream
-        {
-            return self
-                .presets
-                .iter()
-                .find(|(preset, _)| preset == id)
-                .filter(|(_, provider)| match provider.online_endpoint() {
-                    None => network.is_none(),
-                    Some(_) => matches!(network.map(HttpNetwork::route), Some(HttpRoute::Direct)),
-                })
-                .map(|(_, provider)| Arc::clone(provider))
-                .ok_or(ProviderSelectionError::Unavailable);
-        }
-
-        #[cfg(test)]
-        if matches!(network.map(HttpNetwork::route), Some(HttpRoute::Direct))
-            && settings.selection == ProviderSelection::CustomEsplora
-            && let Some(create_custom) = &self.create_test_custom
-        {
-            return create_custom(&settings.custom_esplora_url)
-                .map(Arc::new)
-                .map_err(|error| match error.kind() {
-                    io::ErrorKind::InvalidInput => ProviderSelectionError::InvalidCustomUrl,
-                    _ => ProviderSelectionError::Unavailable,
-                });
-        }
-
-        let network = network.ok_or(ProviderSelectionError::Unavailable)?;
-        let custom = settings.selection == ProviderSelection::CustomEsplora;
-        let route = network.route();
-        let (label, api) = match (route, custom) {
-            (HttpRoute::Lan(endpoint), true)
-                if LanApiEndpoint::parse(&settings.custom_esplora_url)
-                    .as_ref()
-                    .ok()
-                    == Some(endpoint) =>
-            {
-                (LAN_LABEL, endpoint.as_str())
+        match &settings.selection {
+            ProviderSelection::Preset(id) => {
+                let (_, preset) = self
+                    .presets
+                    .iter()
+                    .find(|(preset_id, _)| preset_id == id)
+                    .ok_or(ProviderSelectionError::Unavailable)?;
+                match preset {
+                    Preset::Offline(provider) => {
+                        if network.is_some() {
+                            return Err(ProviderSelectionError::Unavailable);
+                        }
+                        Ok(Arc::clone(provider))
+                    }
+                    Preset::Esplora { label, url } => {
+                        let network = network.ok_or(ProviderSelectionError::Unavailable)?;
+                        if matches!(network.route(), HttpRoute::Lan(_)) {
+                            return Err(ProviderSelectionError::Unavailable);
+                        }
+                        self.esplora_provider(network, label, url)
+                    }
+                }
             }
-            (HttpRoute::Lan(_), _) => return Err(ProviderSelectionError::Unavailable),
-            (_, true) => (CUSTOM_ESPLORA_LABEL, settings.custom_esplora_url.trim()),
-            (_, false) => (BLOCKSTREAM_LABEL, BLOCKSTREAM_URL),
-        };
+            ProviderSelection::CustomEsplora => {
+                let network = network.ok_or(ProviderSelectionError::Unavailable)?;
+                let route = network.route();
+                let (label, api) = match route {
+                    HttpRoute::Lan(endpoint)
+                        if LanApiEndpoint::parse(&settings.custom_esplora_url)
+                            .as_ref()
+                            .ok()
+                            == Some(endpoint) =>
+                    {
+                        (LAN_LABEL, endpoint.as_str())
+                    }
+                    HttpRoute::Lan(_) => return Err(ProviderSelectionError::Unavailable),
+                    _ => (CUSTOM_ESPLORA_LABEL, settings.custom_esplora_url.trim()),
+                };
+                self.esplora_provider(network, label, api)
+            }
+        }
+    }
+
+    fn esplora_provider(
+        &self,
+        network: &HttpNetwork,
+        label: &str,
+        api: &str,
+    ) -> Result<Arc<DataProvider>, ProviderSelectionError> {
+        let route = network.route();
         let transport = network.esplora(api).map_err(|error| match error.kind() {
             io::ErrorKind::InvalidInput => match route {
                 HttpRoute::Tor(_) => ProviderSelectionError::InternalTorApi,
@@ -170,12 +183,6 @@ impl DataProvider {
             Ok(Box::new(ExampleSource::default()))
         })
         .with_example_address(example::ADDRESS)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn custom_esplora(endpoint: &str) -> io::Result<Self> {
-        HttpTransport::new(endpoint.trim(), std::time::Duration::from_secs(15))
-            .map(|transport| Self::esplora(CUSTOM_ESPLORA_LABEL, transport))
     }
 
     pub(crate) fn take_unreachable_proxy(&self) -> Option<TorSocksEndpoint> {
@@ -241,5 +248,46 @@ impl DataProvider {
         );
         provider.http = Some(transport);
         provider
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_additional_esplora_preset_on_direct_and_tor_routes() {
+        let catalog = ProviderCatalog::new(
+            [(
+                ProviderId::new("second"),
+                Preset::Esplora {
+                    label: "Second".to_owned(),
+                    url: "https://second.example/api".to_owned(),
+                },
+            )],
+            crate::http_network,
+        );
+        let settings = ProviderSettings {
+            selection: ProviderSelection::Preset(ProviderId::new("second")),
+            custom_esplora_url: String::new(),
+        };
+        for route in [
+            HttpRoute::Direct,
+            HttpRoute::Tor(TorSocksEndpoint::new("127.0.0.1".parse().unwrap(), 9050).unwrap()),
+        ] {
+            let network = catalog.network(route).unwrap();
+            let provider = catalog.resolve(&settings, Some(&network)).unwrap();
+            assert_eq!(provider.label(), "Second");
+            assert_eq!(
+                provider.online_endpoint(),
+                Some("https://second.example/api")
+            );
+        }
+        let lan = HttpRoute::Lan(LanApiEndpoint::parse("http://192.168.1.20/api").unwrap());
+        let network = catalog.network(lan).unwrap();
+        assert!(matches!(
+            catalog.resolve(&settings, Some(&network)),
+            Err(ProviderSelectionError::Unavailable)
+        ));
     }
 }

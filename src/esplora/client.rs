@@ -82,10 +82,6 @@ impl<'a, T: Transport> Client<'a, T> {
         response.map_err(transport_status)
     }
 
-    pub(super) fn batch_size(&self) -> usize {
-        self.transport.batch_size().max(1)
-    }
-
     pub(super) fn get_many(
         &mut self,
         paths: &[String],

@@ -14,7 +14,6 @@ use std::{
     net::{IpAddr, SocketAddr, TcpListener, TcpStream},
 };
 
-use bitcoin_genealogy_explorer::esplora::{Esplora, EsploraInputSource, HttpTransport};
 use fixtures::*;
 
 use super::super::{browser as browser_ui, privacy_notice, settings as settings_ui};
@@ -85,11 +84,18 @@ fn confirm_custom_url(
     finish_history(app);
 }
 
-fn esplora_app(base_url: &str) -> Harness<'static, ExplorerApp> {
-    let mut app = build_app_with_providers([(
+fn esplora_preset(label: &str, base_url: &str) -> (ProviderId, Preset) {
+    (
         ProviderId::new("esplora-fixture"),
-        esplora_provider("Esplora", base_url),
-    )]);
+        Preset::Esplora {
+            label: label.to_owned(),
+            url: base_url.to_owned(),
+        },
+    )
+}
+
+fn esplora_app(base_url: &str) -> Harness<'static, ExplorerApp> {
+    let mut app = build_app_with_providers([esplora_preset("Esplora", base_url)]);
     select_provider(&mut app, "Esplora");
     app.get_by_role_and_label(Role::TextInput, "Mainnet-Adresse")
         .click();
@@ -97,16 +103,6 @@ fn esplora_app(base_url: &str) -> Harness<'static, ExplorerApp> {
     app.event(egui::Event::Text(example::ADDRESS.to_owned()));
     app.run();
     app
-}
-
-fn esplora_provider(label: &str, base_url: &str) -> DataProvider {
-    let base_url = base_url.to_owned();
-    let timeout = 3 * server::WAIT;
-    let history = Esplora::new(HttpTransport::new(&base_url, timeout).unwrap());
-    DataProvider::new(label, Some(base_url.clone()), history, move |cutoff| {
-        let transport = HttpTransport::new(&base_url, timeout)?;
-        Ok(Box::new(EsploraInputSource::new(transport, cutoff)))
-    })
 }
 
 fn load_history(app: &mut Harness<'_, ExplorerApp>) {

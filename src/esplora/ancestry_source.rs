@@ -35,6 +35,12 @@ struct SpendingTransaction {
     inputs: Vec<OutPoint>,
 }
 
+#[derive(Default)]
+struct ResolutionState {
+    patterns: HashMap<HistoricalTransaction, Option<Arc<TransactionPattern>>>,
+    prefetched: HashMap<Hash, ReadResult<Transaction>>,
+}
+
 impl<T: Transport> EsploraInputSource<T> {
     pub fn new(transport: T, cutoff: ChainCutoff) -> Self {
         Self {
@@ -82,6 +88,193 @@ impl<T: Transport> EsploraInputSource<T> {
         }
         self.spending.as_ref().ok_or(OpenReason::Unavailable)
     }
+
+    fn cached_output(
+        &self,
+        spending: TransactionIdentity,
+        previous: OutPoint,
+    ) -> Option<Result<Output, OpenReason>> {
+        self.resolved_outputs.get(&previous).map(|output| {
+            if output.id.transaction.precedes(
+                output.block_height,
+                spending.occurrence,
+                spending.block_height,
+            ) {
+                Ok(output.clone())
+            } else {
+                Err(OpenReason::Inconsistent)
+            }
+        })
+    }
+
+    fn cache_output(&mut self, previous: OutPoint, output: Output) {
+        if self.resolved_order.len() == RESOLVED_OUTPUT_CACHE_CAPACITY
+            && let Some(oldest) = self.resolved_order.pop_front()
+        {
+            self.resolved_outputs.remove(&oldest);
+        }
+        self.resolved_order.push_back(previous);
+        self.resolved_outputs.insert(previous, output);
+    }
+
+    fn plan_predecessor_batch(
+        &self,
+        inputs: &[(usize, OutPoint)],
+        offset: usize,
+        previous: OutPoint,
+        block_hash: Hash,
+        prefetched: &HashMap<Hash, ReadResult<Transaction>>,
+    ) -> (Vec<(usize, Hash)>, Vec<String>) {
+        let checked = &self.spending.as_ref().expect("checked spender").inputs;
+        let batch_size = self.transport.batch_size().max(1);
+        let mut next_inputs = Vec::<(usize, Hash)>::new();
+        for &(next_index, next) in inputs[offset + 1..]
+            .iter()
+            .take(batch_size.saturating_sub(1))
+        {
+            if checked.get(next_index) == Some(&next)
+                && next.txid != previous.txid
+                && !self.resolved_outputs.contains_key(&next)
+                && !prefetched.contains_key(&next.txid)
+                && !next_inputs.iter().any(|&(_, txid)| txid == next.txid)
+            {
+                next_inputs.push((next_index, next.txid));
+            }
+        }
+        let paths = std::iter::once(positions_path(block_hash))
+            .chain(next_inputs.iter().map(|&(_, txid)| transaction_path(txid)))
+            .collect();
+        (next_inputs, paths)
+    }
+
+    fn resolve_input(
+        &mut self,
+        spending: TransactionIdentity,
+        inputs: &[(usize, OutPoint)],
+        offset: usize,
+        state: &mut ResolutionState,
+        cancelled: &AtomicBool,
+        report: &mut dyn FnMut(InputResolution),
+    ) -> Result<(), OpenReason> {
+        let (input_index, previous) = inputs[offset];
+        let spender = self.spending_transaction(spending, cancelled, &mut |phase| {
+            report(InputResolution::Fetch(phase));
+        })?;
+        if spender.inputs.get(input_index) != Some(&previous) {
+            return Err(OpenReason::Inconsistent);
+        }
+        let publish = |result| InputResolution::Finished {
+            input_index,
+            result,
+        };
+        if let Some(result) = self.cached_output(spending, previous) {
+            report(publish(result));
+            return Ok(());
+        }
+
+        let candidate = match state.prefetched.remove(&previous.txid) {
+            Some(result) => result,
+            None => {
+                report(InputResolution::Fetch(FetchPhase::PredecessorTransaction));
+                Client::new(&mut self.transport, cancelled).transaction(previous.txid)
+            }
+        }
+        .map_err(open_reason)?;
+        let (height, block_hash) = block_at_cutoff(&candidate, self.cutoff)?;
+        candidate.check_shape().map_err(open_reason)?;
+        let mut make_output = |positions: &HashMap<Hash, u32>| {
+            predecessor_output(
+                &candidate,
+                positions,
+                previous,
+                height,
+                block_hash,
+                spending,
+                &mut state.patterns,
+            )
+        };
+
+        let cached_result = self
+            .block_positions
+            .as_ref()
+            .filter(|(block, _)| *block == block_hash)
+            .map(|(_, positions)| {
+                let positions_valid =
+                    checked_block_position(&candidate, positions, previous.txid).is_ok();
+                (positions_valid, make_output(positions))
+            });
+        if let Some((positions_valid, result)) = cached_result {
+            match result {
+                Ok(output) => {
+                    report(publish(Ok(output.clone())));
+                    self.cache_output(previous, output);
+                }
+                Err(reason) => {
+                    if !positions_valid {
+                        self.block_positions = None;
+                    }
+                    report(publish(Err(reason)));
+                }
+            }
+            return Ok(());
+        }
+
+        report(InputResolution::Fetch(FetchPhase::PredecessorBlockPosition));
+        let (next_inputs, paths) =
+            self.plan_predecessor_batch(inputs, offset, previous, block_hash, &state.prefetched);
+        let mut client = Client::new(&mut self.transport, cancelled);
+        let mut responses = 0;
+        let mut fetched_positions = None;
+        let mut completed_output = None;
+        let batch = client.get_many(&paths, |body| {
+            if responses == 0 {
+                let result = body
+                    .and_then(|body| parse_positions(&body))
+                    .map_err(open_reason)
+                    .and_then(|positions| {
+                        let positions_valid =
+                            checked_block_position(&candidate, &positions, previous.txid).is_ok();
+                        let output = make_output(&positions);
+                        if positions_valid {
+                            fetched_positions = Some(positions);
+                        }
+                        if let Ok(output) = &output {
+                            completed_output = Some(output.clone());
+                        }
+                        output
+                    });
+                report(publish(result));
+                if !next_inputs.is_empty() {
+                    report(InputResolution::Fetch(FetchPhase::PredecessorTransaction));
+                }
+            } else {
+                let (_, txid) = next_inputs[responses - 1];
+                state
+                    .prefetched
+                    .insert(txid, body.and_then(|body| parse_transaction(txid, &body)));
+            }
+            responses += 1;
+            true
+        });
+        if let Some(positions) = fetched_positions {
+            self.block_positions = Some((block_hash, positions));
+        }
+        if responses == 0 {
+            batch.map_err(open_reason)?;
+        } else if cancelled.load(Ordering::Relaxed)
+            && let Some(&(next_index, _)) = next_inputs.get(responses - 1)
+            && Some(next_index) == inputs.get(offset + 1).map(|&(index, _)| index)
+        {
+            report(InputResolution::Finished {
+                input_index: next_index,
+                result: Err(OpenReason::Pending),
+            });
+        }
+        if let Some(output) = completed_output {
+            self.cache_output(previous, output);
+        }
+        Ok(())
+    }
 }
 
 impl<T: Transport> Source for EsploraInputSource<T> {
@@ -123,137 +316,15 @@ impl<T: Transport> Source for EsploraInputSource<T> {
         cancelled: &AtomicBool,
         report: &mut dyn FnMut(InputResolution),
     ) {
-        let mut patterns = HashMap::new();
-        let mut prefetched = HashMap::<Hash, ReadResult<Transaction>>::new();
-        for (offset, &(input_index, previous)) in inputs.iter().enumerate() {
+        let mut state = ResolutionState::default();
+        for (offset, &(input_index, _)) in inputs.iter().enumerate() {
             if cancelled.load(Ordering::Relaxed) {
                 break;
             }
             // Publish the current result as soon as its position is known, even
             // while transactions for following inputs are still being fetched.
-            let outcome = (|| -> Result<(), OpenReason> {
-                let spender = self.spending_transaction(spending, cancelled, &mut |phase| {
-                    report(InputResolution::Fetch(phase));
-                })?;
-                if spender.inputs.get(input_index) != Some(&previous) {
-                    return Err(OpenReason::Inconsistent);
-                }
-                let publish = |result| InputResolution::Finished {
-                    input_index,
-                    result,
-                };
-                if let Some(output) = self.resolved_outputs.get(&previous) {
-                    let result = if output.id.transaction.precedes(
-                        output.block_height,
-                        spending.occurrence,
-                        spending.block_height,
-                    ) {
-                        Ok(output.clone())
-                    } else {
-                        Err(OpenReason::Inconsistent)
-                    };
-                    report(publish(result));
-                    return Ok(());
-                }
-
-                let mut client = Client::new(&mut self.transport, cancelled);
-                let candidate = match prefetched.remove(&previous.txid) {
-                    Some(result) => result,
-                    None => {
-                        report(InputResolution::Fetch(FetchPhase::PredecessorTransaction));
-                        client.transaction(previous.txid)
-                    }
-                }
-                .map_err(open_reason)?;
-                let (height, block_hash) = block_at_cutoff(&candidate, self.cutoff)?;
-                candidate.check_shape().map_err(open_reason)?;
-                let mut make_output = |positions: &HashMap<Hash, u32>| {
-                    predecessor_output(
-                        &candidate,
-                        positions,
-                        previous,
-                        height,
-                        block_hash,
-                        spending,
-                        &mut patterns,
-                    )
-                };
-
-                let mut completed = None;
-                if let Some((_, positions)) = self
-                    .block_positions
-                    .take()
-                    .filter(|(block, _)| *block == block_hash)
-                {
-                    let output = make_output(&positions)?;
-                    completed = Some((positions, output.clone()));
-                    report(publish(Ok(output)));
-                } else {
-                    report(InputResolution::Fetch(FetchPhase::PredecessorBlockPosition));
-                    let checked = &self.spending.as_ref().expect("checked spender").inputs;
-                    let mut next_inputs = Vec::<(usize, Hash)>::new();
-                    for &(next_index, next) in
-                        inputs[offset + 1..].iter().take(client.batch_size() - 1)
-                    {
-                        if checked.get(next_index) == Some(&next)
-                            && next.txid != previous.txid
-                            && !self.resolved_outputs.contains_key(&next)
-                            && !prefetched.contains_key(&next.txid)
-                            && !next_inputs.iter().any(|&(_, txid)| txid == next.txid)
-                        {
-                            next_inputs.push((next_index, next.txid));
-                        }
-                    }
-                    let paths: Vec<_> = std::iter::once(positions_path(block_hash))
-                        .chain(next_inputs.iter().map(|&(_, txid)| transaction_path(txid)))
-                        .collect();
-                    let mut responses = 0;
-                    let batch = client.get_many(&paths, |body| {
-                        if responses == 0 {
-                            let result = body
-                                .and_then(|body| parse_positions(&body))
-                                .map_err(open_reason)
-                                .and_then(|positions| {
-                                    let output = make_output(&positions)?;
-                                    completed = Some((positions, output.clone()));
-                                    Ok(output)
-                                });
-                            report(publish(result));
-                            if !next_inputs.is_empty() {
-                                report(InputResolution::Fetch(FetchPhase::PredecessorTransaction));
-                            }
-                        } else {
-                            let (_, txid) = next_inputs[responses - 1];
-                            prefetched
-                                .insert(txid, body.and_then(|body| parse_transaction(txid, &body)));
-                        }
-                        responses += 1;
-                        true
-                    });
-                    if responses == 0 {
-                        batch.map_err(open_reason)?;
-                    } else if cancelled.load(Ordering::Relaxed)
-                        && let Some(&(next_index, _)) = next_inputs.get(responses - 1)
-                        && Some(next_index) == inputs.get(offset + 1).map(|&(index, _)| index)
-                    {
-                        report(InputResolution::Finished {
-                            input_index: next_index,
-                            result: Err(OpenReason::Pending),
-                        });
-                    }
-                }
-                if let Some((positions, output)) = completed {
-                    self.block_positions = Some((block_hash, positions));
-                    if self.resolved_order.len() == RESOLVED_OUTPUT_CACHE_CAPACITY
-                        && let Some(oldest) = self.resolved_order.pop_front()
-                    {
-                        self.resolved_outputs.remove(&oldest);
-                    }
-                    self.resolved_order.push_back(previous);
-                    self.resolved_outputs.insert(previous, output);
-                }
-                Ok(())
-            })();
+            let outcome =
+                self.resolve_input(spending, inputs, offset, &mut state, cancelled, report);
             if let Err(reason) = outcome {
                 report(InputResolution::Finished {
                     input_index,
@@ -262,6 +333,19 @@ impl<T: Transport> Source for EsploraInputSource<T> {
             }
         }
     }
+}
+
+fn checked_block_position(
+    candidate: &Transaction,
+    positions: &HashMap<Hash, u32>,
+    txid: Hash,
+) -> Result<(u32, bool), OpenReason> {
+    let &position = positions.get(&txid).ok_or(OpenReason::Inconsistent)?;
+    let coinbase = candidate.is_coinbase();
+    if coinbase != (position == 0) {
+        return Err(OpenReason::Inconsistent);
+    }
+    Ok((position, coinbase))
 }
 
 fn predecessor_output(
@@ -273,13 +357,7 @@ fn predecessor_output(
     spending: TransactionIdentity,
     patterns: &mut HashMap<HistoricalTransaction, Option<Arc<TransactionPattern>>>,
 ) -> Result<Output, OpenReason> {
-    let &position = positions
-        .get(&previous.txid)
-        .ok_or(OpenReason::Inconsistent)?;
-    let coinbase = candidate.is_coinbase();
-    if coinbase != (position == 0) {
-        return Err(OpenReason::Inconsistent);
-    }
+    let (position, coinbase) = checked_block_position(candidate, positions, previous.txid)?;
     // Mainnet BIP30 repeats and the two occurrences they overwrote. A TXID lookup
     // returning either occurrence does not establish which output this input spent.
     if crate::output::has_ambiguous_mainnet_txid(coinbase, height) {
