@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 set -eu
 cd "$(dirname "$0")/.."
-mkdir -p target
-logs=$(mktemp -d target/verify.XXXXXXXX)
+source scripts/lib.sh
+export CARGO_TERM_COLOR=never
+locked=()
+fmt=(fmt --all)
+case "${1:-}" in
+    --check) locked=(--locked); fmt+=(-- --check) ;;
+    "") ;;
+    *) echo "Usage: $0 [--check]" >&2; exit 2 ;;
+esac
+logs=$(new_run_dir verify)
 echo "Logs $logs"
 check() {
     local name=$1
@@ -11,19 +19,14 @@ check() {
         echo "PASS $name"
     else
         echo "FAIL $name" >&2
-        tail -60 "$logs/$name.log" >&2
+        show_failures "$logs/$name.log"
+        [[ $name != test ]] || test_summary "$logs/test.log" || true
         exit 1
     fi
 }
-locked=()
-case "${1:-}" in
-    --check) locked=(--locked); check fmt fmt --all -- --check ;;
-    "") check fmt fmt --all ;;
-    *) echo "Usage: $0 [--check]" >&2; exit 2 ;;
-esac
-check check check --workspace "${locked[@]}" --all-targets
+check fmt "${fmt[@]}"
+# Clippy also reports all diagnostics of cargo check.
 check clippy clippy --workspace "${locked[@]}" --all-targets -- -D warnings
-check test test --workspace "${locked[@]}"
-awk '/^test result: ok[.]/ { passed += $4; ignored += $8; filtered += $12 }
-     END { printf "Tests: %d passed, %d ignored, %d filtered out\n", passed, ignored, filtered }' "$logs/test.log"
+check test test --workspace "${locked[@]}" --no-fail-fast
+test_summary "$logs/test.log"
 check build build --workspace "${locked[@]}"
