@@ -6,6 +6,7 @@ import difflib
 import fnmatch
 import json
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -113,12 +114,36 @@ def final_effect(rules: list[dict[str, str]], action: str, resource: str) -> str
     return effect
 
 
-def check_opencode_metadata(path: Path, front: str) -> None:
+def model_catalog() -> dict[str, set[str]] | None:
+    """Maps provider/model to its variants, or returns None without a usable OpenCode CLI."""
+    try:
+        result = subprocess.run(
+            ["opencode", "api", "get", "/api/model"], capture_output=True, text=True, timeout=30, check=True
+        )
+        return {
+            f"{model['providerID']}/{model['id']}": {variant["id"] for variant in model.get("variants", [])}
+            for model in json.loads(result.stdout)["data"]
+        } or None
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return None
+
+
+def check_model(path: Path, selector: str, catalog: dict[str, set[str]]) -> None:
+    model, _, variant = selector.partition("#")
+    if model not in catalog:
+        fail(f"{path}: model {model!r} is not available")
+    elif variant and variant not in catalog[model]:
+        fail(f"{path}: {model} has no variant {variant!r}, available: {', '.join(sorted(catalog[model])) or 'none'}")
+
+
+def check_opencode_metadata(path: Path, front: str, catalog: dict[str, set[str]] | None) -> None:
     if opencode_scalar(front, "mode") != "subagent":
         fail(f"{path}: mode must be subagent")
     model = opencode_scalar(front, "model") or ""
     if not MODEL.fullmatch(model):
         fail(f"{path}: model must use provider/model[#variant], got {model!r}")
+    elif catalog is not None:
+        check_model(path, model, catalog)
     rules = permission_rules(front)
     if not rules:
         fail(f"{path}: missing permissions")
@@ -141,9 +166,12 @@ if not codex | opencode:
     sys.exit("FAIL no agents found")
 for path in sorted(CODEX.glob("*.toml")):
     codex_role(path)
+catalog = model_catalog()
+if catalog is None:
+    print("SKIP model availability: OpenCode catalog unavailable", file=sys.stderr)
 for path in sorted(OPENCODE.glob("*.md")):
     front, _ = opencode_front(path)
-    check_opencode_metadata(path, front)
+    check_opencode_metadata(path, front, catalog)
 
 linked = set(ROLE_LINK.findall(AGENTS.read_text(encoding="utf-8")))
 for name in sorted(linked):
@@ -169,5 +197,5 @@ for name in sorted(codex | opencode):
         print("\n".join(diff), file=sys.stderr)
 if failures or failed:
     sys.exit(1)
-print(f"OK {len(codex)} agents")
+print(f"OK {len(codex)} agents" + (" (models not checked)" if catalog is None else ""))
 PY

@@ -1,7 +1,7 @@
 ---
 description: "Ermittelt Anforderungen, Abnahmekriterien, Abhängigkeiten und offene Fragen für eine Produktänderung."
 mode: subagent
-model: "opencode/gemini-3.8-flash#low"
+model: "opencode/claude-haiku-5-5#low"
 permissions:
   - action: "edit"
     resource: "*"

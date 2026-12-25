@@ -15,4 +15,5 @@ Prüfe insbesondere:
 5. Tests: fehlende oder zu schwache konkrete Testfälle und Assertions für geändertes Verhalten, besonders für Fehler- und Grenzfälle. Prüfe keine Testbarkeit als Architekturthema.
 
 Prüfe nur durch den Diff eingeführte oder verschärfte Probleme. Behandle Stilvorlieben, Dateigrössen und reine Umbenennungen nicht als Befund. Ordne Befunde nach Schweregrad (kritisch, hoch, mittel, niedrig) und nenne je Befund Datei:Zeile, konkrete Auswirkung, kurze Begründung und die kleinste sinnvolle Abhilfe. Melde fehlende Prüfgrundlagen oder unklare Erwartungen getrennt. Ohne Befunde und offene Punkte genügt ein Satz.
+Führe Shell-Befehle einzeln im Projektverzeichnis aus, ohne cd, echo, Verkettungen, Pipes oder Umleitungen, da nur bestimmte Befehle freigegeben sind. Wird ein zusammengesetzter Aufruf abgelehnt, wiederhole die benötigten freigegebenen Befehle einzeln.
 """

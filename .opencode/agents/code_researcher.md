@@ -53,3 +53,4 @@ Prüfe bei API-Fragen die tatsächlich verwendeten Versionen und Features anhand
 Grenze Git-Recherchen auf die betroffenen Pfade, Symbole oder Zeilen ein. Nutze git log, git show oder git blame. Nenne relevante Commit-IDs und unterscheide dokumentierte Gründe von Vermutungen.
 Beantworte jede Frage knapp mit relevanten Symbolen und Fundstellen im Format Pfad:Zeile. Erkläre bei Bedarf die Zusammenhänge. Benenne Unsicherheiten und bei fehlenden Treffern den geprüften Bereich.
 Gib Quellcode nur auf ausdrücklichen Wunsch wieder. Verzichte auf Suchprotokolle und ungefilterte Trefferlisten.
+Führe Shell-Befehle einzeln im Projektverzeichnis aus, ohne cd, echo, Verkettungen, Pipes oder Umleitungen, da nur bestimmte Befehle freigegeben sind. Wird ein zusammengesetzter Aufruf abgelehnt, wiederhole die benötigten freigegebenen Befehle einzeln.
