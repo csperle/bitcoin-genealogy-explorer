@@ -43,7 +43,6 @@ Berichte abschliessend kurz über Ergebnis, Prüfungen, relevante Entscheidungen
 
 - Der Hauptagent verantwortet Planung, Architektur, Schnittstellen, Integration und Abschluss. Er implementiert Funktionen und Fehlerkorrekturen selbst. Die einzige Ausnahme für delegierte Änderungen am Produktcode sind [mechanische Refactorings](#mechanische-refactorings).
 - Starte die folgenden Rollen mit eigenem Kontext ohne Gesprächshistorie (in Codex `fork_turns="none"`). Bündle verwandte Fragen, nutze denselben Agenten für passende Folgeaufträge und bearbeite unabhängige Aufgaben möglichst parallel. Übergib nur den nötigen Kontext.
-- Die Rollendefinitionen liegen gleichlautend in [.codex/agents](.codex/agents) für Codex und [.opencode/agents](.opencode/agents) für OpenCode. Verweise in diesem Dokument nennen die Codex-Dateien; Rollenname sowie Werkzeugrechte und Modellwahl ergeben sich aus der Rollendatei des verwendeten Harness. Übergib keine abweichende Modellvorgabe.
 - Für Übergaben und Reviews schreibt [scripts/review-diff.sh](scripts/review-diff.sh) den vollständigen Diff zur optional angegebenen Basis (Standard `HEAD`) einschliesslich unversionierter, nicht ignorierter Dateien nach `target/review.patch` und gibt eine Statistik samt Liste der unversionierten Dateien aus.
 - Verwende beim Start eines Subagenten den vollständigen Rollennamen; in Codex als `task_name`, etwa `test_runner`. Wenn du dieselbe Rolle im selben Kontext mehrfach startest, ergänze bei Bedarf ein eindeutiges Suffix, etwa `test_runner_2`.
 - Pflege Beschreibung und Anweisungen jeder Rolle in [.codex/agents](.codex/agents) und [.opencode/agents](.opencode/agents) gleichlautend und prüfe Metadaten, Rollenverweise und Prompts mit [scripts/check-agents.sh](scripts/check-agents.sh).
@@ -57,8 +56,8 @@ Berichte abschliessend kurz über Ergebnis, Prüfungen, relevante Entscheidungen
 
 ### Code-Review
 
-- Beauftrage bei Änderungen an Produktcode den [code_reviewer](.codex/agents/code_reviewer.toml) mit Ziel, Diff-Basis, betroffenen Pfaden und relevanten Kriterien. Er prüft Korrektheit, Regressionen, Randfälle, Sicherheitsrisiken und Testlücken unabhängig vom Hauptagenten.
-- Übernimm belegte Befunde oder begründe, warum du ihnen nicht folgst. Bei grösseren Änderungen ergänzt das [Architekturreview](#architekturreview) diese Prüfung, ersetzt sie aber nicht.
+- Beauftrage bei Änderungen an Produktcode den [code_reviewer](.codex/agents/code_reviewer.toml) mit Ziel, Diff-Basis, betroffenen Pfaden und relevanten Kriterien. Er prüft konkrete Verhaltensfehler, Regressionen, Randfälle, Sicherheitsrisiken und Testlücken.
+- Übernimm belegte Befunde oder begründe, warum du ihnen nicht folgst. Bei grösseren Änderungen kommt das [Architekturreview](#architekturreview) hinzu; es prüft strukturelle Fragen und ersetzt das Code-Review nicht.
 
 ### Mechanische Refactorings
 
