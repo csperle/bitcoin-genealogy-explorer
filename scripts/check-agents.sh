@@ -144,6 +144,9 @@ def check_opencode_metadata(path: Path, front: str, catalog: dict[str, set[str]]
         fail(f"{path}: model must use provider/model[#variant], got {model!r}")
     elif catalog is not None:
         check_model(path, model, catalog)
+    steps = opencode_scalar(front, "steps")
+    if steps is not None and not re.fullmatch(r"[1-9][0-9]*", steps):
+        fail(f"{path}: steps must be a positive integer, got {steps!r}")
     rules = permission_rules(front)
     if not rules:
         fail(f"{path}: missing permissions")

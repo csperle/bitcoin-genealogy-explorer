@@ -3,9 +3,11 @@ set -eu
 cd "$(dirname "$0")/.."
 usage() {
     cat >&2 <<EOF
-Usage: $0 ACTION...
+Usage: $0 [--norm] ACTION...
 Runs actions in order and waits for a stable window after each input.
-Starts the app unless called via gui-start.sh. Coordinates are window pixels.
+Starts a fresh app unless called via gui-start.sh. Reports inputs without visible effect.
+Coordinates are window pixels. With --norm, coordinates and crops range from
+0 to 1000 relative to the current window width and height; resize stays in pixels.
   click X Y | double X Y | right X Y | move X Y
   drag X1 Y1 X2 Y2
   scroll X Y STEPS          positive scrolls down, negative up
@@ -29,6 +31,14 @@ is_int() {
     done
 }
 
+is_norm() {
+    local value
+    ((norm)) || return 0
+    for value in "$@"; do
+        ((value >= 0 && value <= 1000)) || { echo "Outside 0-1000 with --norm: $value" >&2; exit 2; }
+    done
+}
+
 # Walks through all actions; validates only when run=0.
 process() {
     local run=$1 action count
@@ -45,6 +55,10 @@ process() {
         esac
         need "$count" $# "$action"
         ((count == 1)) || is_int "${@:1:count}"
+        case $action in
+            click|double|right|move|scroll) is_norm "${@:1:2}" ;;
+            drag) is_norm "${@:1:4}" ;;
+        esac
         ((run == 0)) || perform "$action" "${@:1:count}"
         shift "$count"
     done
@@ -67,13 +81,41 @@ settle() {
     echo "Window still changing after $1" >&2
 }
 
+window_size() {
+    local geometry
+    geometry=$(xdotool getwindowgeometry --shell "$GUI_WINDOW")
+    width=$(sed -n 's/^WIDTH=//p' <<<"$geometry")
+    height=$(sed -n 's/^HEIGHT=//p' <<<"$geometry")
+}
+
 pointer() {
-    xdotool mousemove --window "$GUI_WINDOW" "$@"
+    local x=$1 y=$2 width height
+    shift 2
+    if ((norm)); then
+        window_size
+        x=$((x * (width - 1) / 1000))
+        y=$((y * (height - 1) / 1000))
+    fi
+    xdotool mousemove --window "$GUI_WINDOW" "$x" "$y" "$@"
+}
+
+crop() {
+    local width height
+    if ((norm)) && [[ $1 =~ ^([0-9]+)x([0-9]+)\+([0-9]+)\+([0-9]+)$ ]]; then
+        window_size
+        echo "$((10#${BASH_REMATCH[1]} * width / 1000))x$((10#${BASH_REMATCH[2]} * height / 1000))+$((10#${BASH_REMATCH[3]} * width / 1000))+$((10#${BASH_REMATCH[4]} * height / 1000))"
+    else
+        echo "$1"
+    fi
 }
 
 perform() {
-    local action=$1 button
+    local action=$1 button before input="$*"
     shift
+    case $action in
+        move|resize|wait|shot) before= ;;
+        *) before=$(frame) ;;
+    esac
     case $action in
         click) pointer "$1" "$2" click 1 ;;
         double) pointer "$1" "$2" click --repeat 2 --delay 80 1 ;;
@@ -101,7 +143,7 @@ perform() {
         wait) sleep "$1"; return ;;
         shot)
             if [[ $1 == *:* ]]; then
-                scripts/screenshot.sh "${1%%:*}" "${1#*:}"
+                scripts/screenshot.sh "${1%%:*}" "$(crop "${1#*:}")"
             else
                 scripts/screenshot.sh "$1"
             fi
@@ -109,11 +151,18 @@ perform() {
             ;;
     esac
     settle "$action"
+    [[ -z $before || $(frame) != "$before" ]] || echo "No visible change after: $input"
 }
 
+norm=0
+if [[ ${1:-} == --norm ]]; then
+    norm=1
+    shift
+fi
 (($#)) || usage
 process 0 "$@"
 if [[ -z ${GUI_WINDOW:-} ]]; then
+    ((norm == 0)) || set -- --norm "$@"
     exec scripts/gui-start.sh scripts/gui-do.sh "$@"
 fi
 process 1 "$@"

@@ -109,7 +109,7 @@ Priorisiere bestätigte [Architekturbefunde](.codex/agents/architecture_reviewer
 ## GUI-Tests
 
 - Prüfe Verhalten, Eingaben, Zustände, Texte und messbare Geometrie bevorzugt mit `egui_kittest`. Starte bei UI-Änderungen zusätzlich die echte App und prüfe die betroffenen Abläufe einschliesslich der Darstellung.
-- [scripts/gui-smoke-test.sh](scripts/gui-smoke-test.sh) öffnet die Einstellungen und verkleinert das Fenster. Für weitere Abläufe startet [scripts/gui-do.sh](scripts/gui-do.sh) die App, führt Eingaben nacheinander aus, wartet jeweils auf ein ruhiges Bild und erstellt Screenshots. Ein Aufruf ohne Argumente listet die Aktionen auf. Verzögerte Anzeigen wie Tooltips benötigen zusätzlich `wait`.
+- [scripts/gui-smoke-test.sh](scripts/gui-smoke-test.sh) öffnet die Einstellungen und verkleinert das Fenster. Für weitere Abläufe startet [scripts/gui-do.sh](scripts/gui-do.sh) die App, führt Eingaben nacheinander aus, wartet jeweils auf ein ruhiges Bild und erstellt Screenshots. Jeder Aufruf startet die App neu. Ein Aufruf ohne Argumente listet die Aktionen auf. Koordinaten sind Fensterpixel, mit `--norm` Werte von 0 bis 1000 relativ zur Fenstergrösse. Verwende `--norm` für Koordinaten aus Screenshots, da Vorschauen verkleinert sind und manche Modelle Bildpositionen normiert angeben. Eingaben ohne sichtbare Wirkung werden gemeldet. Verzögerte Anzeigen wie Tooltips benötigen zusätzlich `wait`.
 - Beispiel für geöffnete Einstellungen und einen Ausschnitt der Kopfzeile
 
   ```sh
@@ -118,7 +118,7 @@ Priorisiere bestätigte [Architekturbefunde](.codex/agents/architecture_reviewer
 
 - Für eigene Skripte startet [scripts/gui-start.sh](scripts/gui-start.sh) die App unter Xvfb mit X11 und Mesa/Vulkan, führt den übergebenen Befehl aus und beendet App und Display automatisch. Ein Absturz oder Panic der App gilt als Fehler. Benötigt `xvfb-run`, `xauth`, `xdotool` und ImageMagick 7.
 - [scripts/screenshot.sh](scripts/screenshot.sh) speichert Originale unter `$GUI_DIR`, gibt für gleiche Bildinhalte denselben Pfad zurück und liefert standardmässig eine Vorschau bis 960 × 720. Nutze `FULL_SIZE=1` für Details. Erfasse nur relevante Zustände und bei lokalen Änderungen passende Ausschnitte innerhalb des Fensters. Test-, Prüf- und GUI-Skripte behalten je die zehn neusten Ausgabeordner unter `target/`.
-- Beauftrage für Bedienung und Sichtprüfung den [gui_tester](.codex/agents/gui_tester.toml) mit eigenem Kontext ohne Gesprächshistorie. Übergib Abläufe, Sollzustände und Kriterien gebündelt, bei vorhandenen Screenshots deren Pfade. Prüfe selbst nur unklare Bilder oder übernimm den Ablauf bei fehlender Delegationsmöglichkeit. Behebe Fehler und prüfe die betroffenen Zustände erneut. Der Skripterfolg allein bestätigt kein korrektes Layout.
+- Beauftrage für Bedienung und Sichtprüfung den [gui_tester](.codex/agents/gui_tester.toml) mit eigenem Kontext ohne Gesprächshistorie. Übergib Abläufe, Sollzustände und Kriterien gebündelt, bei vorhandenen Screenshots deren Pfade. In OpenCode endet ein Lauf nach 25 Schritten (`steps`); teile umfangreiche Prüfungen auf. Prüfe selbst nur unklare Bilder oder übernimm den Ablauf bei fehlender Delegationsmöglichkeit. Behebe Fehler und prüfe die betroffenen Zustände erneut. Der Skripterfolg allein bestätigt kein korrektes Layout.
 
 ## Referenzen
 
