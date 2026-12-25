@@ -46,11 +46,97 @@ Für weitere Offline-Beispiele kann die Adresse `bc1qw508d6qejxtdg4y5r3zarvary0c
 
 ## Tor einbinden
 
-Die App startet Tor nicht selbst. Wähle unter «Einstellungen / API-Abrufe» den Modus **Über Tor**, trage unter «Tor SOCKS-Adresse (siehe README)» und «SOCKS-Port» einen SOCKS-Endpunkt aus einer der folgenden Quellen ein und klicke auf **Übernehmen**. Zulässig sind numerische Loopback- oder private IP-Adressen mit Port 1–65535; Hostnamen und Unix-Sockets funktionieren nicht. Mit **Tor-Verbindung prüfen** kannst du den Weg durch Tor testen.
+Die App kann API-Abrufe über das Tor-Netzwerk leiten. Dazu benötigt sie
+einen erreichbaren SOCKS5-Proxy, der mit dem Tor-Netzwerk verbunden ist.
+Die App startet und verwaltet Tor nicht selbst.
 
-- **Lokaler Dienst.** Installiere das Paket `tor` gemäss der [Installationsanleitung des Tor Projects](https://support.torproject.org/little-t-tor/getting-started/installing/) für deine Linux-Distribution, starte den Dienst und prüfe den SOCKS-Port. Vorgabe: `127.0.0.1:9050`.
-- **Tor Browser.** Halte den Tor Browser geöffnet und mit Tor verbunden. Unter «Einstellungen → Verbindung → Tor-Protokoll anzeigen» findest du gegebenenfalls den TCP-SOCKS-Endpunkt; einen Unix-Socket kannst du nicht verwenden. [Fehlerbehebung](https://support.torproject.org/tor-browser/encountering-issues/troubleshooting/) · [Tor-Browser-Konfiguration](https://archives.seul.org/or/commits/Nov-2024/msg00125.html)
-- **Dienst im LAN.** Erfrage IP und Port beim Betreiber. Der Port muss für deinen Rechner über ein vertrauenswürdiges Netz oder VPN erreichbar und für berechtigte Rechner freigegeben sein. Auf der Strecke ausserhalb des Tor-Netzes verschlüsselt SOCKS nicht: Zieladressen und bei HTTP auch Inhalte können dort sichtbar sein. [Tor-Handbuch zu `SocksPort` und `SocksPolicy`](https://manpages.debian.org/unstable/tor/torrc.5.en.html)
+### In der App konfigurieren
+
+1. Starte Tor gemäss einer der nachfolgenden Varianten.
+2. Öffne **Einstellungen → API-Abrufe**.
+3. Wähle den Modus **Über Tor**.
+4. Trage unter **Tor SOCKS-Adresse** die IP-Adresse
+   des SOCKS5-Proxys ein.
+5. Trage unter **SOCKS-Port** den zugehörigen TCP-Port ein.
+6. Klicke auf **Übernehmen**.
+7. Kontrolliere die Verbindung mit **Tor-Verbindung prüfen**.
+
+> [!IMPORTANT]
+> Die App akzeptiert ausschliesslich numerische Loopback- oder private
+> IP-Adressen und Ports zwischen `1` und `65535`.
+> Hostnamen wie `localhost`, vollständige Proxy-URLs wie
+> `socks5h://127.0.0.1:9150` und Unix-Sockets werden nicht unterstützt.
+> IP-Adresse und Port müssen separat eingegeben werden.
+
+### Variante 1 – Tor Browser
+
+**Empfohlen für den gelegentlichen Gebrauch.**
+
+Der [Tor Browser](https://www.torproject.org/download/) bringt bereits
+eine eigene Tor-Instanz mit, die in der üblichen Desktop-Konfiguration
+einen lokalen SOCKS5-Proxy bereitstellt. Eine zusätzliche Installation
+oder Konfiguration von Tor ist normalerweise nicht erforderlich.
+
+1. Lade den Tor Browser herunter und installiere ihn.
+2. Starte den Tor Browser.
+3. Klicke auf **Verbinden** und warte, bis die Verbindung zum
+   Tor-Netzwerk hergestellt ist.
+4. Verwende in der App folgende Einstellungen.
+
+   | Einstellung | Wert |
+   |---|---|
+   | Tor SOCKS-Adresse | `127.0.0.1` |
+   | SOCKS-Port | `9150` |
+
+5. Halte den Tor Browser während der Verwendung der App geöffnet.
+   Du kannst ihn minimieren.
+
+Unabhängig von der integrierten Funktion **Tor-Verbindung prüfen**
+kannst du den SOCKS5-Proxy mit `curl` im Terminal testen.
+
+```bash
+curl --proxy socks5h://127.0.0.1:9150 https://check.torproject.org/api/ip
+```
+
+Bei erfolgreicher Verbindung erhältst du eine JSON-Antwort wie diese.
+
+```json
+{
+  "IsTor": true,
+  "IP": ...
+}
+```
+
+### Variante 2 – Lokaler Tor-Dienst
+
+**Empfohlen für den regelmässigen oder dauerhaften Betrieb.**
+
+Ein eigenständiger Tor-Dienst (Daemon) läuft im Hintergrund und
+funktioniert unabhängig vom Tor Browser. Er kann automatisch beim
+Systemstart gestartet werden.
+
+Installiere das Paket `tor` gemäss der offiziellen
+[Installationsanleitung des Tor Projects](https://support.torproject.org/little-t-tor/getting-started/installing/)
+für deine Linux-Distribution.
+
+Verwende bei einer Standardinstallation folgende Einstellungen.
+
+| Einstellung | Wert |
+|---|---|
+| Tor SOCKS-Adresse | `127.0.0.1` |
+| SOCKS-Port | `9050` |
+
+### Variante 3 – Tor-Dienst im lokalen Netzwerk (LAN)
+
+Du kannst auch einen Tor-Dienst verwenden, der auf einem anderen
+Rechner, Server, NAS oder Raspberry Pi in deinem Netzwerk läuft.
+
+Beispielkonfiguration:
+
+| Einstellung | Wert |
+|---|---|
+| Tor SOCKS-Adresse | `192.168.1.100` |
+| SOCKS-Port | `9050` |
 
 ## Eigene Adresse untersuchen
 

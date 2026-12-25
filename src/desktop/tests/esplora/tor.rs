@@ -249,7 +249,8 @@ fn tor_settings_show_readme_pointer_and_validate_locally() {
         &mut app,
         bitcoin_genealogy_explorer::esplora::TorCheckOutcome::Failed,
     );
-    app.get_by_label("Tor-Prüfung fehlgeschlagen");
+    assert_no_tor_status_text(&app);
+    assert!(led_tooltip(&app).contains("Tor-Prüfung fehlgeschlagen"));
     app.get_by_label_contains(&format!(
         "Stichtagsermittlung · SOCKS-Endpunkt {endpoint} ist nicht erreichbar."
     ));
@@ -292,12 +293,20 @@ fn tor_check_button_requires_applied_settings_and_shows_connection_failure() {
     set_tor_route(&mut app, endpoint.ip(), endpoint.port());
     let size = vec2(500.0, 360.0);
     let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-    let check_status = app.get_by_label("Tor-Prüfung noch nicht ausgeführt").rect();
     let led = app
         .get_by_role_and_label(Role::Image, "SOCKS-Verbindung noch nicht geprüft")
         .rect();
-    assert!(viewport.contains_rect(check_status.union(led)));
-    assert!(check_status.right() < led.left());
+    assert!(viewport.contains_rect(led));
+    assert_no_tor_status_text(&app);
+    assert!(led_tooltip(&app).contains("Tor-Prüfung noch nicht ausgeführt"));
+    app.ctx
+        .global_style_mut(|style| style.interaction.tooltip_delay = 0.0);
+    app.hover_at(led.center());
+    app.run();
+    assert!(paints_fragment(&app, "SOCKS-Verbindung noch nicht geprüft"));
+    assert!(paints_fragment(&app, "Tor-Prüfung noch nicht ausgeführt"));
+    app.hover_at(egui::pos2(10.0, 10.0));
+    app.run();
 
     open_network(&mut app);
     assert!(
@@ -315,12 +324,57 @@ fn tor_check_button_requires_applied_settings_and_shows_connection_failure() {
     app.get_by_label(settings_ui::CHECK_TOR).click();
     app.step();
     wait_for_check(&mut app);
-    app.get_by_label("Tor-Prüfung fehlgeschlagen");
     app.get_by_role_and_label(Role::Image, "Verbindungsaufbau über SOCKS fehlgeschlagen");
+    assert_no_tor_status_text(&app);
+    assert!(led_tooltip(&app).contains("Tor-Prüfung fehlgeschlagen"));
     app.get_by_label_contains(&format!(
         "Tor-Prüfung · SOCKS-Endpunkt {endpoint} ist nicht erreichbar"
     ));
     assert!(app.query_by_label(status_bar::BLOCKED).is_none());
+}
+
+#[test]
+fn blocked_status_bar_fits_compact_window_without_status_text() {
+    let unused = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = unused.local_addr().unwrap();
+    drop(unused);
+    let mut app = app_harness(crate::create_app);
+    set_tor_route(&mut app, endpoint.ip(), endpoint.port());
+    finish_check_with(
+        &mut app,
+        bitcoin_genealogy_explorer::esplora::TorCheckOutcome::NotRecognized,
+    );
+    app.set_size(vec2(500.0, 360.0));
+    app.run();
+    assert_no_tor_status_text(&app);
+    assert!(led_tooltip(&app).contains("Tor-Ausgang nicht erkannt"));
+    let status = app.get_by_label("Bereit").rect();
+    let blocked = app.get_by_label(status_bar::BLOCKED).rect();
+    let link = app.get_by_label("Tor-Einstellungen öffnen").rect();
+    let led = app
+        .get_by_role_and_label(Role::Image, "SOCKS-Verbindung noch nicht geprüft")
+        .rect();
+    let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(500.0, 360.0));
+    assert!(
+        viewport.contains_rect(status.union(blocked).union(link).union(led)),
+        "{status:?} {blocked:?} {link:?} {led:?}"
+    );
+    assert!(!status.intersects(blocked));
+    assert!(!status.intersects(link));
+    assert!(!status.intersects(led));
+    assert!(!blocked.intersects(link));
+    assert!(!blocked.intersects(led));
+    assert!(!link.intersects(led));
+    assert!(paints_fragment(&app, status_bar::BLOCKED));
+    assert!(paints_fragment(&app, "Tor-Einstellungen öffnen"));
+    assert!(paints_led_within_clip(&app, led));
+
+    app.ctx
+        .global_style_mut(|style| style.interaction.tooltip_delay = 0.0);
+    app.hover_at(led.center());
+    app.run();
+    assert!(paints_fragment(&app, "SOCKS-Verbindung noch nicht geprüft"));
+    assert!(paints_fragment(&app, "Tor-Ausgang nicht erkannt"));
 }
 
 #[test]
@@ -402,7 +456,8 @@ fn tor_check_and_analysis_exclude_each_other_and_the_block_survives_endpoint_cha
                 context.clone(),
             );
             app.run();
-            app.get_by_label("Tor-Prüfung läuft");
+            assert_no_tor_status_text(&app);
+            assert!(led_tooltip(&app).contains("Tor-Prüfung läuft"));
             assert!(
                 app.get_by_label(RESTART_ANALYSIS)
                     .accesskit_node()
@@ -428,12 +483,22 @@ fn tor_check_and_analysis_exclude_each_other_and_the_block_survives_endpoint_cha
             );
             release.send(()).unwrap();
             wait_for_check(&mut app);
-            app.get_by_label("Tor-Ausgang nicht erkannt");
+            assert_no_tor_status_text(&app);
+            assert!(led_tooltip(&app).contains("Tor-Ausgang nicht erkannt"));
             app.get_by_label(status_bar::BLOCKED);
+            app.get_by_label("Tor-Einstellungen öffnen").click();
+            app.run();
+            app.get_by_label(settings_ui::APPLY);
+            assert!(app.state().settings_dialog.is_some());
+            app.key_press(egui::Key::Escape);
+            app.run();
+            assert!(app.state().settings_dialog.is_none());
 
             finish_check_with(&mut app, Failed);
-            app.get_by_label("Tor-Prüfung fehlgeschlagen");
-            app.get_by_label("Zuletzt kein Tor-Ausgang erkannt");
+            assert_no_tor_status_text(&app);
+            let tooltip = led_tooltip(&app);
+            assert!(tooltip.contains("Zuletzt kein Tor-Ausgang erkannt"));
+            assert!(tooltip.contains("Tor-Prüfung fehlgeschlagen"));
             app.get_by_label(status_bar::BLOCKED);
             app.state_mut().load_history(&context);
             app.state_mut().trace_layer(0);
@@ -447,28 +512,105 @@ fn tor_check_and_analysis_exclude_each_other_and_the_block_survives_endpoint_cha
             app.get_by_label(status_bar::BLOCKED);
             set_tor_route(&mut app, other.ip(), other.port());
             assert!(app.state().can_load_history());
-            app.get_by_label("Tor-Prüfung noch nicht ausgeführt");
+            assert_no_tor_status_text(&app);
+            assert!(led_tooltip(&app).contains("Tor-Prüfung noch nicht ausgeführt"));
             assert!(app.query_by_label(status_bar::BLOCKED).is_none());
             set_tor_route(
                 &mut app,
                 "::ffff:127.0.0.1".parse().unwrap(),
                 endpoint.port(),
             );
-            app.get_by_label("Tor-Prüfung fehlgeschlagen");
+            assert_no_tor_status_text(&app);
+            assert!(led_tooltip(&app).contains("Tor-Prüfung fehlgeschlagen"));
             app.get_by_label(status_bar::BLOCKED);
             assert!(!app.state().can_load_history());
 
             finish_check_with(&mut app, Recognized);
-            app.get_by_label("Tor-Prüfung erfolgreich");
+            assert_no_tor_status_text(&app);
+            assert!(led_tooltip(&app).contains("Tor-Prüfung erfolgreich"));
             assert!(app.state().can_load_history());
             assert!(app.query_by_label(status_bar::BLOCKED).is_none());
             app.get_by_label_contains("Netzwerkroute geändert");
             select_provider(&mut app, DataProvider::OFFLINE_LABEL);
             app.get_by_role_and_label(Role::Image, "Tor ausgeschaltet");
-            assert!(app.query_by_label_contains("Tor-Prüfung").is_none());
+            assert_no_tor_status_text(&app);
+            assert_eq!(led_tooltip(&app), "Tor ausgeschaltet");
             assert!(app.state().can_load_history());
         },
     );
+}
+
+fn assert_no_tor_status_text(app: &Harness<'_, ExplorerApp>) {
+    for label in [
+        "Tor-Prüfung noch nicht ausgeführt",
+        "Tor-Prüfung läuft",
+        "Tor-Prüfung erfolgreich",
+        "Tor-Ausgang nicht erkannt",
+        "Tor-Prüfung fehlgeschlagen",
+        "Zuletzt kein Tor-Ausgang erkannt",
+    ] {
+        assert!(
+            app.query_by_label(label).is_none(),
+            "{label} should only appear in the LED tooltip"
+        );
+        assert!(
+            !paints_fragment_overlapping_clip(app, label),
+            "{label} should not be painted in the status bar"
+        );
+    }
+}
+
+fn paints_fragment(app: &Harness<'_, ExplorerApp>, fragment: &str) -> bool {
+    app.output().shapes.iter().any(|clipped| {
+        matches!(
+            &clipped.shape,
+            egui::Shape::Text(text)
+                if text.galley.job.text.contains(fragment)
+                    && clipped.clip_rect.contains_rect(text.visual_bounding_rect())
+        )
+    })
+}
+
+fn paints_fragment_overlapping_clip(app: &Harness<'_, ExplorerApp>, fragment: &str) -> bool {
+    app.output().shapes.iter().any(|clipped| {
+        matches!(
+            &clipped.shape,
+            egui::Shape::Text(text)
+                if text.galley.job.text.contains(fragment)
+                    && text.visual_bounding_rect().intersects(clipped.clip_rect)
+        )
+    })
+}
+
+fn paints_led_within_clip(app: &Harness<'_, ExplorerApp>, led: egui::Rect) -> bool {
+    let bounds = led.expand(0.5);
+    let mut circles = 0;
+    let mut lens = false;
+    for clipped in &app.output().shapes {
+        let rect = clipped.shape.visual_bounding_rect();
+        if !bounds.contains_rect(rect) || !clipped.clip_rect.contains_rect(rect) {
+            continue;
+        }
+        match clipped.shape {
+            egui::Shape::Circle(_) => circles += 1,
+            egui::Shape::Mesh(_) => lens = true,
+            _ => {}
+        }
+    }
+    circles == 2 && lens
+}
+
+fn led_tooltip(app: &Harness<'_, ExplorerApp>) -> String {
+    app.query_all_by_role(Role::Image)
+        .find_map(|node| {
+            let node = node.accesskit_node();
+            let label = node.label()?;
+            (label.starts_with("Tor ")
+                || label.starts_with("SOCKS-")
+                || label.starts_with("Verbindungsaufbau"))
+            .then(|| node.description().unwrap_or_default())
+        })
+        .expect("SOCKS LED should be present")
 }
 
 fn check_report(

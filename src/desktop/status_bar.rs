@@ -28,38 +28,23 @@ pub(super) fn show(
             ui.horizontal(|ui| {
                 ui.label(RichText::new(status).small());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    socks_led(ui, socks);
-                    ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                        ui.set_width(ui.available_width());
-                        if let Some(check) = check {
+                    socks_led(ui, socks, check, blocked);
+                    if blocked {
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+                            ui.set_width(ui.available_width());
                             ui.horizontal_wrapped(|ui| {
-                                if blocked
-                                    && matches!(
-                                        check,
-                                        CheckStatus::Finished(TorCheckOutcome::Failed)
-                                    )
-                                {
-                                    ui.label(
-                                        RichText::new("Zuletzt kein Tor-Ausgang erkannt")
-                                            .small()
-                                            .weak(),
-                                    );
-                                }
-                                ui.label(RichText::new(check_label(check)).small());
-                            });
-                        }
-                        blocked
-                            && ui
-                                .horizontal_wrapped(|ui| {
-                                    let open_settings = ui
-                                        .link(RichText::new("Tor-Einstellungen öffnen").small())
-                                        .clicked();
-                                    ui.label(RichText::new(BLOCKED).small().color(theme::ERROR));
-                                    open_settings
-                                })
-                                .inner
-                    })
-                    .inner
+                                let open_settings = ui
+                                    .link(RichText::new("Tor-Einstellungen öffnen").small())
+                                    .clicked();
+                                ui.label(RichText::new(BLOCKED).small().color(theme::ERROR));
+                                open_settings
+                            })
+                            .inner
+                        })
+                        .inner
+                    } else {
+                        false
+                    }
                 })
                 .inner
             })
@@ -68,7 +53,12 @@ pub(super) fn show(
         .inner
 }
 
-fn socks_led(ui: &mut egui::Ui, socks: Option<SocksStatus>) {
+fn socks_led(
+    ui: &mut egui::Ui,
+    socks: Option<SocksStatus>,
+    check: Option<CheckStatus>,
+    blocked: bool,
+) {
     let (color, name) = match socks {
         None => (theme::MUTED, "Tor ausgeschaltet"),
         Some(SocksStatus::Unchecked) => (YELLOW, "SOCKS-Verbindung noch nicht geprüft"),
@@ -79,10 +69,18 @@ fn socks_led(ui: &mut egui::Ui, socks: Option<SocksStatus>) {
         }
         Some(SocksStatus::Unknown) => (YELLOW, "SOCKS-Zustand nicht bestimmbar"),
     };
+    let mut tooltip = name.to_owned();
+    if let Some(check) = check {
+        tooltip.push('\n');
+        if blocked && matches!(check, CheckStatus::Finished(TorCheckOutcome::Failed)) {
+            tooltip.push_str("Zuletzt kein Tor-Ausgang erkannt\n");
+        }
+        tooltip.push_str(check_label(check));
+    }
     let (rect, led) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::hover());
     paint_led(ui.painter(), rect.center(), rect.width() / 2.0, color);
     led.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, name));
-    led.on_hover_text(name);
+    led.on_hover_text(tooltip);
 }
 
 fn paint_led(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32) {
