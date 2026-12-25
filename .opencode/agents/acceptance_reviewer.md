@@ -1,7 +1,7 @@
 ---
 description: "Prüft die Umsetzung fachlicher Abnahmekriterien anhand von Code, Tests und aktuellen Prüfergebnissen."
 mode: subagent
-model: "opencode/claude-sonnet-5-6#low"
+model: "opencode/claude-haiku-5-5#medium"
 permissions:
   - action: "edit"
     resource: "*"

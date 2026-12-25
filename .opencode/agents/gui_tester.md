@@ -1,7 +1,7 @@
 ---
 description: "Bedient die echte Desktop-App, erstellt Screenshots und prüft sie anhand konkreter visueller Kriterien."
 mode: subagent
-model: "opencode/claude-haiku-5-5#medium"
+model: "opencode/gemini-3.8-flash#low"
 permissions:
   - action: "edit"
     resource: "*"

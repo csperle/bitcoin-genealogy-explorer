@@ -1,7 +1,7 @@
 ---
 description: "Prüft Diffs auf Korrektheit, Regressionen, Randfälle und Testlücken."
 mode: subagent
-model: "opencode/claude-sonnet-5-6#medium"
+model: "opencode/gpt-6.2-sol#medium"
 permissions:
   - action: "edit"
     resource: "*"
