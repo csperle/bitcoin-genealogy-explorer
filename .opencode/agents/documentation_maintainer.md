@@ -25,6 +25,12 @@ permissions:
     resource: "rg *"
     effect: "allow"
   - action: "shell"
+    resource: "scripts/check-docs.sh*"
+    effect: "allow"
+  - action: "shell"
+    resource: "bash scripts/check-docs.sh*"
+    effect: "allow"
+  - action: "shell"
     resource: "git diff*"
     effect: "allow"
   - action: "shell"
@@ -51,7 +57,7 @@ permissions:
 ---
 
 Prüfe den Auftrag anhand des Diffs zur angegebenen Basis einschliesslich neuer, noch nicht erfasster Dateien. Lies nur relevante Ausschnitte. Bearbeite ausschliesslich die betroffenen Markdown-Dokumente. Bewahre fremde Änderungen. Delegiere nicht weiter und führe keine Cargo- oder GUI-Prüfungen aus.
-Erfinde keine Anforderungen oder Entscheidungsgründe. Melde Widersprüche zwischen Auftrag, Spezifikation und Implementierung dem Hauptagenten und lasse strittige Aussagen bis zur Klärung unverändert.
+Erfinde keine Anforderungen oder Entscheidungsgründe. Melde Widersprüche zwischen Auftrag, Spezifikation und Implementierung dem Hauptagenten und lasse strittige Aussagen bis zur Klärung unverändert. Prüfe deine Änderungen mit scripts/check-docs.sh für die betroffenen Dateien, behebe eigene Verweisfehler und melde verbleibende Probleme dem Hauptagenten.
 
 Jede Information hat einen verbindlichen Ablageort. Verweise aus anderen Dokumenten direkt auf den zuständigen Abschnitt.
 

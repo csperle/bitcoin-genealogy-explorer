@@ -3,6 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 exec python3 - <<'PY'
 import difflib
+import fnmatch
 import json
 import re
 import sys
@@ -11,27 +12,147 @@ from pathlib import Path
 
 CODEX = Path(".codex/agents")
 OPENCODE = Path(".opencode/agents")
+AGENTS = Path("AGENTS.md")
+MODEL = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:#[A-Za-z0-9_-]+)?$")
+ROLE_LINK = re.compile(r"\(\.(?:codex|opencode)/agents/([a-z0-9_]+)\.(?:toml|md)\)")
+EDIT_ROLES = {"documentation_maintainer", "refactoring_worker", "test_writer"}
+
+failures: list[str] = []
+failed = False
+
+
+def fail(message: str) -> None:
+    print(f"FAIL {message}", file=sys.stderr)
+    failures.append(message)
+
+
+def yaml_scalar(raw: str) -> str:
+    raw = raw.strip()
+    if raw.startswith('"'):
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return raw.strip('"')
+    return raw
 
 
 def codex_role(path: Path) -> tuple[str, str]:
     role = tomllib.loads(path.read_text(encoding="utf-8"))
-    return role["description"], role["developer_instructions"].strip()
+    if role.get("name") != path.stem:
+        fail(f"{path}: name must match file stem {path.stem!r}")
+    description = str(role.get("description", "")).strip()
+    instructions = str(role.get("developer_instructions", "")).strip()
+    model = str(role.get("model", "")).strip()
+    if not description:
+        fail(f"{path}: missing description")
+    if not instructions:
+        fail(f"{path}: missing developer_instructions")
+    if not model:
+        fail(f"{path}: missing model")
+    effort = role.get("model_reasoning_effort")
+    if effort is not None and not str(effort).strip():
+        fail(f"{path}: empty model_reasoning_effort")
+    sandbox = role.get("sandbox_mode")
+    if sandbox is not None and sandbox not in {"read-only", "workspace-write", "danger-full-access"}:
+        fail(f"{path}: unknown sandbox_mode {sandbox!r}")
+    return description, instructions
 
 
-def opencode_role(path: Path) -> tuple[str, str]:
+def opencode_front(path: Path) -> tuple[str, str]:
     match = re.match(r"---\n(.*?)\n---\n(.*)", path.read_text(encoding="utf-8"), re.DOTALL)
     if not match:
         sys.exit(f"FAIL {path}: missing front matter")
-    description = re.search(r"^description:\s*(.+)$", match[1], re.MULTILINE)
-    value = description[1].strip() if description else ""
-    return json.loads(value) if value.startswith('"') else value, match[2].strip()
+    return match[1], match[2].strip()
+
+
+def opencode_scalar(front: str, key: str) -> str | None:
+    match = re.search(rf"^{key}:\s*(.+)$", front, re.MULTILINE)
+    return yaml_scalar(match[1]) if match else None
+
+
+def opencode_role(path: Path) -> tuple[str, str]:
+    front, body = opencode_front(path)
+    description = opencode_scalar(front, "description") or ""
+    return description, body
+
+
+def permission_rules(front: str) -> list[dict[str, str]]:
+    rules: list[dict[str, str]] = []
+    current: dict[str, str] | None = None
+    in_permissions = False
+    for line in front.splitlines():
+        if re.fullmatch(r"permissions:\s*", line):
+            in_permissions = True
+            continue
+        if not in_permissions:
+            continue
+        if line and not line[0].isspace():
+            break
+        action = re.match(r"\s*-\s+action:\s*(.+)$", line)
+        if action:
+            current = {"action": yaml_scalar(action[1])}
+            rules.append(current)
+            continue
+        field = re.match(r"\s+(resource|effect):\s*(.+)$", line)
+        if field and current is not None:
+            current[field[1]] = yaml_scalar(field[2])
+    return rules
+
+
+def matches(rule: dict[str, str], action: str, resource: str) -> bool:
+    return fnmatch.fnmatchcase(action, rule.get("action", "")) and fnmatch.fnmatchcase(
+        resource, rule.get("resource", "")
+    )
+
+
+def final_effect(rules: list[dict[str, str]], action: str, resource: str) -> str | None:
+    effect = None
+    for rule in rules:
+        if matches(rule, action, resource):
+            effect = rule.get("effect")
+    return effect
+
+
+def check_opencode_metadata(path: Path, front: str) -> None:
+    if opencode_scalar(front, "mode") != "subagent":
+        fail(f"{path}: mode must be subagent")
+    model = opencode_scalar(front, "model") or ""
+    if not MODEL.fullmatch(model):
+        fail(f"{path}: model must use provider/model[#variant], got {model!r}")
+    rules = permission_rules(front)
+    if not rules:
+        fail(f"{path}: missing permissions")
+        return
+    for index, rule in enumerate(rules, start=1):
+        missing = [key for key in ("action", "resource", "effect") if not rule.get(key)]
+        if missing:
+            fail(f"{path}: permission rule {index} misses {', '.join(missing)}")
+    if final_effect(rules, "subagent", "*") != "deny":
+        fail(f"{path}: must deny the subagent tool")
+    if path.stem not in EDIT_ROLES and final_effect(rules, "edit", "unexpected.txt") != "deny":
+        fail(f"{path}: must deny edit access outside allowed roles")
+    if path.stem != "test_runner" and final_effect(rules, "shell", "unexpected-command") != "deny":
+        fail(f"{path}: must deny shell commands outside explicit allow rules")
 
 
 codex = {path.stem for path in CODEX.glob("*.toml")}
 opencode = {path.stem for path in OPENCODE.glob("*.md")}
 if not codex | opencode:
     sys.exit("FAIL no agents found")
-failed = False
+for path in sorted(CODEX.glob("*.toml")):
+    codex_role(path)
+for path in sorted(OPENCODE.glob("*.md")):
+    front, _ = opencode_front(path)
+    check_opencode_metadata(path, front)
+
+linked = set(ROLE_LINK.findall(AGENTS.read_text(encoding="utf-8")))
+for name in sorted(linked):
+    if name not in codex or name not in opencode:
+        fail(f"{AGENTS}: links unknown role {name!r}")
+for name in sorted(codex | opencode):
+    if name not in linked:
+        fail(f"{AGENTS}: role {name!r} is not referenced")
+
 for name in sorted(codex | opencode):
     left, right = CODEX / f"{name}.toml", OPENCODE / f"{name}.md"
     if name not in codex or name not in opencode:
@@ -46,7 +167,7 @@ for name in sorted(codex | opencode):
             "\n".join(old).splitlines(), "\n".join(new).splitlines(), str(left), str(right), lineterm="", n=0
         )
         print("\n".join(diff), file=sys.stderr)
-if failed:
+if failures or failed:
     sys.exit(1)
 print(f"OK {len(codex)} agents")
 PY

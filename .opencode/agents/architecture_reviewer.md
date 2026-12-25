@@ -1,7 +1,7 @@
 ---
 description: "Erfahrener Softwarearchitekt für unabhängige Architekturreviews am Ende grösserer Änderungen."
 mode: subagent
-model: "opencode/claude-opus-5-6#medium"
+model: "opencode/claude-sonnet-5-6#high"
 permissions:
   - action: "edit"
     resource: "*"

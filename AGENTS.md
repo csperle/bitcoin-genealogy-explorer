@@ -4,7 +4,7 @@
 
 - Prüfe vor Produktänderungen selbst oder über die [Anforderungsrecherche](#delegation) die offenen Punkte und Abnahmen in [STATUS.md](docs/STATUS.md), die relevanten Produktanforderungen in [SPEC.md](docs/SPEC.md) und die zugehörigen Tests. Nutze Überschriften, Verweise und gezielte Suche. Lies weitere Quellen in Ausschnitten, erweitere den Kontext bei unklaren Abhängigkeiten und lies Unverändertes nur bei Bedarf erneut.
 - Schliesse `docs/archive/` bei Suchen und Routineprüfungen aus (`rg -g '!docs/archive/**'`). Lies nur die benötigten Archivabschnitte bei einem Archivauftrag oder einer sonst ungeklärten historischen Frage.
-- Beauftrage als Hauptagent nach jeder Änderung den [documentation_maintainer](.codex/agents/documentation_maintainer.toml) ohne Gesprächshistorie (`fork_turns="none"`), möglichst parallel zum Prüflauf. Übergib Ziel, Diff-Basis, neue Dateien, fachliche Änderungen und technische Entscheidungen samt Begründungen. Falls die Rolle fehlt, nutze einen allgemeinen Agenten mit den Vorgaben der Rollendatei.
+- Beauftrage als Hauptagent nach jeder Änderung den [documentation_maintainer](.codex/agents/documentation_maintainer.toml) mit eigenem Kontext ohne Gesprächshistorie, möglichst parallel zum Prüflauf. Übergib Ziel, Diff-Basis, neue Dateien, fachliche Änderungen und technische Entscheidungen samt Begründungen. Falls die Rolle fehlt, nutze einen allgemeinen Agenten mit den Vorgaben der Rollendatei.
 - [scripts/check-docs.sh](scripts/check-docs.sh) prüft lokale Markdown-Verweise und Abschnittsanker in README.md, AGENTS.md und `docs/*.md` (ohne Archiv). Nutze es nach Änderungen an Dokumenten, Überschriften oder verlinkten Dateien. Einzelne Dateien lassen sich als Argumente übergeben.
 - Gleiche als Hauptagent die Rückmeldung für SPEC, STATUS, DECISIONS und README mit dem finalen Diff zur Ausgangsbasis und den tatsächlichen Dateiinhalten ab. Berücksichtige neue Dateien und spätere Korrekturen. Kläre Widersprüche und prüfe nach Verschiebungen die Verweise in aktiven Dokumenten. Bei beauftragten Commits kontrolliere auch den eingecheckten Stand. Ohne Delegationsmöglichkeit übernimm die Pflege gemäss Rollendatei selbst.
 
@@ -42,10 +42,11 @@ Berichte abschliessend kurz über Ergebnis, Prüfungen, relevante Entscheidungen
 ### Delegation
 
 - Der Hauptagent verantwortet Planung, Architektur, Schnittstellen, Integration und Abschluss. Er implementiert Funktionen und Fehlerkorrekturen selbst. Die einzige Ausnahme für delegierte Änderungen am Produktcode sind [mechanische Refactorings](#mechanische-refactorings).
-- Starte die folgenden Rollen ohne Gesprächshistorie (`fork_turns="none"`). Bündle verwandte Fragen, nutze denselben Agenten für passende Folgeaufträge und bearbeite unabhängige Aufgaben möglichst parallel. Übergib nur den nötigen Kontext.
+- Starte die folgenden Rollen mit eigenem Kontext ohne Gesprächshistorie (in Codex `fork_turns="none"`). Bündle verwandte Fragen, nutze denselben Agenten für passende Folgeaufträge und bearbeite unabhängige Aufgaben möglichst parallel. Übergib nur den nötigen Kontext.
+- Die Rollendefinitionen liegen gleichlautend in [.codex/agents](.codex/agents) für Codex und [.opencode/agents](.opencode/agents) für OpenCode. Verweise in diesem Dokument nennen die Codex-Dateien; Rollenname sowie Werkzeugrechte und Modellwahl ergeben sich aus der Rollendatei des verwendeten Harness. Übergib keine abweichende Modellvorgabe.
 - Für Übergaben und Reviews schreibt [scripts/review-diff.sh](scripts/review-diff.sh) den vollständigen Diff zur optional angegebenen Basis (Standard `HEAD`) einschliesslich unversionierter, nicht ignorierter Dateien nach `target/review.patch` und gibt eine Statistik samt Liste der unversionierten Dateien aus.
-- Verwende beim Start eines Subagenten den vollständigen Rollennamen als `task_name`, etwa `test_runner`. Wenn du dieselbe Rolle im selben Kontext mehrfach startest, ergänze bei Bedarf ein eindeutiges Suffix, etwa `test_runner_2`.
-- Pflege Beschreibung und Anweisungen jeder Rolle in `.codex/agents` und `.opencode/agents` gleichlautend. Prüfe Änderungen mit [scripts/check-agents.sh](scripts/check-agents.sh).
+- Verwende beim Start eines Subagenten den vollständigen Rollennamen; in Codex als `task_name`, etwa `test_runner`. Wenn du dieselbe Rolle im selben Kontext mehrfach startest, ergänze bei Bedarf ein eindeutiges Suffix, etwa `test_runner_2`.
+- Pflege Beschreibung und Anweisungen jeder Rolle in [.codex/agents](.codex/agents) und [.opencode/agents](.opencode/agents) gleichlautend und prüfe Metadaten, Rollenverweise und Prompts mit [scripts/check-agents.sh](scripts/check-agents.sh).
 - Falls eine Rolle fehlt, nutze einen allgemeinen Agenten mit Modell, Aufwand und Anweisungen der Rollendatei. Ohne Delegationsmöglichkeit übernimmt der Hauptagent die Aufgabe selbst.
 - Beauftrage bei umfangreicher oder verteilter Anforderungslage den [requirements_researcher](.codex/agents/requirements_researcher.toml) mit Ziel und Umfang. Kläre Widersprüche und entscheide selbst über die Auslegung.
 
@@ -53,6 +54,11 @@ Berichte abschliessend kurz über Ergebnis, Prüfungen, relevante Entscheidungen
 
 - Delegiere umfangreiche oder ergebnisoffene Recherchen zu Quellcode, Bibliotheks-APIs und Git-Historie an den [code_researcher](.codex/agents/code_researcher.toml).
 - Nutze die gemeldeten Fundstellen beider Recherche-Rollen. Lies gezielt entscheidende Stellen nach und vermeide doppelte Suchen. Erledige eng begrenzte Recherchen selbst, wenn die Übergabe aufwendiger wäre.
+
+### Code-Review
+
+- Beauftrage bei Änderungen an Produktcode den [code_reviewer](.codex/agents/code_reviewer.toml) mit Ziel, Diff-Basis, betroffenen Pfaden und relevanten Kriterien. Er prüft Korrektheit, Regressionen, Randfälle, Sicherheitsrisiken und Testlücken unabhängig vom Hauptagenten.
+- Übernimm belegte Befunde oder begründe, warum du ihnen nicht folgst. Bei grösseren Änderungen ergänzt das [Architekturreview](#architekturreview) diese Prüfung, ersetzt sie aber nicht.
 
 ### Mechanische Refactorings
 
@@ -73,7 +79,8 @@ Berichte abschliessend kurz über Ergebnis, Prüfungen, relevante Entscheidungen
 
 ### Testdurchführung
 
-- Gezielte Einzeltests führt der Hauptagent selbst mit [scripts/test.sh](scripts/test.sh) aus, etwa `scripts/test.sh graph_search` oder `scripts/test.sh --test analysis`. Es zeigt nur Fehler und Summen und schlägt fehl, wenn kein Test ausgeführt wurde. Für vollständige Prüfungen und [GUI-Läufe](#gui-tests) startet er den [test_runner](.codex/agents/test_runner.toml) ohne Gesprächshistorie (`fork_turns="none"`). Übergib nur Prüfumfang, benötigte Testdaten und GUI-Schritte. Bündle zusammengehörige Läufe.
+- Für einen schnellen Kompilier-Check während der Entwicklung nutzt der Hauptagent [scripts/check.sh](scripts/check.sh). Es führt `cargo check --workspace --locked --all-targets` aus, zeigt bei Fehlern nur die relevanten Auszüge und nennt den Logpfad. Es ergänzt die gezielten Tests und den vollständigen Prüflauf, ersetzt sie aber nicht.
+- Gezielte Einzeltests führt der Hauptagent selbst mit [scripts/test.sh](scripts/test.sh) aus, etwa `scripts/test.sh graph_search` oder `scripts/test.sh --test analysis`. Es zeigt nur Fehler und Summen und schlägt fehl, wenn kein Test ausgeführt wurde. Für vollständige Prüfungen und [GUI-Läufe](#gui-tests) startet er den [test_runner](.codex/agents/test_runner.toml) mit eigenem Kontext ohne Gesprächshistorie. Übergib nur Prüfumfang, benötigte Testdaten und GUI-Schritte. Bündle zusammengehörige Läufe.
 - Der Runner führt [scripts/verify.sh --check](scripts/verify.sh) aus. Es prüft die Formatierung ohne Änderungen und führt mit festem Lockfile (`--locked`) `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --no-fail-fast` und `cargo build --workspace` aus. GUI-Läufe erfolgen bei Bedarf zusätzlich.
 - Der Runner analysiert Fehlerursachen und schlägt gezielte Korrekturen vor. Der Hauptagent wartet auf den Kurzbericht, übergibt die Bildpfade zur Sichtprüfung, korrigiert Fehler und beauftragt die erneute Prüfung. Vollständige Logs bleiben lokal. Falls die Rolle fehlt, nutze einen allgemeinen Agenten mit Modell, Aufwand und Anweisungen aus der Rollendatei. Ohne Delegationsmöglichkeit führt der Hauptagent die Prüfungen selbst aus.
 
@@ -85,7 +92,7 @@ Eine Änderung gilt als grösser, wenn sie mindestens eines dieser Kriterien erf
 - Sie ändert eine Schnittstelle zwischen Komponenten, die darüber ausgetauschten Typen oder die Verdrahtung von Abhängigkeiten.
 - Sie ändert einen fachlichen Ablauf über mehrere Komponenten hinweg, etwa zwischen GUI, Engine und Datenanbieter.
 
-Nach Umsetzung und Prüfungen muss der Hauptagent bei jeder solchen Änderung den Subagenten [`architecture_reviewer`](.codex/agents/architecture_reviewer.toml) starten. Starte ihn mit eigenem Kontext ohne Gesprächshistorie (`fork_turns="none"`). Übergib Ziel, Diff-Basis, betroffene Pfade einschliesslich neuer Dateien und bei Bedarf relevante Anforderungen. Warte vor der Abschlussantwort auf das Ergebnis, berücksichtige die Befunde und fasse sie samt Umgang damit zusammen. Wenn infolge des Reviews erneut Modulgrenzen, Schnittstellen oder Abhängigkeiten geändert werden, lass den überarbeiteten Diff nochmals prüfen, mit Fokus auf die seit dem Review geänderten Grenzen und deren Auswirkungen. Falls die benannte Rolle nicht verfügbar ist, delegiere die Prüfung an einen allgemeinen Subagenten mit den Anweisungen aus der verlinkten Datei. Ist keine Delegation möglich, weise im Abschluss auf das ausstehende Architekturreview hin.
+Nach Umsetzung und Prüfungen muss der Hauptagent bei jeder solchen Änderung den Subagenten [`architecture_reviewer`](.codex/agents/architecture_reviewer.toml) starten. Starte ihn mit eigenem Kontext ohne Gesprächshistorie. Übergib Ziel, Diff-Basis, betroffene Pfade einschliesslich neuer Dateien und bei Bedarf relevante Anforderungen. Warte vor der Abschlussantwort auf das Ergebnis, berücksichtige die Befunde und fasse sie samt Umgang damit zusammen. Wenn infolge des Reviews erneut Modulgrenzen, Schnittstellen oder Abhängigkeiten geändert werden, lass den überarbeiteten Diff nochmals prüfen, mit Fokus auf die seit dem Review geänderten Grenzen und deren Auswirkungen. Falls die benannte Rolle nicht verfügbar ist, delegiere die Prüfung an einen allgemeinen Subagenten mit den Anweisungen aus der verlinkten Datei. Ist keine Delegation möglich, weise im Abschluss auf das ausstehende Architekturreview hin.
 
 Priorisiere bestätigte [Architekturbefunde](.codex/agents/architecture_reviewer.toml) nach ihrer Auswirkung.
 
@@ -106,7 +113,7 @@ Priorisiere bestätigte [Architekturbefunde](.codex/agents/architecture_reviewer
 
 - Für eigene Skripte startet [scripts/gui-start.sh](scripts/gui-start.sh) die App unter Xvfb mit X11 und Mesa/Vulkan, führt den übergebenen Befehl aus und beendet App und Display automatisch. Ein Absturz oder Panic der App gilt als Fehler. Benötigt `xvfb-run`, `xauth`, `xdotool` und ImageMagick 7.
 - [scripts/screenshot.sh](scripts/screenshot.sh) speichert Originale unter `$GUI_DIR`, gibt für gleiche Bildinhalte denselben Pfad zurück und liefert standardmässig eine Vorschau bis 960 × 720. Nutze `FULL_SIZE=1` für Details. Erfasse nur relevante Zustände und bei lokalen Änderungen passende Ausschnitte innerhalb des Fensters. Test-, Prüf- und GUI-Skripte behalten je die zehn neusten Ausgabeordner unter `target/`.
-- Beauftrage für die Sichtprüfung den [visual_reviewer](.codex/agents/visual_reviewer.toml) mit eigenem Kontext (`fork_turns="none"`, `gpt-6.1-terra`, `low`). Übergib zusammengehörige Bildpfade, Sollzustände und Kriterien gebündelt. Prüfe selbst nur unklare Bilder oder übernimm die Sichtprüfung bei fehlender Delegationsmöglichkeit. Behebe Fehler und prüfe die betroffenen Zustände erneut. Der Skripterfolg allein bestätigt kein korrektes Layout.
+- Beauftrage für die Sichtprüfung den [visual_reviewer](.codex/agents/visual_reviewer.toml) mit eigenem Kontext ohne Gesprächshistorie. Übergib zusammengehörige Bildpfade, Sollzustände und Kriterien gebündelt. Prüfe selbst nur unklare Bilder oder übernimm die Sichtprüfung bei fehlender Delegationsmöglichkeit. Behebe Fehler und prüfe die betroffenen Zustände erneut. Der Skripterfolg allein bestätigt kein korrektes Layout.
 
 ## Referenzen
 

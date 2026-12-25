@@ -1,7 +1,7 @@
 ---
 description: "Führt vorgegebene mechanische Refactorings in zugewiesenen Dateien ohne Verhaltensänderung aus."
 mode: subagent
-model: "opencode/claude-sonnet-5-6#medium"
+model: "opencode/deepseek-v4.1-flash#medium"
 permissions:
   - action: "shell"
     resource: "*"
