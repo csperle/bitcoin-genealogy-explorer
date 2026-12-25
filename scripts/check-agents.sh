@@ -159,7 +159,7 @@ def check_opencode_metadata(path: Path, front: str, catalog: dict[str, set[str]]
         fail(f"{path}: must deny the subagent tool")
     if path.stem not in EDIT_ROLES and final_effect(rules, "edit", "unexpected.txt") != "deny":
         fail(f"{path}: must deny edit access outside allowed roles")
-    if path.stem != "test_runner" and final_effect(rules, "shell", "unexpected-command") != "deny":
+    if final_effect(rules, "shell", "unexpected-command") != "deny":
         fail(f"{path}: must deny shell commands outside explicit allow rules")
 
 
