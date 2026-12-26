@@ -192,6 +192,10 @@ impl ExplorerApp {
         self.session.busy() || self.pending_start.is_some() || self.tor_checks.is_running()
     }
 
+    fn can_check_tor(&self) -> bool {
+        !self.network_busy() && self.uses_tor() && self.network.is_some()
+    }
+
     fn can_load_history(&self) -> bool {
         self.session.history_load.can_start()
             && !self.network_busy()
@@ -292,7 +296,7 @@ impl ExplorerApp {
 
     fn show_settings(&mut self, ui: &egui::Ui) {
         let busy = self.network_busy();
-        let can_check_tor = !busy && self.uses_tor() && self.network.is_some();
+        let can_check_tor = self.can_check_tor();
         let Some(dialog) = &mut self.settings_dialog else {
             return;
         };
@@ -376,7 +380,6 @@ impl ExplorerApp {
             FailedStep::History => "Historienabruf".to_owned(),
             FailedStep::Layer(layer) => format!("Layer {layer}"),
             FailedStep::Node(layer) => format!("Knoten in Layer {layer}"),
-            FailedStep::TorCheck => "Tor-Prüfung".to_owned(),
         };
         let endpoint = endpoint.socket_addr();
         let hint = if endpoint.ip().is_loopback() {
@@ -624,11 +627,7 @@ impl eframe::App for ExplorerApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         theme::apply(ui);
         self.poll_analysis(ui.ctx());
-        if let Some(report) = self.tor_checks.poll(self.session.route_id)
-            && let Some(endpoint) = report.unreachable_proxy
-        {
-            self.unreachable_proxy = Some((FailedStep::TorCheck, endpoint));
-        }
+        self.tor_checks.poll(self.session.route_id);
         if self.uses_tor() && (self.session.busy() || self.tor_checks.is_running()) {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(50));
@@ -640,16 +639,21 @@ impl eframe::App for ExplorerApp {
         } else {
             app_status.to_owned()
         };
-        let open_settings = status_bar::show(
+        let endpoint = self.tor_endpoint();
+        let status_action = status_bar::show(
             ui,
             &status,
-            self.network.as_ref().and_then(HttpNetwork::socks_status),
-            self.tor_endpoint()
-                .map(|endpoint| self.tor_checks.status(endpoint)),
-            self.tor_analysis_blocked(),
+            status_bar::TorView {
+                endpoint,
+                socks: self.network.as_ref().and_then(HttpNetwork::socks_status),
+                check: endpoint.map(|endpoint| self.tor_checks.status(endpoint)),
+                blocked: self.tor_analysis_blocked(),
+                can_check: self.can_check_tor(),
+            },
         );
-        if open_settings && self.pending_start.is_none() && !self.browser.is_pending() {
-            self.open_settings();
+        if status_action == status_bar::Action::CheckTor {
+            self.start_tor_check(ui.ctx());
+            ui.ctx().request_repaint();
         }
         egui::CentralPanel::default()
             .frame(

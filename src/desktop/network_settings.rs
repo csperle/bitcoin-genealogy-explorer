@@ -1,6 +1,4 @@
-use super::{
-    AppSettings, ExplorerApp, FailedStep, HttpRoute, ProviderSelectionError, TorSocksEndpoint,
-};
+use super::{AppSettings, ExplorerApp, HttpRoute, ProviderSelectionError, TorSocksEndpoint};
 use eframe::egui;
 
 impl ExplorerApp {
@@ -21,9 +19,6 @@ impl ExplorerApp {
             return;
         }
         if let (Some(endpoint), Some(network)) = (self.tor_endpoint(), self.network.clone()) {
-            if matches!(self.unreachable_proxy, Some((FailedStep::TorCheck, _))) {
-                self.unreachable_proxy = None;
-            }
             self.tor_checks.start(
                 self.session.route_id,
                 endpoint,
@@ -78,6 +73,9 @@ impl ExplorerApp {
         if route_changed {
             self.session.change_route();
             self.unreachable_proxy = None;
+            if !matches!(draft.route, Some(HttpRoute::Tor(_))) {
+                self.tor_checks.clear();
+            }
         }
         self.preferences = draft;
         Ok(())

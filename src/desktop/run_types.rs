@@ -12,5 +12,4 @@ pub(super) enum FailedStep {
     History,
     Layer(usize),
     Node(usize),
-    TorCheck,
 }

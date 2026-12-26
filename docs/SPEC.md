@@ -267,20 +267,35 @@ Analyse und Tor-Prüfung schliessen sich bis zum tatsächlichen Auftragsende aus
 
 Bei «Über Tor» stehen die Felder «Tor SOCKS-Adresse (siehe README)» und «SOCKS-Port» unter den Angaben zum API-Anbieter. Die Feldbeschriftung verweist für die Einrichtung auf die [README](../README.md#tor-einbinden). Die App betreibt Tor nicht selbst und öffnet aus dem Dialog keine externen Links.
 
-Ist der SOCKS-Endpunkt nachweislich unerreichbar, nennt die Fehlermeldung Adresse und Port und bietet «Einstellungen öffnen» an. Der Hinweis verweist bei Loopback auf den laufenden Dienst und im LAN zusätzlich auf Erreichbarkeit und Zugriffsfreigabe.
+Ist der SOCKS-Endpunkt nachweislich unerreichbar, nennt die Meldung Adresse und Port. Bei der [manuellen Tor-Prüfung](#144-manuelle-tor-prüfung) erscheint diese Meldung in der [Statuszeile](#143-socks-status).
 
 ### 14.3 SOCKS-Status
 
-Die feste Statuszeile am unteren Fensterrand zeigt links den aktuellen Zustand der Anwendung. Rechts steht eine runde SOCKS-LED mit gewölbter Linse, Lichtreflex und dunkler Fassung. Sie füllt die normale Zeilenhöhe bis auf einen schmalen Rand aus und hat einen Tooltip und einen zugänglichen Namen. Im Tor-Modus steht daneben die separate Meldung zur manuellen Prüfung und bei Bedarf der Sperrhinweis. Die Anzeige bleibt ohne Graph und bei 500 × 360 Pixeln lesbar und erzeugt keine Hintergrundanfragen.
+Die feste Statuszeile am unteren Fensterrand zeigt links den aktuellen Zustand der Anwendung. Am rechten Rand steht eine runde LED mit gewölbter Linse, Lichtreflex und dunkler Fassung. Sie füllt die normale Zeilenhöhe bis auf einen schmalen Rand aus und hat einen Tooltip und einen zugänglichen Namen. Im Tor-Modus stehen links von der LED die zustandsabhängige Meldung und die passende Aktion. Die Anzeige bleibt ohne Graph und bei 500 × 360 Pixeln lesbar und erzeugt keine Hintergrundanfragen.
 
-| LED | Meldung | Beobachtung |
-| --- | --- | --- |
-| Grau | Tor ausgeschaltet | Kein Tor-Modus aktiv |
-| Gelb | SOCKS-Verbindung noch nicht geprüft | Noch kein Verbindungsversuch für diese Route abgeschlossen |
-| Gelb | SOCKS-Verbindung wird aufgebaut | Erster Versuch oder erneuter Aufbau nach Verbindungsfehler |
-| Grün | SOCKS-Verbindung erfolgreich | HTTP-Antwort über SOCKS empfangen, auch bei HTTP-Fehler oder späterem Body-Timeout |
-| Rot | Verbindungsaufbau über SOCKS fehlgeschlagen | Eindeutiger Aufbaufehler, Ursache kann auch TLS sein |
-| Gelb | SOCKS-Zustand nicht bestimmbar | Fehler ohne eindeutig beobachtete Phase |
+| Zustand | LED | Meldung | Aktion |
+| --- | --- | --- | --- |
+| Kein Tor-Modus aktiv | Grau | – | – |
+| Noch keine Verbindung oder Prüfung | Gelb | Tor-Verbindung noch nicht geprüft | Jetzt prüfen |
+| SOCKS-Verbindung wird aufgebaut | Gelb | SOCKS-Verbindung wird aufgebaut… | – |
+| SOCKS erreichbar, Tor-Ausgang ungeprüft | Grün | SOCKS-Verbindung erreichbar · Tor-Ausgang nicht geprüft | Jetzt prüfen |
+| Tor-Prüfung läuft | Gelb | Tor-Verbindung wird geprüft… | – (bei bestehender Sperre mit Zusatz «· Analyse gesperrt») |
+| Tor-Ausgang bestätigt | Grün | Tor-Verbindung bestätigt | – |
+| Tor-Prüfung fehlgeschlagen | Gelb | Tor-Prüfung fehlgeschlagen | Erneut prüfen |
+| Tor-Ausgang nicht erkannt | Rot | Online-Analyse für diesen SOCKS-Endpunkt gesperrt | Erneut prüfen |
+| Sperre, letzte Prüfung fehlgeschlagen | Rot | Online-Analyse für diesen SOCKS-Endpunkt gesperrt | Erneut prüfen (Details im LED-Tooltip) |
+| SOCKS-Aufbau fehlgeschlagen | Rot | SOCKS Adresse:Port nicht erreichbar oder Verbindungsaufbau über SOCKS fehlgeschlagen | Erneut prüfen |
+| SOCKS-Zustand nicht bestimmbar | Gelb | SOCKS-Zustand nicht bestimmbar | Erneut prüfen |
+
+«Jetzt prüfen» und «Erneut prüfen» starten die manuelle Prüfung; bei grüner LED entfällt «Erneut prüfen». Bei bestätigtem Tor-Ausgang bleibt die Statuszeile daher ohne Aktion. Aktionen sind während eines laufenden Auftrags oder einer ausstehenden Startbestätigung deaktiviert. Lange Meldungen werden bei 500 × 360 Pixeln einzeilig gekürzt, wobei LED und Aktion sichtbar und bedienbar bleiben und der Volltext im Tooltip erscheint. Der Tooltip der LED nennt SOCKS-Endpunkt, Verbindungsbeobachtung und Prüfstatus.
+
+Massgeblich ist folgende Rangfolge: Ein laufender Prüfauftrag färbt die LED gelb und geht einer bestehenden Sperre vor. Ohne laufenden Prüfauftrag hat eine Sperre Vorrang und färbt die LED rot. Andernfalls geht eine auffällige SOCKS-Beobachtung dem Prüfbefund vor: Fehlgeschlagener Aufbau färbt rot, laufender Aufbau und unbestimmter Zustand gelb. Bei geantworteter oder noch ungeprüfter SOCKS-Verbindung zeigt ein erfolgreicher Prüfbefund grün und eine fehlgeschlagene Prüfung gelb. Ein negativer Prüfbefund sperrt die Analyse und färbt die LED rot, auch wenn die SOCKS-Verbindung geantwortet hat. Die Meldung «SOCKS Adresse:Port nicht erreichbar» erscheint nur bei eindeutigem Befund eines unerreichbaren Proxys; andere Aufbaufehler wie TLS- oder Zielablehnung nennen «Verbindungsaufbau über SOCKS fehlgeschlagen». Für die Beobachtung gelten folgende Begriffe:
+
+- «SOCKS-Verbindung noch nicht geprüft»: Noch kein Verbindungsversuch für diese Route abgeschlossen.
+- «SOCKS-Verbindung wird aufgebaut»: Erster Versuch oder erneuter Aufbau nach Verbindungsfehler.
+- «SOCKS-Verbindung erfolgreich»: HTTP-Antwort über SOCKS empfangen, auch bei HTTP-Fehler oder späterem Body-Timeout.
+- «Verbindungsaufbau über SOCKS fehlgeschlagen»: Eindeutiger Aufbaufehler, Ursache kann auch TLS sein.
+- «SOCKS-Zustand nicht bestimmbar»: Fehler ohne eindeutig beobachtete Phase.
 
 Pro paralleler Abrufgruppe zählt das Ergebnis jeder Anfrage nach ihrer möglichen Wiederholung. Am Gruppenende hat ein verbleibender eindeutiger Aufbaufehler Vorrang vor empfangenen Antworten. Bleiben alle Ergebnisse mehrdeutig, erscheint Gelb. Wird die Gruppe abgebrochen, bleibt der zuletzt veröffentlichte Zustand sichtbar. Einen unerreichbaren Proxy nur bei eindeutigem Befund melden.
 
@@ -296,7 +311,7 @@ Pro paralleler Abrufgruppe zählt das Ergebnis jeder Anfrage nach ihrer möglich
 | `IsTor: false` | «Tor-Ausgang nicht erkannt» | Sperrt Start, erneuten Abruf und Fortsetzen über diesen SOCKS-Endpunkt |
 | Timeout, HTTP-Fehler oder ungültige Antwort | «Tor-Prüfung fehlgeschlagen» | Bestehender Sperrstatus gilt weiter |
 
-Nur ein boolesches Feld `IsTor` in einer erfolgreich gelesenen Antwort liefert einen positiven oder negativen Befund. Das Ergebnis beschreibt die einzelne Prüfanfrage. Die Prüfung ist freiwillig und ändert Modus und Anbieterwahl nicht. Prüfergebnis und Analysesperre gelten getrennt pro [kanonischem SOCKS-Endpunkt](#141-adressen-und-routenbindung) für die Sitzung. Bei einer Sperre zusätzlich «Online-Analyse für diesen SOCKS-Endpunkt gesperrt» anzeigen und Korrektur oder Wiederholungsprüfung anbieten. Das gilt auch nach einem Prüffehler, Anbieterwechsel oder Rückkehr zum selben Endpunkt. Ein bisher ungeprüfter Endpunkt ist ungesperrt. Bei direkter Verbindung und Offline-Beispieldaten verschwinden Prüfmeldung und Sperrhinweis.
+Nur ein boolesches Feld `IsTor` in einer erfolgreich gelesenen Antwort liefert einen positiven oder negativen Befund. Das Ergebnis beschreibt die einzelne Prüfanfrage. Die Prüfung ist freiwillig und ändert Modus und Anbieterwahl nicht. Sie lässt sich in den Einstellungen oder direkt über die [Statuszeile](#143-socks-status) starten, sofern kein Analyseauftrag läuft oder aussteht. Prüfergebnis und Analysesperre gelten getrennt pro [kanonischem SOCKS-Endpunkt](#141-adressen-und-routenbindung) für die Sitzung. Bei einer Sperre «Online-Analyse für diesen SOCKS-Endpunkt gesperrt» anzeigen und die Wiederholungsprüfung anbieten; Korrekturen sind über die Einstellungen erreichbar. Das gilt auch nach einem Prüffehler oder einem Wechsel zwischen Tor-Endpunkten und der Rückkehr zum selben Endpunkt. Beim Übernehmen von «Direkte Verbindung» oder Offline-Beispieldaten wird der Tor-Zustand samt Prüfergebnissen und Sperren verworfen; eine spätere Rückkehr zu Tor beginnt ungeprüft und ungesperrt. Bei direkter Verbindung und Offline-Beispieldaten verschwinden Prüfmeldung, Aktion und Sperrhinweis.
 
 ## 15. Datenschutz
 

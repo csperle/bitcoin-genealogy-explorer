@@ -59,7 +59,7 @@ Die App startet und verwaltet Tor nicht selbst.
    des SOCKS5-Proxys ein.
 5. Trage unter **SOCKS-Port** den zugehörigen TCP-Port ein.
 6. Klicke auf **Übernehmen**.
-7. Kontrolliere die Verbindung mit **Tor-Verbindung prüfen**.
+7. Kontrolliere die Verbindung mit **Tor-Verbindung prüfen**. Im Tor-Modus zeigt die Statuszeile den Verbindungs- und Prüfstatus an.
 
 > [!IMPORTANT]
 > Die App akzeptiert ausschliesslich numerische Loopback- oder private
@@ -90,22 +90,6 @@ oder Konfiguration von Tor ist normalerweise nicht erforderlich.
 
 5. Halte den Tor Browser während der Verwendung der App geöffnet.
    Du kannst ihn minimieren.
-
-Unabhängig von der integrierten Funktion **Tor-Verbindung prüfen**
-kannst du den SOCKS5-Proxy mit `curl` im Terminal testen.
-
-```bash
-curl --proxy socks5h://127.0.0.1:9150 https://check.torproject.org/api/ip
-```
-
-Bei erfolgreicher Verbindung erhältst du eine JSON-Antwort wie diese.
-
-```json
-{
-  "IsTor": true,
-  "IP": ...
-}
-```
 
 ### Variante 2 – Lokaler Tor-Dienst
 

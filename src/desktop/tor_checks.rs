@@ -10,10 +10,16 @@ use eframe::egui;
 use super::run_types::RouteId;
 
 #[derive(Clone, Copy)]
+pub(super) struct CheckResult {
+    pub(super) outcome: TorCheckOutcome,
+    pub(super) unreachable_proxy: bool,
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum CheckStatus {
     Unchecked,
     Running,
-    Finished(TorCheckOutcome),
+    Finished(CheckResult),
 }
 
 #[derive(Default)]
@@ -30,13 +36,18 @@ struct CheckJob {
 
 #[derive(Default)]
 struct CheckState {
-    last: Option<TorCheckOutcome>,
+    last: Option<CheckResult>,
     blocked: bool,
 }
 
 impl TorChecks {
     pub(super) fn is_running(&self) -> bool {
         self.job.is_some()
+    }
+
+    pub(super) fn clear(&mut self) {
+        debug_assert!(!self.is_running());
+        self.endpoints.clear();
     }
 
     pub(super) fn is_blocked(&self, endpoint: TorSocksEndpoint) -> bool {
@@ -84,15 +95,23 @@ impl TorChecks {
                 reports,
             });
         } else {
-            self.record(endpoint, TorCheckOutcome::Failed);
+            self.record(
+                endpoint,
+                TorCheckReport {
+                    outcome: TorCheckOutcome::Failed,
+                    unreachable_proxy: None,
+                },
+            );
         }
     }
 
-    pub(super) fn poll(&mut self, route: RouteId) -> Option<TorCheckReport> {
-        let job = self.job.as_ref()?;
+    pub(super) fn poll(&mut self, route: RouteId) {
+        let Some(job) = self.job.as_ref() else {
+            return;
+        };
         let report = match job.reports.try_recv() {
             Ok(report) => report,
-            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => TorCheckReport {
                 outcome: TorCheckOutcome::Failed,
                 unreachable_proxy: None,
@@ -100,16 +119,18 @@ impl TorChecks {
         };
         let job = self.job.take().expect("finished Tor check");
         if job.route != route {
-            return None;
+            return;
         }
-        self.record(job.endpoint, report.outcome);
-        Some(report)
+        self.record(job.endpoint, report);
     }
 
-    fn record(&mut self, endpoint: TorSocksEndpoint, outcome: TorCheckOutcome) {
+    fn record(&mut self, endpoint: TorSocksEndpoint, report: TorCheckReport) {
         let state = self.endpoints.entry(endpoint).or_default();
-        state.last = Some(outcome);
-        match outcome {
+        state.last = Some(CheckResult {
+            outcome: report.outcome,
+            unreachable_proxy: report.unreachable_proxy.is_some(),
+        });
+        match report.outcome {
             TorCheckOutcome::Recognized => state.blocked = false,
             TorCheckOutcome::NotRecognized => state.blocked = true,
             TorCheckOutcome::Failed => {}
