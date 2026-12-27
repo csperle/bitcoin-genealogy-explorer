@@ -9,6 +9,8 @@
 
 ## Language Conventions
 
+- The UI is in German. Support for additional UI languages is unnecessary.
+- All documentation under `docs/` is in German.
 - Always write commit messages, including subject and body, in English.
 - Always use English names for variables, functions and methods in code. Write code comments, including documentation comments, in English.
 

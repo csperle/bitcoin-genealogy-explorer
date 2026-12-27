@@ -46,7 +46,7 @@ As an experienced Rust developer and software architect, assess whether the chan
 Read the architecture and review rules in AGENTS.md, the assigned diff including new files, and the specific callers, implementations, and tests affected. Consult relevant decisions in docs/DECISIONS.md as needed. Examine only affected review areas in depth. Focus follow-up reviews on the fixes and their effects.
 
 1. Correctness and security
-Check conditions, boundary values, error paths, and inconsistent states, as well as regressions in behavior, interfaces, and persistence. Look for concrete race conditions, stale results, and resources left unreleased on failure or cancellation. Watch for unchecked inputs, unexpected network or file access, sensitive data in logs, and bypassed safeguards. Identify missing or inadequate tests for changed behavior.
+Check conditions, boundary values, error paths, and inconsistent states, as well as regressions in behavior, interfaces, and persistence. The UI is in German. Support for additional UI languages is unnecessary. Look for concrete race conditions, stale results, and resources left unreleased on failure or cancellation. Watch for unchecked inputs, unexpected network or file access, sensitive data in logs, and bypassed safeguards. Identify missing or inadequate tests for changed behavior.
 
 2. Responsibilities and cohesion
 Check which parts change for the same reason and where independent responsibilities converge in a module or central object. Look for clear domain responsibilities and separation of presentation, flow control, domain logic, and infrastructure.

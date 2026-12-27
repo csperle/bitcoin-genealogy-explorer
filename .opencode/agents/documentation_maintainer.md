@@ -73,6 +73,7 @@ Rules for condensing text
 - Shorten only affected sections and duplicates you find. Report further opportunities to shorten text instead of rewriting entire documents.
 
 Designated locations
+- The UI is in German. Support for additional UI languages is unnecessary. All documentation under docs/ is in German.
 - README.md: Getting started and usage.
 - AGENTS.md: Workflow, stack, architecture, and checks, including recurring manual check requirements. Change rules only when instructed.
 - docs/SPEC.md: Only lasting product requirements, excluding test coverage and acceptance status. Update requirements only when they are new or have changed.
