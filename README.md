@@ -104,6 +104,10 @@ Das Programm liegt danach unter `target\release\bitcoin-genealogy-explorer.exe`.
 
 Für weitere Offline-Beispiele kann die Adresse `bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4` manuell eingegeben werden. Starte damit eine neue Analyse. Wähle zum Beispiel einen Output einer Sammelzahlung. Unter «Transaktionsmuster» findest du neben den Messwerten auch mögliche Erklärungen.
 
+## Online-Analyse starten
+
+Prüfe vor dem Start unter «Einstellungen / API-Abrufe», welcher [Datenanbieter und welche Verbindungsart](docs/SPEC.md#14-datenanbieter) ausgewählt sind. Standardmässig verbindet sich die App direkt mit Blockstream. Möchtest du einen eigenen Anbieter verwenden, folge der Anleitung unter [Eigenen Datenanbieter anbinden](#eigenen-datenanbieter-anbinden); für eine Verbindung über Tor folge der Anleitung unter [Tor einbinden](#tor-einbinden). Gib anschliessend die öffentliche Mainnet-Adresse ein, die du untersuchen möchtest. Lies den [Datenschutzhinweis](docs/SPEC.md#15-datenschutz) und starte die Analyse.
+
 ## Tor einbinden
 
 Die App kann API-Abrufe über das Tor-Netzwerk leiten. Dazu benötigt sie
@@ -182,15 +186,17 @@ Beispielkonfiguration:
 | Tor SOCKS-Adresse | `192.168.1.100` |
 | SOCKS-Port | `9050` |
 
-## Eigene Adresse untersuchen
+## Eigenen Datenanbieter anbinden
 
-Für einen eigenen Server wähle unter «Einstellungen / API-Abrufe» die Option «Eigener Anbieter». Gib Host und Port zusammen ein, etwa `192.168.1.20:50001` oder `[::1]:50001`. Nach deiner Freigabe erkennt die App [electrs](https://github.com/romanz/electrs) mit Electrum 1.4 oder Esplora automatisch.
+Statt Blockstream kannst du einen anderen Datenanbieter für Online-Analysen verwenden. Das kann ein öffentlicher Esplora- oder Electrum-Server sein oder ein selbst betriebener [electrs](https://github.com/romanz/electrs)-Server im Internet oder im lokalen Netzwerk. Für Electrum wird Protokollversion 1.4 benötigt; der Server muss die für die Analyse erforderlichen Daten bereitstellen.
 
-Die Ports 443 und 50002 verwenden TLS. Andere Ports sind bei dieser Eingabe **unverschlüsselt**. Für TLS auf einem anderen Port gib etwa `https://server.example:8443` ein. Liegt Esplora ausserhalb von `/` und `/api`, gib die vollständige API-URL an.
+Wähle unter «Einstellungen / API-Abrufe» die Option «Eigener Anbieter» und gib Host und Port zusammen ein, etwa `192.168.1.21:50001` oder `[::1]:50001`. Alternativ kannst du eine vollständige API-URL eingeben. Nach deiner Freigabe prüft die App den Server und erkennt automatisch, ob dieser Electrum 1.4 oder Esplora anbietet. Liegt die Esplora-API ausserhalb von `/` und `/api`, gib ihre vollständige Basis-URL einschliesslich Pfad ein.
 
-Prüfe vor dem Start unter «Einstellungen / API-Abrufe» den [Datenanbieter und die Verbindungsart](docs/SPEC.md#14-datenanbieter). Die App startet mit direkter Verbindung zu Blockstream; für Tor folgst du [Tor einbinden](#tor-einbinden). Gib deine öffentliche Mainnet-Adresse ein und beachte den [Datenschutzhinweis](docs/SPEC.md#15-datenschutz), bevor du die Anfrage bestätigst.
+Bei der Eingabe von Host und Port verwenden die Ports 443 und 50002 TLS; andere Ports sind **unverschlüsselt**. Für TLS auf einem anderen Port gib eine URL mit `https://` ein, etwa `https://server.example:8443`.
 
 ## Entwicklung
+
+Die App entstand mithilfe von Agentic Coding in Zusammenarbeit mit Codex und OpenCode. Dabei unterstützten die Werkzeuge die Entwicklung, indem sie unter anderem Code erstellten und überarbeiteten, Tests ausführten und die Dokumentation pflegten.
 
 Die [Engine](AGENTS.md#architecture) lässt sich ohne Fenster testen.
 
