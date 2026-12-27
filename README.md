@@ -16,11 +16,13 @@ Bitcoin Genealogy Explorer ist eine native Linux-Desktop-App, die die Transaktio
 
 Der vollständig untersuchte Offline-Beispielgraph zeigt zwei Ausgangs-Outputs, ihre gemeinsamen Vorfahren und den Coinbase-Endpunkt.
 
-## Starten
+## App bauen und starten
 
-Du brauchst Linux mit einer X11- oder Wayland-Sitzung und einen Grafiktreiber mit `wgpu`-Unterstützung (zum Beispiel Vulkan mit Mesa).
+### Linux
 
-### Rust installieren
+Unter Linux brauchst du eine X11- oder Wayland-Sitzung und einen Grafiktreiber mit `wgpu`-Unterstützung (zum Beispiel Vulkan mit Mesa).
+
+#### Rust installieren
 
 Installiere Rust mit Cargo über [rustup](https://rustup.rs/):
 
@@ -38,13 +40,61 @@ cargo --version
 
 Die passende stabile Toolchain wird beim ersten Cargo-Aufruf automatisch anhand von `rust-toolchain.toml` eingerichtet.
 
-### App starten
+#### App starten
 
 Starte die App im geklonten Repository:
 
 ```sh
 cargo run --locked
 ```
+
+#### Release-Version bauen
+
+Baue die optimierte Version im geklonten Repository:
+
+```sh
+cargo build --release --locked
+```
+
+Das Programm liegt danach unter `target/release/bitcoin-genealogy-explorer`.
+
+### macOS (Nicht getestet!)
+
+Das Bauen und Ausführen unter macOS wurde **nicht getestet**. Plattformspezifische Anpassungen können nötig sein.
+
+Öffne ein Terminal und installiere die Xcode Command Line Tools, sofern sie noch nicht installiert sind:
+
+```sh
+xcode-select --install
+```
+
+Installiere anschliessend Rust und Cargo über [rustup](https://rust-lang.org/tools/install/) und folge den Anweisungen:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+Lade die Umgebung mit `source "$HOME/.cargo/env"`, wechsle in das geklonte Repository und baue die App:
+
+```sh
+cargo build --release --locked
+```
+
+Das Programm liegt danach unter `target/release/bitcoin-genealogy-explorer`. Alternativ startet `cargo run --locked` die App direkt aus dem Repository.
+
+### Windows (Nicht getestet!)
+
+Das Bauen und Ausführen unter Windows wurde **nicht getestet**. Plattformspezifische Anpassungen können nötig sein.
+
+Lade den Windows-Installer von [rustup](https://rust-lang.org/tools/install/) herunter und folge den Anweisungen. Verwende die vorgeschlagene MSVC-Toolchain und öffne danach PowerShell neu.
+
+Wechsle in PowerShell in das geklonte Repository und baue die App:
+
+```sh
+cargo build --release --locked
+```
+
+Das Programm liegt danach unter `target\release\bitcoin-genealogy-explorer.exe`. Alternativ startet `cargo run --locked` die App direkt aus dem Repository.
 
 ## Offline ausprobieren
 
