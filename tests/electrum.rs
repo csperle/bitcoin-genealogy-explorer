@@ -3,7 +3,8 @@ use std::{
     net::{SocketAddr, TcpListener, TcpStream},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc,
     },
     thread::{self, JoinHandle},
     time::Duration,
@@ -49,6 +50,14 @@ impl Electrs {
     }
 
     fn with_spend(invalid_proof: bool, include_spend: bool) -> Self {
+        Self::build(invalid_proof, include_spend, false)
+    }
+
+    fn with_wrong_id_response() -> Self {
+        Self::build(false, true, true)
+    }
+
+    fn build(invalid_proof: bool, include_spend: bool, wrong_id_once: bool) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap().to_string();
@@ -57,6 +66,7 @@ impl Electrs {
         let thread_requests = Arc::clone(&requests);
         let thread_stop = Arc::clone(&stop);
         let worker = thread::spawn(move || {
+            let mut wrong_id_pending = wrong_id_once;
             let block = genesis_block(Network::Bitcoin);
             let tx = &block.txdata[0];
             let txid = tx.compute_txid().to_string();
@@ -111,6 +121,18 @@ impl Electrs {
                     let request: Value = serde_json::from_str(&line).unwrap();
                     thread_requests.lock().unwrap().push(request.clone());
                     let method = request["method"].as_str().unwrap();
+                    if wrong_id_pending
+                        && method == "blockchain.transaction.get"
+                        && request["params"][1] == json!(false)
+                    {
+                        wrong_id_pending = false;
+                        let wrong = json!({
+                            "jsonrpc": "2.0",
+                            "id": request["id"].as_u64().unwrap() + 1000,
+                            "result": raw.clone(),
+                        });
+                        writeln!(stream, "{wrong}").unwrap();
+                    }
                     let result = match method {
                         "server.version" => json!(["electrs", "1.4"]),
                         "server.features" => {
@@ -593,5 +615,423 @@ fn cancellation_after_a_proven_spend_keeps_only_the_positive_evidence() {
     assert_eq!(
         history.outputs[1].metadata.history_spend_status,
         SpendStatus::Unknown
+    );
+}
+
+struct RpcServer {
+    address: String,
+    connections: Arc<AtomicUsize>,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl RpcServer {
+    fn start(
+        mut handler: impl FnMut(usize, &mut BufReader<TcpStream>, &AtomicBool) + Send + 'static,
+    ) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let connections = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_connections = Arc::clone(&connections);
+        let thread_stop = Arc::clone(&stop);
+        let worker = thread::spawn(move || {
+            while !thread_stop.load(Ordering::Relaxed) {
+                let (stream, _) = match listener.accept() {
+                    Ok(pair) => pair,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(2));
+                        continue;
+                    }
+                    Err(error) => panic!("accept: {error}"),
+                };
+                let index = thread_connections.fetch_add(1, Ordering::Relaxed);
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_millis(100)))
+                    .unwrap();
+                stream
+                    .set_write_timeout(Some(Duration::from_millis(1000)))
+                    .unwrap();
+                let mut reader = BufReader::new(stream);
+                handler(index, &mut reader, &thread_stop);
+            }
+            while listener.accept().is_ok() {
+                thread_connections.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+        Self {
+            address,
+            connections,
+            stop,
+            worker: Some(worker),
+        }
+    }
+
+    fn provider(&self) -> AutoProvider {
+        AutoProvider::new(
+            HttpTransport::new(&format!("http://{}", self.address), Duration::from_secs(2))
+                .unwrap(),
+        )
+    }
+
+    fn finish(mut self) -> usize {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(worker) = self.worker.take() {
+            worker.join().unwrap();
+        }
+        self.connections.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for RpcServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn next_request(reader: &mut BufReader<TcpStream>, stop: &AtomicBool) -> Option<Value> {
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) => return None,
+            Ok(_) => return Some(serde_json::from_str(&line).unwrap()),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                if stop.load(Ordering::Relaxed) {
+                    return None;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => panic!("read: {error}"),
+        }
+    }
+}
+
+fn reply(reader: &mut BufReader<TcpStream>, request: &Value, result: Value) {
+    let response = json!({"jsonrpc": "2.0", "id": request["id"], "result": result});
+    let stream = reader.get_mut();
+    writeln!(stream, "{response}").unwrap();
+    stream.flush().unwrap();
+}
+
+fn reply_error(reader: &mut BufReader<TcpStream>, request: &Value) {
+    let response = json!({
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "error": {"code": -1, "message": "failed"}
+    });
+    let stream = reader.get_mut();
+    writeln!(stream, "{response}").unwrap();
+    stream.flush().unwrap();
+}
+
+fn record_method(methods: &Arc<Mutex<Vec<String>>>, request: &Value) -> String {
+    let method = request["method"].as_str().unwrap().to_owned();
+    methods.lock().unwrap().push(method.clone());
+    method
+}
+
+#[test]
+fn electrum_reconnects_once_when_a_used_connection_closes() {
+    let block = genesis_block(Network::Bitcoin);
+    let header = hex::encode(serialize(&block.header));
+    let genesis_hash = block.block_hash().to_string();
+    let methods = Arc::new(Mutex::new(Vec::new()));
+    let thread_methods = Arc::clone(&methods);
+    let server = RpcServer::start(move |index, reader, stop| {
+        let requests = match index {
+            0 => 3,
+            1 => 3,
+            2 => 4,
+            _ => panic!("unexpected connection {index}"),
+        };
+        for _ in 0..requests {
+            let Some(request) = next_request(reader, stop) else {
+                return;
+            };
+            match record_method(&thread_methods, &request).as_str() {
+                "server.version" => reply(reader, &request, json!(["electrs", "1.4"])),
+                "server.features" => reply(reader, &request, json!({"genesis_hash": genesis_hash})),
+                "blockchain.headers.subscribe" if index == 0 => {
+                    reply(reader, &request, json!({"height": 100, "hex": header}))
+                }
+                "blockchain.scripthash.subscribe" if index == 1 => {
+                    reply(reader, &request, Value::Null)
+                }
+                "blockchain.scripthash.get_history" if index == 2 => {
+                    reply(reader, &request, json!([]))
+                }
+                "blockchain.block.header" if index == 2 => reply(reader, &request, json!(header)),
+                method => panic!("unexpected method on connection {index}: {method}"),
+            }
+        }
+    });
+    let mut provider = server.provider();
+    let cancelled = AtomicBool::new(false);
+    let cutoff = provider.latest_cutoff(&cancelled).unwrap();
+    assert_eq!(cutoff.height, 100);
+    let history = provider.history(&[0x51], cutoff);
+    assert_eq!(history.status, HistoryStatus::CompleteAccordingToSource);
+    assert_eq!(server.finish(), 3);
+    assert_eq!(
+        *methods.lock().unwrap(),
+        vec![
+            "server.version".to_owned(),
+            "server.features".to_owned(),
+            "blockchain.headers.subscribe".to_owned(),
+            "server.version".to_owned(),
+            "server.features".to_owned(),
+            "blockchain.scripthash.subscribe".to_owned(),
+            "server.version".to_owned(),
+            "server.features".to_owned(),
+            "blockchain.scripthash.get_history".to_owned(),
+            "blockchain.block.header".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn electrum_cancellation_on_a_reused_connection_does_not_reconnect() {
+    let block = genesis_block(Network::Bitcoin);
+    let header = hex::encode(serialize(&block.header));
+    let genesis_hash = block.block_hash().to_string();
+    let (seen_tx, seen_rx) = mpsc::channel();
+    let methods = Arc::new(Mutex::new(Vec::new()));
+    let thread_methods = Arc::clone(&methods);
+    let server = RpcServer::start(move |index, reader, stop| {
+        let requests = match index {
+            0 => 3,
+            1 => 4,
+            _ => panic!("unexpected connection {index}"),
+        };
+        for _ in 0..requests {
+            let Some(request) = next_request(reader, stop) else {
+                return;
+            };
+            match record_method(&thread_methods, &request).as_str() {
+                "server.version" => reply(reader, &request, json!(["electrs", "1.4"])),
+                "server.features" => reply(reader, &request, json!({"genesis_hash": genesis_hash})),
+                "blockchain.headers.subscribe" if index == 0 => {
+                    reply(reader, &request, json!({"height": 100, "hex": header}))
+                }
+                "blockchain.scripthash.subscribe" if index == 1 => {
+                    reply(reader, &request, Value::Null)
+                }
+                "blockchain.scripthash.get_history" if index == 1 => {
+                    seen_tx.send(()).unwrap();
+                    while !stop.load(Ordering::Relaxed) {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    return;
+                }
+                method => panic!("unexpected method on connection {index}: {method}"),
+            }
+        }
+    });
+    let mut provider = server.provider();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let cutoff = provider.latest_cutoff(cancelled.as_ref()).unwrap();
+    let cancel_flag = Arc::clone(&cancelled);
+    let canceller = thread::spawn(move || {
+        seen_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        cancel_flag.store(true, Ordering::Relaxed);
+    });
+    let history = provider.history_cancellable(&[0x51], cutoff, cancelled.as_ref(), &mut |_| {});
+    assert_eq!(
+        history.status,
+        HistoryStatus::Interrupted(HistoryIssue::Cancelled)
+    );
+    canceller.join().unwrap();
+    assert_eq!(server.finish(), 2);
+    assert_eq!(
+        *methods.lock().unwrap(),
+        vec![
+            "server.version".to_owned(),
+            "server.features".to_owned(),
+            "blockchain.headers.subscribe".to_owned(),
+            "server.version".to_owned(),
+            "server.features".to_owned(),
+            "blockchain.scripthash.subscribe".to_owned(),
+            "blockchain.scripthash.get_history".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn electrum_cancellation_during_reconnect_does_not_retry_again() {
+    let block = genesis_block(Network::Bitcoin);
+    let header = hex::encode(serialize(&block.header));
+    let genesis_hash = block.block_hash().to_string();
+    let (seen_tx, seen_rx) = mpsc::channel();
+    let methods = Arc::new(Mutex::new(Vec::new()));
+    let thread_methods = Arc::clone(&methods);
+    let server = RpcServer::start(move |index, reader, stop| {
+        let requests = match index {
+            0 => 3,
+            1 => 3,
+            2 => 3,
+            _ => panic!("unexpected connection {index}"),
+        };
+        for _ in 0..requests {
+            let Some(request) = next_request(reader, stop) else {
+                return;
+            };
+            match record_method(&thread_methods, &request).as_str() {
+                "server.version" => reply(reader, &request, json!(["electrs", "1.4"])),
+                "server.features" => reply(reader, &request, json!({"genesis_hash": genesis_hash})),
+                "blockchain.headers.subscribe" if index == 0 => {
+                    reply(reader, &request, json!({"height": 100, "hex": header}))
+                }
+                "blockchain.scripthash.subscribe" if index == 1 => {
+                    reply(reader, &request, Value::Null)
+                }
+                "blockchain.scripthash.get_history" if index == 2 => {
+                    seen_tx.send(()).unwrap();
+                    while !stop.load(Ordering::Relaxed) {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    return;
+                }
+                method => panic!("unexpected method on connection {index}: {method}"),
+            }
+        }
+    });
+    let mut provider = server.provider();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let cutoff = provider.latest_cutoff(cancelled.as_ref()).unwrap();
+    let cancel_flag = Arc::clone(&cancelled);
+    let canceller = thread::spawn(move || {
+        seen_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        cancel_flag.store(true, Ordering::Relaxed);
+    });
+    let history = provider.history_cancellable(&[0x51], cutoff, cancelled.as_ref(), &mut |_| {});
+    assert_eq!(
+        history.status,
+        HistoryStatus::Interrupted(HistoryIssue::Cancelled)
+    );
+    canceller.join().unwrap();
+    assert_eq!(server.finish(), 3);
+    assert_eq!(
+        *methods.lock().unwrap(),
+        vec![
+            "server.version".to_owned(),
+            "server.features".to_owned(),
+            "blockchain.headers.subscribe".to_owned(),
+            "server.version".to_owned(),
+            "server.features".to_owned(),
+            "blockchain.scripthash.subscribe".to_owned(),
+            "server.version".to_owned(),
+            "server.features".to_owned(),
+            "blockchain.scripthash.get_history".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn electrum_json_rpc_error_does_not_trigger_a_reconnect() {
+    let block = genesis_block(Network::Bitcoin);
+    let header = hex::encode(serialize(&block.header));
+    let genesis_hash = block.block_hash().to_string();
+    let methods = Arc::new(Mutex::new(Vec::new()));
+    let thread_methods = Arc::clone(&methods);
+    let server = RpcServer::start(move |index, reader, stop| {
+        let requests = match index {
+            0 => 3,
+            1 => 4,
+            _ => panic!("unexpected connection {index}"),
+        };
+        for _ in 0..requests {
+            let Some(request) = next_request(reader, stop) else {
+                return;
+            };
+            match record_method(&thread_methods, &request).as_str() {
+                "server.version" => reply(reader, &request, json!(["electrs", "1.4"])),
+                "server.features" => reply(reader, &request, json!({"genesis_hash": genesis_hash})),
+                "blockchain.headers.subscribe" if index == 0 => {
+                    reply(reader, &request, json!({"height": 100, "hex": header}))
+                }
+                "blockchain.scripthash.subscribe" if index == 1 => {
+                    reply(reader, &request, Value::Null)
+                }
+                "blockchain.scripthash.get_history" if index == 1 => {
+                    reply_error(reader, &request);
+                }
+                method => panic!("unexpected method on connection {index}: {method}"),
+            }
+        }
+    });
+    let mut provider = server.provider();
+    let cancelled = AtomicBool::new(false);
+    let cutoff = provider.latest_cutoff(&cancelled).unwrap();
+    let history = provider.history(&[0x51], cutoff);
+    assert_eq!(
+        history.status,
+        HistoryStatus::Interrupted(HistoryIssue::Unavailable)
+    );
+    assert_eq!(server.finish(), 2);
+    assert_eq!(
+        *methods.lock().unwrap(),
+        vec![
+            "server.version".to_owned(),
+            "server.features".to_owned(),
+            "blockchain.headers.subscribe".to_owned(),
+            "server.version".to_owned(),
+            "server.features".to_owned(),
+            "blockchain.scripthash.subscribe".to_owned(),
+            "blockchain.scripthash.get_history".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn electrum_protocol_error_discards_the_connection_for_the_next_request() {
+    use bitcoin_genealogy_explorer::{
+        HistoricalTransaction, OpenReason, OutPoint, TransactionIdentity,
+    };
+
+    let block = genesis_block(Network::Bitcoin);
+    let server = Electrs::with_wrong_id_response();
+    let mut provider = server.provider();
+    let cancelled = AtomicBool::new(false);
+    let cutoff = provider.latest_cutoff(&cancelled).unwrap();
+    assert_eq!(cutoff.height, 101);
+    let mut source = provider.input_source(cutoff).unwrap();
+    let genesis_tx = &block.txdata[0];
+    let mut spending = genesis_tx.clone();
+    spending.input[0].previous_output = bitcoin::OutPoint::new(genesis_tx.compute_txid(), 0);
+    let id = TransactionIdentity {
+        occurrence: HistoricalTransaction {
+            block_hash: cutoff.hash,
+            position: 1,
+        },
+        txid: hex::decode(spending.compute_txid().to_string())
+            .unwrap()
+            .try_into()
+            .unwrap(),
+        block_height: 101,
+    };
+    assert_eq!(
+        source.inputs(id, &cancelled, &mut |_| {}),
+        Err(OpenReason::Inconsistent)
+    );
+    let inputs = source.inputs(id, &cancelled, &mut |_| {}).unwrap();
+    assert_eq!(
+        inputs,
+        vec![OutPoint {
+            txid: hex::decode(genesis_tx.compute_txid().to_string())
+                .unwrap()
+                .try_into()
+                .unwrap(),
+            index: 0,
+        }]
     );
 }
