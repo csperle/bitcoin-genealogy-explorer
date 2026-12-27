@@ -42,7 +42,7 @@ fn header(raw: &str) -> Result<Header> {
 }
 
 impl Rpc {
-    pub(super) fn tip(&mut self, cancelled: &AtomicBool) -> Result<ChainCutoff> {
+    pub(crate) fn tip(&mut self, cancelled: &AtomicBool) -> Result<ChainCutoff> {
         let tip: Tip = self.call("blockchain.headers.subscribe", json!([]), cancelled)?;
         Ok(ChainCutoff {
             height: tip.height,

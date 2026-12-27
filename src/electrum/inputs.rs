@@ -7,7 +7,7 @@ use std::collections::{HashMap, VecDeque};
 
 const RESOLVED_OUTPUT_CACHE_CAPACITY: usize = 4096;
 
-pub(super) struct Inputs {
+pub(crate) struct Inputs {
     rpc: Rpc,
     cutoff: ChainCutoff,
     spending: Option<(TransactionIdentity, Vec<OutPoint>)>,
@@ -31,7 +31,7 @@ fn reason(error: HistoryError) -> OpenReason {
 }
 
 impl Inputs {
-    pub fn new(transport: HttpTransport, cutoff: ChainCutoff) -> Self {
+    pub(crate) fn new(transport: HttpTransport, cutoff: ChainCutoff) -> Self {
         Self {
             rpc: Rpc::new(transport),
             cutoff,

@@ -11,7 +11,7 @@ struct Entry {
 }
 
 impl Rpc {
-    pub(super) fn history(
+    pub(crate) fn history(
         &mut self,
         script: &[u8],
         cutoff: ChainCutoff,

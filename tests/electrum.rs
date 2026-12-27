@@ -19,8 +19,8 @@ use bitcoin::{
 use bitcoin_genealogy_explorer::{
     AddressHistorySource, AnalysisHistorySource, HistoryError, HistoryIssue, HistoryStatus,
     SpendStatus,
-    electrum::AutoProvider,
     esplora::{HttpNetwork, HttpRoute, HttpTransport, SocksStatus, TorSocksEndpoint},
+    provider::AutoProvider,
 };
 use rustls::{
     ServerConfig, ServerConnection, StreamOwned,

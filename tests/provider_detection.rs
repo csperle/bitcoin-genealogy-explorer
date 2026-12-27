@@ -8,8 +8,8 @@ use std::{
 
 use bitcoin_genealogy_explorer::{
     AnalysisHistorySource, HistoryError, HistoryIssue,
-    electrum::AutoProvider,
     esplora::{HttpTransport, TorSocksEndpoint},
+    provider::AutoProvider,
 };
 use serde_json::{Value, json};
 

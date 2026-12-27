@@ -5,8 +5,8 @@ use std::{
 
 use bitcoin_genealogy_explorer::{
     AnalysisHistorySource, ChainCutoff, Source,
-    electrum::AutoProvider,
     esplora::{HttpNetwork, HttpRoute, HttpTransport, LanApiEndpoint, TorSocksEndpoint},
+    provider::AutoProvider,
 };
 
 use crate::{

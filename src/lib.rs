@@ -1,10 +1,11 @@
 mod address_history;
 mod analysis;
 mod ancestry;
-pub mod electrum;
+mod electrum;
 pub mod esplora;
 mod output;
 mod paths;
+pub mod provider;
 mod statistics;
 pub mod transaction_pattern;
 

@@ -8,7 +8,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 const MAX_LINE: u64 = 16 * 1024 * 1024;
 const HEADER_CACHE_CAPACITY: usize = 64;
 
-pub(super) struct Rpc {
+pub(crate) struct Rpc {
     transport: HttpTransport,
     stream: Option<Stream>,
     reused: bool,
@@ -42,7 +42,7 @@ fn transport_error(error: TransportError) -> HistoryError {
 }
 
 impl Rpc {
-    pub(super) fn new(transport: HttpTransport) -> Self {
+    pub(crate) fn new(transport: HttpTransport) -> Self {
         Self {
             transport,
             stream: None,
@@ -74,7 +74,7 @@ impl Rpc {
         self.check_network(cancelled)
     }
 
-    pub(super) fn negotiate(&mut self, cancelled: &AtomicBool) -> Result<()> {
+    pub(crate) fn negotiate(&mut self, cancelled: &AtomicBool) -> Result<()> {
         self.stream = None;
         self.reused = false;
         self.stream = Some(
@@ -93,7 +93,7 @@ impl Rpc {
         Ok(())
     }
 
-    pub(super) fn check_network(&mut self, cancelled: &AtomicBool) -> Result<()> {
+    pub(crate) fn check_network(&mut self, cancelled: &AtomicBool) -> Result<()> {
         let params = json!([]);
         let features: Value = self
             .exchange("server.features", &params, cancelled)

@@ -59,7 +59,7 @@
 
 **Kontext.** Die [Tor-Prüfung](SPEC.md#144-manuelle-tor-prüfung) soll dieselbe Route verwenden wie die Analyse. Mehrere Anbieter können über dieselbe Route erreichbar sein.
 
-**Entscheidung.** Jede Route besitzt einen eigenen HTTP-Client mit Verbindungspool und Laufzeit. Esplora und Tor Check teilen den HTTP-Client. [Electrum](../src/electrum.rs) nutzt dieselbe Laufzeit und [Routenbindung](SPEC.md#141-adressen-und-routenbindung) für [TCP und TLS](../src/esplora/http_transport/stream.rs). Kanonische Endpunkte halten Prüf- und Verbindungsziel identisch. Tor verwendet SOCKS mit entfernter Namensauflösung.
+**Entscheidung.** Jede Route besitzt einen eigenen HTTP-Client mit Verbindungspool und Laufzeit. Esplora und Tor Check teilen den HTTP-Client. Die [Protokollauswahl](../src/provider.rs) und [Electrum](../src/electrum.rs) nutzen dieselbe Laufzeit und [Routenbindung](SPEC.md#141-adressen-und-routenbindung) für [TCP und TLS](../src/esplora/http_transport/stream.rs). Kanonische Endpunkte halten Prüf- und Verbindungsziel identisch. Tor verwendet SOCKS mit entfernter Namensauflösung.
 
 **Konsequenzen.** Ein Anbieterwechsel auf derselben Route kann den Pool weiterverwenden. Basis-URL und Drosselung müssen deshalb getrennt vom gemeinsamen Zugang verwaltet werden. Ein Routenwechsel erfordert die Ablösung des bisherigen Zugangs.
 
