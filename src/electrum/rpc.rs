@@ -1,15 +1,20 @@
 use super::*;
 use crate::esplora::{Stream, TransportError};
+use bitcoin::block::Header;
 use serde::de::DeserializeOwned;
+use std::collections::{HashMap, VecDeque};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 
 const MAX_LINE: u64 = 16 * 1024 * 1024;
+const HEADER_CACHE_CAPACITY: usize = 64;
 
 pub(super) struct Rpc {
     transport: HttpTransport,
     stream: Option<Stream>,
     reused: bool,
     id: u64,
+    headers: HashMap<u32, Header>,
+    header_order: VecDeque<u32>,
 }
 
 enum ExchangeError {
@@ -43,7 +48,23 @@ impl Rpc {
             stream: None,
             reused: false,
             id: 0,
+            headers: HashMap::new(),
+            header_order: VecDeque::new(),
         }
+    }
+
+    pub(super) fn cached_header(&self, height: u32) -> Option<Header> {
+        self.headers.get(&height).copied()
+    }
+
+    pub(super) fn cache_header(&mut self, height: u32, header: Header) {
+        if self.header_order.len() == HEADER_CACHE_CAPACITY
+            && let Some(oldest) = self.header_order.pop_front()
+        {
+            self.headers.remove(&oldest);
+        }
+        self.header_order.push_back(height);
+        self.headers.insert(height, header);
     }
 
     fn connect(&mut self, cancelled: &AtomicBool) -> Result<()> {

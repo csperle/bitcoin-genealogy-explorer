@@ -1035,3 +1035,384 @@ fn electrum_protocol_error_discards_the_connection_for_the_next_request() {
         }]
     );
 }
+
+struct AncestryFixture {
+    genesis_txid: String,
+    genesis_raw: String,
+    genesis_header: bitcoin::block::Header,
+    genesis_header_hex: String,
+    spending_txid: String,
+    spending_raw: String,
+    spending_header_hex: String,
+}
+
+impl AncestryFixture {
+    fn new() -> Self {
+        let block = genesis_block(Network::Bitcoin);
+        let genesis_tx = block.txdata[0].clone();
+        let genesis_txid = genesis_tx.compute_txid().to_string();
+        let genesis_raw = hex::encode(serialize(&genesis_tx));
+        let genesis_header = block.header;
+        let genesis_header_hex = hex::encode(serialize(&genesis_header));
+        let mut spending = genesis_tx.clone();
+        spending.input[0].previous_output = bitcoin::OutPoint::new(genesis_tx.compute_txid(), 0);
+        let spending_txid = spending.compute_txid().to_string();
+        let spending_raw = hex::encode(serialize(&spending));
+        let mut spending_header = block.header;
+        spending_header.merkle_root = bitcoin::merkle_tree::calculate_root(
+            [
+                genesis_tx.compute_txid().to_raw_hash(),
+                spending.compute_txid().to_raw_hash(),
+            ]
+            .into_iter(),
+        )
+        .unwrap()
+        .into();
+        let spending_header_hex = hex::encode(serialize(&spending_header));
+        Self {
+            genesis_txid,
+            genesis_raw,
+            genesis_header,
+            genesis_header_hex,
+            spending_txid,
+            spending_raw,
+            spending_header_hex,
+        }
+    }
+
+    fn genesis_hash(&self) -> String {
+        self.genesis_header.block_hash().to_string()
+    }
+
+    fn spending_identity(
+        &self,
+        cutoff: bitcoin_genealogy_explorer::ChainCutoff,
+    ) -> bitcoin_genealogy_explorer::TransactionIdentity {
+        use bitcoin_genealogy_explorer::{HistoricalTransaction, TransactionIdentity};
+
+        TransactionIdentity {
+            occurrence: HistoricalTransaction {
+                block_hash: cutoff.hash,
+                position: 1,
+            },
+            txid: hex::decode(&self.spending_txid)
+                .unwrap()
+                .try_into()
+                .unwrap(),
+            block_height: 101,
+        }
+    }
+
+    fn respond(&self, request: &Value, confirmations: u32) -> Value {
+        match request["method"].as_str().unwrap() {
+            "server.version" => json!(["electrs", "1.4"]),
+            "server.features" => json!({"genesis_hash": self.genesis_hash()}),
+            "blockchain.headers.subscribe" => {
+                json!({"height": 101, "hex": self.spending_header_hex})
+            }
+            "blockchain.transaction.get" if request["params"][1] == json!(true) => {
+                json!({
+                    "hex": self.genesis_raw,
+                    "blockhash": self.genesis_hash(),
+                    "confirmations": confirmations,
+                })
+            }
+            "blockchain.transaction.get" => {
+                if request["params"][0] == self.spending_txid {
+                    json!(self.spending_raw)
+                } else {
+                    panic!("unexpected transaction: {}", request["params"][0])
+                }
+            }
+            "blockchain.block.header" => match request["params"][0].as_u64() {
+                Some(100) => json!(self.genesis_header_hex),
+                Some(101) => json!(self.spending_header_hex),
+                height => panic!("unexpected header height: {height:?}"),
+            },
+            "blockchain.transaction.get_merkle" => {
+                if request["params"][0] == self.spending_txid {
+                    json!({"block_height": 101, "pos": 1, "merkle": [self.genesis_txid]})
+                } else if request["params"][0] == self.genesis_txid {
+                    json!({"block_height": 100, "pos": 0, "merkle": []})
+                } else {
+                    panic!("unexpected proof: {}", request["params"][0])
+                }
+            }
+            method => panic!("unexpected method: {method}"),
+        }
+    }
+}
+
+#[test]
+fn electrum_input_resolution_reuses_cached_output_without_requests_or_phases() {
+    use bitcoin_genealogy_explorer::{FetchPhase, OutPoint};
+
+    let server = Electrs::with_spend(false, true);
+    let mut provider = server.provider();
+    let cancelled = AtomicBool::new(false);
+    let cutoff = provider.latest_cutoff(&cancelled).unwrap();
+    let block = genesis_block(Network::Bitcoin);
+    let genesis_tx = &block.txdata[0];
+    let mut spending = genesis_tx.clone();
+    spending.input[0].previous_output = bitcoin::OutPoint::new(genesis_tx.compute_txid(), 0);
+    let id = bitcoin_genealogy_explorer::TransactionIdentity {
+        occurrence: bitcoin_genealogy_explorer::HistoricalTransaction {
+            block_hash: cutoff.hash,
+            position: 1,
+        },
+        txid: hex::decode(spending.compute_txid().to_string())
+            .unwrap()
+            .try_into()
+            .unwrap(),
+        block_height: 101,
+    };
+    let mut source = provider.input_source(cutoff).unwrap();
+    let inputs = source.inputs(id, &cancelled, &mut |_| {}).unwrap();
+    assert_eq!(
+        inputs,
+        vec![OutPoint {
+            txid: hex::decode(genesis_tx.compute_txid().to_string())
+                .unwrap()
+                .try_into()
+                .unwrap(),
+            index: 0,
+        }]
+    );
+
+    let mut phases = Vec::new();
+    let output = source
+        .resolve(id, 0, inputs[0], &cancelled, &mut |phase| {
+            phases.push(phase)
+        })
+        .unwrap();
+    assert_eq!(
+        phases,
+        vec![
+            FetchPhase::PredecessorTransaction,
+            FetchPhase::PredecessorBlockPosition,
+        ]
+    );
+    let after_first = server.requests.lock().unwrap().len();
+
+    let mut cached_phases = Vec::new();
+    let cached = source
+        .resolve(id, 0, inputs[0], &cancelled, &mut |phase| {
+            cached_phases.push(phase)
+        })
+        .unwrap();
+    assert_eq!(cached, output);
+    assert!(cached_phases.is_empty());
+    assert_eq!(server.requests.lock().unwrap().len(), after_first);
+}
+
+#[test]
+fn electrum_predecessor_height_recovers_from_tip_and_confirmation_drift() {
+    let fixture = Arc::new(AncestryFixture::new());
+    let verbose_calls = Arc::new(AtomicUsize::new(0));
+    let thread_fixture = Arc::clone(&fixture);
+    let thread_verbose_calls = Arc::clone(&verbose_calls);
+    let server = RpcServer::start(move |_index, reader, stop| {
+        while let Some(request) = next_request(reader, stop) {
+            let confirmations = if request["method"] == "blockchain.transaction.get"
+                && request["params"][1] == json!(true)
+            {
+                if thread_verbose_calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                    1
+                } else {
+                    2
+                }
+            } else {
+                2
+            };
+            let result = thread_fixture.respond(&request, confirmations);
+            reply(reader, &request, result);
+        }
+    });
+    let mut provider = server.provider();
+    let cancelled = AtomicBool::new(false);
+    let cutoff = provider.latest_cutoff(&cancelled).unwrap();
+    assert_eq!(cutoff.height, 101);
+    let mut source = provider.input_source(cutoff).unwrap();
+    let id = fixture.spending_identity(cutoff);
+    let inputs = source.inputs(id, &cancelled, &mut |_| {}).unwrap();
+    let output = source
+        .resolve(id, 0, inputs[0], &cancelled, &mut |_| {})
+        .unwrap();
+    assert_eq!(output.block_height, 100);
+    let genesis_txid: [u8; 32] = hex::decode(&fixture.genesis_txid)
+        .unwrap()
+        .try_into()
+        .unwrap();
+    assert_eq!(output.txid, genesis_txid);
+    assert_eq!(verbose_calls.load(Ordering::Relaxed), 2);
+    assert_eq!(server.finish(), 2);
+}
+
+#[test]
+fn electrum_predecessor_block_hash_mismatch_is_unavailable_after_one_retry() {
+    let fixture = Arc::new(AncestryFixture::new());
+    let verbose_calls = Arc::new(AtomicUsize::new(0));
+    let thread_fixture = Arc::clone(&fixture);
+    let thread_verbose_calls = Arc::clone(&verbose_calls);
+    let server = RpcServer::start(move |_index, reader, stop| {
+        while let Some(request) = next_request(reader, stop) {
+            let result = if request["method"] == "blockchain.transaction.get"
+                && request["params"][1] == json!(true)
+            {
+                thread_verbose_calls.fetch_add(1, Ordering::Relaxed);
+                json!({
+                    "hex": thread_fixture.genesis_raw,
+                    "blockhash": "11".repeat(32),
+                    "confirmations": 2,
+                })
+            } else {
+                thread_fixture.respond(&request, 2)
+            };
+            reply(reader, &request, result);
+        }
+    });
+    let mut provider = server.provider();
+    let cancelled = AtomicBool::new(false);
+    let cutoff = provider.latest_cutoff(&cancelled).unwrap();
+    let mut source = provider.input_source(cutoff).unwrap();
+    let id = fixture.spending_identity(cutoff);
+    let inputs = source.inputs(id, &cancelled, &mut |_| {}).unwrap();
+    assert_eq!(
+        source.resolve(id, 0, inputs[0], &cancelled, &mut |_| {}),
+        Err(bitcoin_genealogy_explorer::OpenReason::Unavailable)
+    );
+    assert_eq!(verbose_calls.load(Ordering::Relaxed), 2);
+    assert_eq!(server.finish(), 2);
+}
+
+#[test]
+fn electrum_input_resolution_resumes_after_cancellation() {
+    let fixture = Arc::new(AncestryFixture::new());
+    let (seen_tx, seen_rx) = mpsc::channel();
+    let release = Arc::new(AtomicBool::new(false));
+    let thread_fixture = Arc::clone(&fixture);
+    let thread_release = Arc::clone(&release);
+    let server = RpcServer::start(move |index, reader, stop| {
+        while let Some(request) = next_request(reader, stop) {
+            if index == 1
+                && request["method"] == "blockchain.transaction.get"
+                && request["params"][1] == json!(true)
+            {
+                seen_tx.send(()).unwrap();
+                while !thread_release.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                return;
+            }
+            let result = thread_fixture.respond(&request, 2);
+            reply(reader, &request, result);
+        }
+    });
+    let mut provider = server.provider();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let cutoff = provider.latest_cutoff(cancelled.as_ref()).unwrap();
+    let mut source = provider.input_source(cutoff).unwrap();
+    let id = fixture.spending_identity(cutoff);
+    let inputs = source.inputs(id, cancelled.as_ref(), &mut |_| {}).unwrap();
+    let canceller_flag = Arc::clone(&cancelled);
+    let canceller = thread::spawn(move || {
+        seen_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        canceller_flag.store(true, Ordering::Relaxed);
+    });
+    assert_eq!(
+        source.resolve(id, 0, inputs[0], cancelled.as_ref(), &mut |_| {}),
+        Err(bitcoin_genealogy_explorer::OpenReason::Pending)
+    );
+    canceller.join().unwrap();
+    release.store(true, Ordering::Relaxed);
+    let resumed = source
+        .resolve(id, 0, inputs[0], &AtomicBool::new(false), &mut |_| {})
+        .unwrap();
+    assert_eq!(resumed.block_height, 100);
+    assert_eq!(server.finish(), 3);
+}
+
+#[test]
+fn electrum_history_loads_each_block_header_once() {
+    let block = genesis_block(Network::Bitcoin);
+    let genesis = &block.txdata[0];
+    let first = genesis.clone();
+    let mut second = first.clone();
+    second.input[0].previous_output = bitcoin::OutPoint::new(genesis.compute_txid(), 0);
+    second.output[0].value = bitcoin::Amount::from_sat(second.output[0].value.to_sat() + 1);
+    let first_txid = first.compute_txid().to_string();
+    let second_txid = second.compute_txid().to_string();
+    let first_raw = hex::encode(serialize(&first));
+    let second_raw = hex::encode(serialize(&second));
+    let mut header = block.header;
+    header.merkle_root = bitcoin::merkle_tree::calculate_root(
+        [
+            first.compute_txid().to_raw_hash(),
+            second.compute_txid().to_raw_hash(),
+        ]
+        .into_iter(),
+    )
+    .unwrap()
+    .into();
+    let header_hex = hex::encode(serialize(&header));
+    let real_genesis_hash = block.block_hash().to_string();
+    let script = genesis.output[0].script_pubkey.clone();
+    let mut status_input = String::new();
+    for txid in [&first_txid, &second_txid] {
+        status_input.push_str(&format!("{txid}:100:"));
+    }
+    let status = sha256::Hash::hash(status_input.as_bytes()).to_string();
+    let header_requests = Arc::new(AtomicUsize::new(0));
+    let thread_header_requests = Arc::clone(&header_requests);
+    let server = RpcServer::start(move |_index, reader, stop| {
+        while let Some(request) = next_request(reader, stop) {
+            let method = request["method"].as_str().unwrap();
+            let result = match method {
+                "server.version" => json!(["electrs", "1.4"]),
+                "server.features" => json!({"genesis_hash": real_genesis_hash}),
+                "blockchain.headers.subscribe" => json!({"height": 100, "hex": header_hex}),
+                "blockchain.scripthash.subscribe" => json!(status),
+                "blockchain.scripthash.get_history" => json!([
+                    {"tx_hash": first_txid, "height": 100},
+                    {"tx_hash": second_txid, "height": 100},
+                ]),
+                "blockchain.block.header" => {
+                    thread_header_requests.fetch_add(1, Ordering::Relaxed);
+                    assert_eq!(request["params"][0], json!(100));
+                    json!(header_hex)
+                }
+                "blockchain.transaction.get" => {
+                    let requested = request["params"][0].as_str().unwrap();
+                    if requested == first_txid {
+                        json!(first_raw)
+                    } else if requested == second_txid {
+                        json!(second_raw)
+                    } else {
+                        panic!("unexpected transaction: {requested}");
+                    }
+                }
+                "blockchain.transaction.get_merkle" => {
+                    let requested = request["params"][0].as_str().unwrap();
+                    if requested == first_txid {
+                        json!({"block_height": 100, "pos": 0, "merkle": [second_txid]})
+                    } else if requested == second_txid {
+                        json!({"block_height": 100, "pos": 1, "merkle": [first_txid]})
+                    } else {
+                        panic!("unexpected proof: {requested}");
+                    }
+                }
+                method => panic!("unexpected method: {method}"),
+            };
+            reply(reader, &request, result);
+        }
+    });
+    let mut provider = server.provider();
+    let cancelled = AtomicBool::new(false);
+    let cutoff = provider.latest_cutoff(&cancelled).unwrap();
+    assert_eq!(cutoff.height, 100);
+    let history = provider.history(script.as_bytes(), cutoff);
+    assert_eq!(history.status, HistoryStatus::CompleteAccordingToSource);
+    assert_eq!(history.outputs.len(), 2);
+    assert_eq!(header_requests.load(Ordering::Relaxed), 1);
+    assert_eq!(server.finish(), 2);
+}

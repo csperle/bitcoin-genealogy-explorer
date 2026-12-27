@@ -51,8 +51,16 @@ impl Rpc {
     }
 
     pub(super) fn block(&mut self, height: u32, cancelled: &AtomicBool) -> Result<Header> {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(HistoryError::Interrupted(HistoryIssue::Cancelled));
+        }
+        if let Some(header) = self.cached_header(height) {
+            return Ok(header);
+        }
         let raw: String = self.call("blockchain.block.header", json!([height]), cancelled)?;
-        header(&raw)
+        let header = header(&raw)?;
+        self.cache_header(height, header);
+        Ok(header)
     }
 
     pub(super) fn transaction(
