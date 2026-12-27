@@ -1,18 +1,20 @@
 //! TCP streams use the same validated endpoint and proxy policy as HTTP.
 use super::*;
-use rustls_platform_verifier::ConfigVerifierExt;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
     net::TcpStream,
 };
-use tokio_rustls::{
-    TlsConnector,
-    rustls::{ClientConfig, pki_types::ServerName},
-};
+use tokio_rustls::{TlsConnector, rustls::pki_types::ServerName};
 
 pub(crate) trait Duplex: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Duplex for T {}
 pub(crate) type Stream = BufReader<Box<dyn Duplex>>;
+
+enum IoOutcome<T> {
+    Completed(io::Result<T>),
+    TimedOut,
+    Cancelled,
+}
 
 impl HttpTransport {
     pub(crate) fn api_subdirectory(&self) -> Self {
@@ -21,37 +23,61 @@ impl HttpTransport {
         other
     }
 
+    fn run_io_outcome<T>(
+        &self,
+        cancelled: &AtomicBool,
+        task: impl Future<Output = io::Result<T>>,
+    ) -> IoOutcome<T> {
+        self.network.runtime.block_on(async {
+            let mut request = pin!(time::timeout(self.network.timeout, task));
+            while !cancelled.load(Ordering::Relaxed) {
+                if let Ok(result) = time::timeout(CANCEL_INTERVAL, request.as_mut()).await {
+                    return match result {
+                        Ok(result) => IoOutcome::Completed(result),
+                        Err(_) => IoOutcome::TimedOut,
+                    };
+                }
+            }
+            IoOutcome::Cancelled
+        })
+    }
+
     pub(crate) fn run_io<T>(
         &self,
         cancelled: &AtomicBool,
         task: impl Future<Output = io::Result<T>>,
     ) -> Result<T, TransportError> {
-        self.network.runtime.block_on(async {
-            let mut request = pin!(time::timeout(self.network.timeout, task));
-            while !cancelled.load(Ordering::Relaxed) {
-                if let Ok(result) = time::timeout(CANCEL_INTERVAL, request.as_mut()).await {
-                    return result
-                        .ok()
-                        .and_then(Result::ok)
-                        .ok_or(TransportError::Unavailable);
-                }
-            }
-            Err(TransportError::Cancelled)
-        })
+        match self.run_io_outcome(cancelled, task) {
+            IoOutcome::Completed(Ok(value)) => Ok(value),
+            IoOutcome::Completed(Err(_)) | IoOutcome::TimedOut => Err(TransportError::Unavailable),
+            IoOutcome::Cancelled => Err(TransportError::Cancelled),
+        }
     }
 
-    pub(crate) async fn connect_stream(&self) -> io::Result<Stream> {
+    pub(crate) fn connect_stream(&self, cancelled: &AtomicBool) -> Result<Stream, TransportError> {
         let observation =
             matches!(self.network.route, HttpRoute::Tor(_)).then(|| self.network.socks.begin());
-        let result = self.open_stream().await;
-        if let Some(observation) = observation {
-            observation.finish(if result.is_ok() {
-                ResponsePhase::Responded
-            } else {
-                ResponsePhase::ConnectFailed
-            });
+        match self.run_io_outcome(cancelled, self.open_stream()) {
+            IoOutcome::Completed(Ok(stream)) => {
+                if let Some(observation) = observation {
+                    observation.finish(ResponsePhase::Responded);
+                }
+                Ok(stream)
+            }
+            IoOutcome::Completed(Err(_)) => {
+                if let Some(observation) = observation {
+                    observation.finish(ResponsePhase::ConnectFailed);
+                }
+                Err(TransportError::Unavailable)
+            }
+            IoOutcome::TimedOut => {
+                if let Some(observation) = observation {
+                    observation.finish(ResponsePhase::Unknown);
+                }
+                Err(TransportError::Unavailable)
+            }
+            IoOutcome::Cancelled => Err(TransportError::Cancelled),
         }
-        result
     }
 
     async fn open_stream(&self) -> io::Result<Stream> {
@@ -72,10 +98,9 @@ impl HttpTransport {
             HttpRoute::Direct | HttpRoute::Lan(_) => TcpStream::connect((host, port)).await?,
         };
         let stream: Box<dyn Duplex> = if self.base_url.scheme() == "https" {
-            let config = ClientConfig::with_platform_verifier().map_err(io::Error::other)?;
             let name = ServerName::try_from(host.to_owned()).map_err(io::Error::other)?;
             Box::new(
-                TlsConnector::from(Arc::new(config))
+                TlsConnector::from(Arc::clone(&self.network.tls))
                     .connect(name, stream)
                     .await?,
             )

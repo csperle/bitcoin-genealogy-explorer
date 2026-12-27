@@ -1,6 +1,6 @@
 use std::{
-    io::{BufRead, BufReader, Write},
-    net::TcpListener,
+    io::{BufRead, BufReader, Read, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -16,10 +16,25 @@ use bitcoin::{
     hashes::{Hash, sha256},
 };
 use bitcoin_genealogy_explorer::{
-    AddressHistorySource, AnalysisHistorySource, HistoryIssue, HistoryStatus, SpendStatus,
-    electrum::AutoProvider, esplora::HttpTransport,
+    AddressHistorySource, AnalysisHistorySource, HistoryError, HistoryIssue, HistoryStatus,
+    SpendStatus,
+    electrum::AutoProvider,
+    esplora::{HttpNetwork, HttpRoute, HttpTransport, SocksStatus, TorSocksEndpoint},
+};
+use rustls::{
+    ServerConfig, ServerConnection, StreamOwned,
+    pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
 };
 use serde_json::{Value, json};
+
+#[path = "support/socks.rs"]
+mod socks;
+
+const CA: &[u8] = include_bytes!("fixtures/tor-check/ca.pem");
+const CERT: &[u8] = include_bytes!("fixtures/tor-check/server.pem");
+const KEY: &[u8] = include_bytes!("fixtures/tor-check/server-key.pem");
+const TLS_HOST: &str = "check.torproject.org";
+const TLS_PORT: u16 = 50002;
 
 struct Electrs {
     address: String,
@@ -290,6 +305,267 @@ fn electrum_spends_and_traces_at_the_selected_cutoff() {
         .unwrap();
     assert_eq!(parent.id, after.outputs[0].id);
     assert!(parent.coinbase);
+}
+
+fn tls_server_config() -> ServerConfig {
+    ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from_pem_slice(CERT).unwrap()],
+            PrivateKeyDer::from_pem_slice(KEY).unwrap(),
+        )
+        .unwrap()
+}
+
+struct TlsProbe {
+    address: SocketAddr,
+    requests: Arc<Mutex<Vec<Value>>>,
+    alerts: Arc<Mutex<Vec<String>>>,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+struct TlsProbeReport {
+    requests: usize,
+    alerts: Vec<String>,
+}
+
+impl TlsProbe {
+    fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let alerts = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_requests = Arc::clone(&requests);
+        let thread_alerts = Arc::clone(&alerts);
+        let thread_stop = Arc::clone(&stop);
+        let config = Arc::new(tls_server_config());
+        let worker = thread::spawn(move || {
+            while !thread_stop.load(Ordering::Relaxed) {
+                let (mut stream, _) = match listener.accept() {
+                    Ok(pair) => pair,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(2));
+                        continue;
+                    }
+                    Err(error) => panic!("accept: {error}"),
+                };
+                stream
+                    .set_read_timeout(Some(Duration::from_millis(250)))
+                    .unwrap();
+                stream
+                    .set_write_timeout(Some(Duration::from_millis(250)))
+                    .unwrap();
+                if !complete_socks_handshake(&mut stream) {
+                    continue;
+                }
+                let mut tls =
+                    StreamOwned::new(ServerConnection::new(Arc::clone(&config)).unwrap(), stream);
+                let mut reader = BufReader::new(&mut tls);
+                let mut line = String::new();
+                match reader.read_line(&mut line) {
+                    Ok(_) if !line.is_empty() => {
+                        if let Ok(request) = serde_json::from_str::<Value>(&line) {
+                            thread_requests.lock().unwrap().push(request);
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        if let Some(alert) = received_alert(&error) {
+                            thread_alerts.lock().unwrap().push(alert);
+                        }
+                    }
+                }
+            }
+        });
+        Self {
+            address,
+            requests,
+            alerts,
+            stop,
+            worker: Some(worker),
+        }
+    }
+
+    fn endpoint(&self) -> TorSocksEndpoint {
+        TorSocksEndpoint::new(self.address.ip(), self.address.port()).unwrap()
+    }
+
+    fn finish(mut self) -> TlsProbeReport {
+        self.stop();
+        TlsProbeReport {
+            requests: self.requests.lock().unwrap().len(),
+            alerts: self.alerts.lock().unwrap().clone(),
+        }
+    }
+
+    fn stop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(worker) = self.worker.take() {
+            worker.join().unwrap();
+        }
+    }
+}
+
+impl Drop for TlsProbe {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn received_alert(error: &std::io::Error) -> Option<String> {
+    if let Some(cause) = error.get_ref() {
+        if let Some(rustls::Error::AlertReceived(description)) =
+            cause.downcast_ref::<rustls::Error>()
+        {
+            return Some(format!("{description:?}"));
+        }
+        let mut source = cause.source();
+        while let Some(cause) = source {
+            if let Some(rustls::Error::AlertReceived(description)) =
+                cause.downcast_ref::<rustls::Error>()
+            {
+                return Some(format!("{description:?}"));
+            }
+            source = cause.source();
+        }
+    }
+    None
+}
+
+fn complete_socks_handshake(stream: &mut TcpStream) -> bool {
+    let mut greeting = [0; 3];
+    if stream.read_exact(&mut greeting).is_err() || greeting != [5, 1, 0] {
+        return false;
+    }
+    if stream.write_all(&[5, 0]).is_err() {
+        return false;
+    }
+    let mut header = [0; 5];
+    if stream.read_exact(&mut header).is_err() || header[..4] != [5, 1, 0, 3] {
+        return false;
+    }
+    let mut target = vec![0; usize::from(header[4]) + 2];
+    if stream.read_exact(&mut target).is_err() {
+        return false;
+    }
+    stream.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).is_ok()
+}
+
+#[test]
+fn electrum_tls_reaches_the_server_with_a_trusted_root() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let socks = TorSocksEndpoint::new(address.ip(), address.port()).unwrap();
+    let network = HttpNetwork::with_root_certificates(
+        HttpRoute::Tor(socks),
+        Duration::from_secs(3),
+        [CertificateDer::from_pem_slice(CA).unwrap().to_vec()],
+    )
+    .unwrap();
+    let transport = network
+        .esplora(&format!("https://{TLS_HOST}:{TLS_PORT}"))
+        .unwrap();
+    let mut provider = AutoProvider::new(transport);
+    let worker = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        socks::read_named_socks_target(&mut stream, TLS_HOST, TLS_PORT);
+        stream.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
+        let mut tls = StreamOwned::new(
+            ServerConnection::new(Arc::new(tls_server_config())).unwrap(),
+            stream,
+        );
+        let mut reader = BufReader::new(&mut tls);
+        let block = genesis_block(Network::Bitcoin);
+        let header = hex::encode(serialize(&block.header));
+        let mut methods = Vec::new();
+        for _ in 0..3 {
+            let mut line = String::new();
+            assert!(reader.read_line(&mut line).unwrap() > 0);
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let method = request["method"].as_str().unwrap();
+            methods.push(method.to_owned());
+            let result = match method {
+                "server.version" => json!(["electrs", "1.4"]),
+                "server.features" => {
+                    json!({"genesis_hash": block.block_hash().to_string()})
+                }
+                "blockchain.headers.subscribe" => json!({"height": 100, "hex": header}),
+                method => panic!("unexpected method: {method}"),
+            };
+            let response = json!({"jsonrpc": "2.0", "id": request["id"], "result": result});
+            writeln!(reader.get_mut(), "{response}").unwrap();
+            reader.get_mut().flush().unwrap();
+        }
+        assert_eq!(
+            methods,
+            [
+                "server.version",
+                "server.features",
+                "blockchain.headers.subscribe"
+            ]
+        );
+    });
+    let cutoff = provider.latest_cutoff(&AtomicBool::new(false)).unwrap();
+    assert_eq!(cutoff.height, 100);
+    assert_eq!(network.socks_status(), Some(SocksStatus::Responded));
+    worker.join().unwrap();
+}
+
+#[test]
+fn electrum_tls_rejects_a_wrong_server_name() {
+    let server = TlsProbe::start();
+    let network = HttpNetwork::with_root_certificates(
+        HttpRoute::Tor(server.endpoint()),
+        Duration::from_secs(2),
+        [CertificateDer::from_pem_slice(CA).unwrap().to_vec()],
+    )
+    .unwrap();
+    let transport = network.esplora("https://wrong-host.example:50002").unwrap();
+    let mut provider = AutoProvider::new(transport);
+    assert_eq!(
+        provider.latest_cutoff(&AtomicBool::new(false)),
+        Err(HistoryError::Interrupted(HistoryIssue::Unavailable))
+    );
+    let report = server.finish();
+    assert_eq!(report.requests, 0);
+    assert!(
+        report.alerts.iter().any(|alert| alert == "BadCertificate"),
+        "expected a TLS bad-certificate alert, got {:?}",
+        report.alerts
+    );
+}
+
+#[test]
+fn electrum_tls_rejects_an_untrusted_certificate() {
+    let server = TlsProbe::start();
+    let network =
+        HttpNetwork::new(HttpRoute::Tor(server.endpoint()), Duration::from_secs(2)).unwrap();
+    let transport = network
+        .esplora(&format!("https://{TLS_HOST}:{TLS_PORT}"))
+        .unwrap();
+    let mut provider = AutoProvider::new(transport);
+    assert_eq!(
+        provider.latest_cutoff(&AtomicBool::new(false)),
+        Err(HistoryError::Interrupted(HistoryIssue::Unavailable))
+    );
+    let report = server.finish();
+    assert_eq!(report.requests, 0);
+    assert!(
+        report.alerts.iter().any(|alert| alert == "UnknownCA"),
+        "expected a TLS unknown-CA alert, got {:?}",
+        report.alerts
+    );
 }
 
 #[test]

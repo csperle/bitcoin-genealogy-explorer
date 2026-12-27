@@ -18,7 +18,9 @@ use reqwest::{
     header::RETRY_AFTER,
     redirect::Policy,
 };
+use rustls_platform_verifier::ConfigVerifierExt;
 use tokio::{runtime, time};
+use tokio_rustls::rustls::{ClientConfig, RootCertStore, pki_types::CertificateDer};
 
 use super::{Transport, TransportError};
 
@@ -72,18 +74,48 @@ pub struct HttpNetwork {
     client: Client,
     runtime: Arc<runtime::Runtime>,
     timeout: Duration,
+    tls: Arc<ClientConfig>,
     socks: Arc<SocksObservations>,
 }
 
 impl HttpNetwork {
     pub fn new(route: HttpRoute, request_timeout: Duration) -> io::Result<Self> {
-        Self::with_builder(route, client_builder(request_timeout), request_timeout)
+        let tls = platform_tls_config()?;
+        Self::with_parts(route, client_builder(request_timeout), request_timeout, tls)
     }
 
-    fn with_builder(
+    /// Builds a network that trusts only the given DER-encoded root certificates.
+    /// The default constructor keeps the platform verifier.
+    pub fn with_root_certificates(
+        route: HttpRoute,
+        request_timeout: Duration,
+        roots: impl IntoIterator<Item = Vec<u8>>,
+    ) -> io::Result<Self> {
+        let mut certificates = Vec::new();
+        let mut tls_roots = RootCertStore::empty();
+        for root in roots {
+            let certificate = reqwest::Certificate::from_der(&root).map_err(io::Error::other)?;
+            certificates.push(certificate);
+            tls_roots
+                .add(CertificateDer::from(root))
+                .map_err(io::Error::other)?;
+        }
+        let tls = ClientConfig::builder_with_provider(Arc::new(
+            tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(io::Error::other)?
+        .with_root_certificates(tls_roots)
+        .with_no_client_auth();
+        let builder = client_builder(request_timeout).tls_certs_only(certificates);
+        Self::with_parts(route, builder, request_timeout, tls)
+    }
+
+    fn with_parts(
         route: HttpRoute,
         builder: ClientBuilder,
         timeout: Duration,
+        tls: ClientConfig,
     ) -> io::Result<Self> {
         let builder = builder.no_proxy();
         let builder = match &route {
@@ -104,6 +136,7 @@ impl HttpNetwork {
             client,
             runtime: Arc::new(runtime),
             timeout,
+            tls: Arc::new(tls),
             socks: Arc::default(),
         })
     }
@@ -446,6 +479,10 @@ fn client_builder(request_timeout: Duration) -> ClientBuilder {
     Client::builder()
         .timeout(request_timeout)
         .redirect(Policy::none())
+}
+
+fn platform_tls_config() -> io::Result<ClientConfig> {
+    ClientConfig::with_platform_verifier().map_err(io::Error::other)
 }
 
 struct RejectLocalDns;

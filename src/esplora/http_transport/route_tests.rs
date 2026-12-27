@@ -383,6 +383,78 @@ fn socks_rejecting_target_also_reports_connect_error() {
 }
 
 #[test]
+fn electrum_connect_timeout_marks_socks_observation_unknown() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let network = HttpNetwork::new(
+        HttpRoute::Tor(endpoint(&listener)),
+        Duration::from_millis(150),
+    )
+    .unwrap();
+    let transport = network
+        .esplora(&format!("http://{API_HOST}:50001"))
+        .unwrap();
+    let (finished, wait) = mpsc::channel();
+    serve(
+        listener,
+        move |listener| {
+            let mut stream = accept(listener);
+            let mut greeting = [0; 3];
+            stream.read_exact(&mut greeting).unwrap();
+            assert_eq!(greeting, [5, 1, 0]);
+            wait.recv_timeout(TIMEOUT).unwrap();
+        },
+        || {
+            assert_eq!(
+                transport.connect_stream(&AtomicBool::new(false)).err(),
+                Some(TransportError::Unavailable)
+            );
+            assert_eq!(network.socks_status(), Some(SocksStatus::Unknown));
+            finished.send(()).unwrap();
+        },
+    );
+}
+
+#[test]
+fn electrum_connect_cancellation_keeps_the_last_socks_observation() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let network = HttpNetwork::new(HttpRoute::Tor(endpoint(&listener)), TIMEOUT).unwrap();
+    let transport = network
+        .esplora(&format!("http://{API_HOST}:50001"))
+        .unwrap();
+    let cancelled = AtomicBool::new(false);
+    let (stalled, waiting) = mpsc::channel();
+    let (finished, wait) = mpsc::channel();
+    serve(
+        listener,
+        move |listener| {
+            let mut first = accept(listener);
+            socks_handshake(&mut first, 50001);
+            drop(first);
+            let mut second = accept(listener);
+            let mut greeting = [0; 3];
+            second.read_exact(&mut greeting).unwrap();
+            assert_eq!(greeting, [5, 1, 0]);
+            stalled.send(()).unwrap();
+            wait.recv_timeout(TIMEOUT).unwrap();
+        },
+        || {
+            let first = transport.connect_stream(&AtomicBool::new(false)).unwrap();
+            drop(first);
+            assert_eq!(network.socks_status(), Some(SocksStatus::Responded));
+            let outcome = thread::scope(|scope| {
+                let attempt = scope.spawn(|| transport.connect_stream(&cancelled));
+                waiting.recv_timeout(TIMEOUT).unwrap();
+                cancelled.store(true, Ordering::Relaxed);
+                attempt.join().unwrap()
+            });
+            assert_eq!(outcome.err(), Some(TransportError::Cancelled));
+            assert_eq!(network.socks_status(), Some(SocksStatus::Responded));
+            finished.send(()).unwrap();
+        },
+    );
+}
+
+#[test]
 fn timeout_before_headers_can_be_ambiguous() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut transport = HttpNetwork::new(
@@ -713,11 +785,10 @@ fn tor_check_uses_https_get_through_the_shared_socks_route() {
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let socks = endpoint(&listener);
-    let network = HttpNetwork::with_builder(
+    let network = HttpNetwork::with_root_certificates(
         HttpRoute::Tor(socks),
-        client_builder(Duration::from_millis(800))
-            .tls_certs_only([reqwest::Certificate::from_pem(CA).unwrap()]),
         Duration::from_millis(800),
+        [CertificateDer::from_pem_slice(CA).unwrap().to_vec()],
     )
     .unwrap();
     let transport = network

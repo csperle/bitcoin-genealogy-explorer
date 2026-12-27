@@ -31,7 +31,7 @@ impl Rpc {
     pub(super) fn negotiate(&mut self, cancelled: &AtomicBool) -> Result<()> {
         self.stream = Some(
             self.transport
-                .run_io(cancelled, self.transport.connect_stream())
+                .connect_stream(cancelled)
                 .map_err(transport_error)?,
         );
         let (_, version): (String, String) =
