@@ -2,9 +2,19 @@
 
 Bitcoin Genealogy Explorer ist eine native Linux-Desktop-App, die die Transaktionshistorie einer Bitcoin-Mainnet-Adresse als interaktiven Graphen darstellt. Ausgangspunkte sind die bis zum Stichtag bestätigten Transaktions-Outputs der Adresse. Von dort folgt die App den Transaktions-Inputs schrittweise bis zu den erreichbaren Coinbase-Outputs.
 
-- Den Graphen zoomen und verschieben, nach Adressen oder Transaktions-IDs durchsuchen und nach Layern filtern.
-- Gemeinsame Vorfahren hervorheben, einzelne Outputs prüfen und zugehörige Blöcke oder Transaktionen im Blockchain-Explorer öffnen.
-- Den Ausgabestatus der Ausgangs-Outputs sowie die Coinbase-Herkunft nach Jahr und Halving-Epoche auswerten.
+## Funktionen
+
+- Bitcoin-Mainnet-Adressen ohne Wallet-Verbindung untersuchen und bestätigte Zahlungseingänge bis zu ihren erreichbaren Coinbase-Outputs zurückverfolgen.
+- Den Abstammungsgraphen schrittweise nach Layer oder einzelnen Inputs erweitern, pausieren und fortsetzen.
+- Den Graphen zoomen, verschieben und einpassen; Minimap, Suche, Layerfilter und Transaktionsgruppierung nutzen.
+- Gemeinsame Vorfahren hervorheben und Output-, Transaktions-, Block- und Pfaddetails untersuchen.
+- Ausgabestatus, Transaktionsmuster und Statistiken zur Coinbase-Herkunft nach Jahr und Halving-Epoche auswerten.
+- Online mit Blockstream oder einem eigenen Esplora- bzw. electrs-Anbieter arbeiten, direkt oder über Tor
+- Transaktionen und Blöcke nach Freigabe im gewählten Blockchain-Explorer öffnen.
+
+![Vollständig untersuchter Abstammungsgraph der Offline-Beispieldaten](docs/images/offline-beispiel.png)
+
+Der vollständig untersuchte Offline-Beispielgraph zeigt zwei Ausgangs-Outputs, ihre gemeinsamen Vorfahren und den Coinbase-Endpunkt.
 
 ## Starten
 
