@@ -242,7 +242,7 @@ fn changing_api_on_the_same_socks_route_preserves_the_running_provider() {
             app.get_by_label(settings_ui::APPLY).click();
             app.run();
             let error = app
-                .get_by_label_contains("Gib eine vollständige HTTP- oder HTTPS-URL")
+                .get_by_label_contains("Gib Host:Port oder eine HTTP(S)-URL")
                 .rect();
             let apply = app.get_by_label(settings_ui::APPLY).rect();
             let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(500.0, 360.0));
@@ -272,7 +272,7 @@ fn changing_api_on_the_same_socks_route_preserves_the_running_provider() {
             wait_for_progress(&mut app, "1 von 2 Inputs bearbeitet");
             apply_custom_url(&mut app, second_url);
             assert_eq!(app.state().session.route_id, route);
-            app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
+            app.get_by_label("Eigener Anbieter  ·  Stichtag: Block 200");
             app.get_by_role_and_label(Role::Button, "Abbrechen").click();
             app.step();
             finish_layer(&mut app);
@@ -292,12 +292,12 @@ fn changing_api_on_the_same_socks_route_preserves_the_running_provider() {
             assert!(second_paths.lock().unwrap().is_empty());
 
             confirm_custom_url(&mut app, second_url, &second_paths);
-            app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
+            app.get_by_label("Eigener Anbieter  ·  Stichtag: Block 200");
             assert_eq!(analysis(app.state()).cutoff(), OLD_CUTOFF);
             assert_eq!(*second_paths.lock().unwrap(), history_paths);
             apply_custom_url(&mut app, first_url);
             trace_layer(&mut app, FIRST_LAYER);
-            app.get_by_label("Eigener Esplora-Anbieter  ·  Stichtag: Block 200");
+            app.get_by_label("Eigener Anbieter  ·  Stichtag: Block 200");
             assert!(analysis(app.state()).graph().paths_complete());
             assert_eq!(*first_paths.lock().unwrap(), completed_paths);
             let paths = second_paths.lock().unwrap();

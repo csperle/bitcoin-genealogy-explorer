@@ -1,6 +1,7 @@
 mod address_history;
 mod analysis;
 mod ancestry;
+pub mod electrum;
 pub mod esplora;
 mod output;
 mod paths;

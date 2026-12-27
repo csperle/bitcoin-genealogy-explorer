@@ -164,7 +164,7 @@ fn shows_offline_provider_and_settings_at_supported_window_sizes() {
         let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
         assert!(viewport.contains_rect(provider.union(done.rect())));
         assert!(
-            app.query_by_role_and_label(Role::RadioButton, CUSTOM_ESPLORA_LABEL)
+            app.query_by_role_and_label(Role::RadioButton, CUSTOM_PROVIDER_LABEL)
                 .is_none()
         );
         assert!(app.query_by_label(settings::API_URL).is_none());

@@ -5,16 +5,14 @@ use std::{
 
 use bitcoin_genealogy_explorer::{
     AnalysisHistorySource, ChainCutoff, Source,
-    esplora::{
-        Esplora, EsploraInputSource, HttpNetwork, HttpRoute, HttpTransport, LanApiEndpoint,
-        TorSocksEndpoint,
-    },
+    electrum::AutoProvider,
+    esplora::{HttpNetwork, HttpRoute, HttpTransport, LanApiEndpoint, TorSocksEndpoint},
 };
 
 use crate::{
     example::{self, ExampleSource},
     preferences::{
-        CUSTOM_ESPLORA_LABEL, ProviderId, ProviderPreset, ProviderSelection,
+        CUSTOM_PROVIDER_LABEL, ProviderId, ProviderPreset, ProviderSelection,
         ProviderSelectionError, ProviderSettings,
     },
 };
@@ -25,7 +23,7 @@ type NetworkFactory = fn(HttpRoute) -> io::Result<HttpNetwork>;
 const DEFAULT_PROVIDER_ID: &str = "blockstream";
 const BLOCKSTREAM_LABEL: &str = "Blockstream";
 const BLOCKSTREAM_URL: &str = "https://blockstream.info/api";
-pub(crate) const LAN_LABEL: &str = "Esplora im LAN";
+pub(crate) const LAN_LABEL: &str = "Anbieter im LAN";
 
 pub(crate) enum Preset {
     Offline(Arc<DataProvider>),
@@ -125,16 +123,16 @@ impl ProviderCatalog {
                         if matches!(network.route(), HttpRoute::Lan(_)) {
                             return Err(ProviderSelectionError::Unavailable);
                         }
-                        self.esplora_provider(network, label, url)
+                        self.online_provider(network, label, url, false)
                     }
                 }
             }
-            ProviderSelection::CustomEsplora => {
+            ProviderSelection::Custom => {
                 let network = network.ok_or(ProviderSelectionError::Unavailable)?;
                 let route = network.route();
                 let (label, api) = match route {
                     HttpRoute::Lan(endpoint)
-                        if LanApiEndpoint::parse(&settings.custom_esplora_url)
+                        if LanApiEndpoint::parse(&settings.custom_endpoint)
                             .as_ref()
                             .ok()
                             == Some(endpoint) =>
@@ -142,18 +140,19 @@ impl ProviderCatalog {
                         (LAN_LABEL, endpoint.as_str())
                     }
                     HttpRoute::Lan(_) => return Err(ProviderSelectionError::Unavailable),
-                    _ => (CUSTOM_ESPLORA_LABEL, settings.custom_esplora_url.trim()),
+                    _ => (CUSTOM_PROVIDER_LABEL, settings.custom_endpoint.trim()),
                 };
-                self.esplora_provider(network, label, api)
+                self.online_provider(network, label, api, true)
             }
         }
     }
 
-    fn esplora_provider(
+    fn online_provider(
         &self,
         network: &HttpNetwork,
         label: &str,
         api: &str,
+        detect: bool,
     ) -> Result<Arc<DataProvider>, ProviderSelectionError> {
         let route = network.route();
         let transport = network.esplora(api).map_err(|error| match error.kind() {
@@ -163,7 +162,19 @@ impl ProviderCatalog {
             },
             _ => ProviderSelectionError::Unavailable,
         })?;
-        Ok(Arc::new(DataProvider::esplora(label, transport)))
+        let source = if detect {
+            AutoProvider::new(transport.clone())
+        } else {
+            AutoProvider::esplora(transport.clone())
+        };
+        let mut provider = DataProvider::new(
+            label,
+            Some(transport.base_url().trim_end_matches('/').to_owned()),
+            source.clone(),
+            move |cutoff| source.input_source(cutoff),
+        );
+        provider.http = Some(transport);
+        Ok(Arc::new(provider))
     }
 }
 
@@ -231,24 +242,6 @@ impl DataProvider {
         self.example_address = Some(address);
         self
     }
-
-    fn esplora(label: &str, transport: HttpTransport) -> Self {
-        let endpoint = transport.base_url().trim_end_matches('/').to_owned();
-        let source_transport = transport.clone();
-        let mut provider = Self::new(
-            label,
-            Some(endpoint),
-            Esplora::new(transport.clone()),
-            move |cutoff| {
-                Ok(Box::new(EsploraInputSource::new(
-                    source_transport.clone(),
-                    cutoff,
-                )))
-            },
-        );
-        provider.http = Some(transport);
-        provider
-    }
 }
 
 #[cfg(test)]
@@ -269,7 +262,7 @@ mod tests {
         );
         let settings = ProviderSettings {
             selection: ProviderSelection::Preset(ProviderId::new("second")),
-            custom_esplora_url: String::new(),
+            custom_endpoint: String::new(),
         };
         for route in [
             HttpRoute::Direct,

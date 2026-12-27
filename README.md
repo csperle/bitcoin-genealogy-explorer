@@ -124,11 +124,15 @@ Beispielkonfiguration:
 
 ## Eigene Adresse untersuchen
 
+Für einen eigenen Server wähle unter «Einstellungen / API-Abrufe» die Option «Eigener Anbieter». Gib Host und Port zusammen ein, etwa `192.168.1.20:50001` oder `[::1]:50001`. Nach deiner Freigabe erkennt die App [electrs](https://github.com/romanz/electrs) mit Electrum 1.4 oder Esplora automatisch.
+
+Die Ports 443 und 50002 verwenden TLS. Andere Ports sind bei dieser Eingabe **unverschlüsselt**. Für TLS auf einem anderen Port gib etwa `https://server.example:8443` ein. Liegt Esplora ausserhalb von `/` und `/api`, gib die vollständige API-URL an.
+
 Prüfe vor dem Start unter «Einstellungen / API-Abrufe» den [Datenanbieter und die Verbindungsart](docs/SPEC.md#14-datenanbieter). Die App startet mit direkter Verbindung zu Blockstream; für Tor folgst du [Tor einbinden](#tor-einbinden). Gib deine öffentliche Mainnet-Adresse ein und beachte den [Datenschutzhinweis](docs/SPEC.md#15-datenschutz), bevor du die Anfrage bestätigst.
 
 ## Entwicklung
 
-Die [Engine](AGENTS.md#architektur) lässt sich ohne Fenster testen.
+Die [Engine](AGENTS.md#architecture) lässt sich ohne Fenster testen.
 
 ```sh
 cargo test --workspace --locked
@@ -138,7 +142,7 @@ cargo test --workspace --locked
 - [Offene Punkte](docs/STATUS.md) und [offene Abnahmen](docs/STATUS.md#offene-abnahmen)
 - [Archiv der umgesetzten Features und abgeschlossenen Pläne](docs/archive/)
 - [Technische Entscheidungen](docs/DECISIONS.md#übersicht)
-- [Stack](AGENTS.md#ziel-und-stack), [Arbeitsablauf](AGENTS.md#arbeitsablauf) und [Prüfkommandos](AGENTS.md#testdurchführung)
+- [Stack](AGENTS.md#goal-and-stack), [Arbeitsablauf](AGENTS.md#workflow) und [Prüfkommandos](AGENTS.md#running-tests)
 
 ## Lizenz
 

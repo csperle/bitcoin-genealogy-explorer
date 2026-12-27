@@ -29,7 +29,7 @@
 
 **Entscheidung.** Die Engine ist ein Bibliotheksziel, die Desktop-App ein Binärziel im [selben Paket](../Cargo.toml). Die Engine erhält Datenquellen über Schnittstellen und prüft die Zulässigkeit jedes Layer-Befehls selbst. So gelten dieselben Regeln auch für lokale Quellen und vorläufige Ergebnisse.
 
-**Konsequenzen.** Beide Ziele teilen Manifest und [Toolchain](../AGENTS.md#ziel-und-stack). Die Engine lässt sich separat testen. Die Trennung von Fachlogik und Oberfläche muss innerhalb des Pakets gewahrt bleiben.
+**Konsequenzen.** Beide Ziele teilen Manifest und [Toolchain](../AGENTS.md#goal-and-stack). Die Engine lässt sich separat testen. Die Trennung von Fachlogik und Oberfläche muss innerhalb des Pakets gewahrt bleiben.
 
 ## ADR-002 – Historische Output-Identität und BIP30
 
@@ -57,9 +57,9 @@
 
 **Status** Akzeptiert
 
-**Kontext.** Die [Tor-Prüfung](SPEC.md#144-manuelle-tor-prüfung) soll denselben Zugang verwenden wie Esplora. Mehrere Anbieter können über dieselbe Route erreichbar sein.
+**Kontext.** Die [Tor-Prüfung](SPEC.md#144-manuelle-tor-prüfung) soll dieselbe Route verwenden wie die Analyse. Mehrere Anbieter können über dieselbe Route erreichbar sein.
 
-**Entscheidung.** Jede Route besitzt einen eigenen HTTP-Client mit Verbindungspool und Laufzeit. Esplora und Tor Check teilen diesen Zugang. Der Client setzt die [Routenbindung](SPEC.md#141-adressen-und-routenbindung) zentral durch. Kanonische Endpunkte halten Prüf- und Verbindungsziel identisch. Tor verwendet SOCKS mit entfernter Namensauflösung.
+**Entscheidung.** Jede Route besitzt einen eigenen HTTP-Client mit Verbindungspool und Laufzeit. Esplora und Tor Check teilen den HTTP-Client. [Electrum](../src/electrum.rs) nutzt dieselbe Laufzeit und [Routenbindung](SPEC.md#141-adressen-und-routenbindung) für [TCP und TLS](../src/esplora/http_transport/stream.rs). Kanonische Endpunkte halten Prüf- und Verbindungsziel identisch. Tor verwendet SOCKS mit entfernter Namensauflösung.
 
 **Konsequenzen.** Ein Anbieterwechsel auf derselben Route kann den Pool weiterverwenden. Basis-URL und Drosselung müssen deshalb getrennt vom gemeinsamen Zugang verwaltet werden. Ein Routenwechsel erfordert die Ablösung des bisherigen Zugangs.
 

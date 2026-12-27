@@ -55,10 +55,10 @@ impl ExplorerApp {
         let provider_changed = draft.provider != self.preferences.provider;
         if replace_network || provider_changed {
             let provider = self.providers.resolve(&draft.provider, network)?;
-            if draft.uses_custom_esplora()
+            if draft.uses_custom_provider()
                 && let Some(endpoint) = provider.online_endpoint()
             {
-                draft.provider.custom_esplora_url = endpoint.to_owned();
+                draft.provider.custom_endpoint = endpoint.to_owned();
             }
             if provider_changed && let Some(address) = provider.example_address() {
                 self.address = address.to_owned();

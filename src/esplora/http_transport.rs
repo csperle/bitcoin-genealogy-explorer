@@ -30,7 +30,9 @@ const SERIAL_INTERVAL: Duration = Duration::from_millis(500);
 type ResponseBody = Result<Vec<u8>, TransportError>;
 
 mod route;
+mod stream;
 pub use route::{HttpRoute, LanApiEndpoint, TorSocksEndpoint};
+pub(crate) use stream::Stream;
 mod socks_status;
 mod tor_check;
 
@@ -69,15 +71,20 @@ pub struct HttpNetwork {
     route: HttpRoute,
     client: Client,
     runtime: Arc<runtime::Runtime>,
+    timeout: Duration,
     socks: Arc<SocksObservations>,
 }
 
 impl HttpNetwork {
     pub fn new(route: HttpRoute, request_timeout: Duration) -> io::Result<Self> {
-        Self::with_builder(route, client_builder(request_timeout))
+        Self::with_builder(route, client_builder(request_timeout), request_timeout)
     }
 
-    fn with_builder(route: HttpRoute, builder: ClientBuilder) -> io::Result<Self> {
+    fn with_builder(
+        route: HttpRoute,
+        builder: ClientBuilder,
+        timeout: Duration,
+    ) -> io::Result<Self> {
         let builder = builder.no_proxy();
         let builder = match &route {
             HttpRoute::Direct => builder,
@@ -96,6 +103,7 @@ impl HttpNetwork {
             route,
             client,
             runtime: Arc::new(runtime),
+            timeout,
             socks: Arc::default(),
         })
     }
@@ -178,6 +186,10 @@ impl HttpTransport {
             }
             _ => None,
         }
+    }
+
+    pub(crate) fn has_base_path(&self) -> bool {
+        self.base_url.path() != "/"
     }
 
     /// Returns the parsed API base URL used to build requests.

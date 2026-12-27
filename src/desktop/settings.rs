@@ -4,7 +4,7 @@ use eframe::egui::{self, Align, Layout, RichText, TextEdit, TextStyle};
 use crate::{
     data_provider::DataProvider,
     preferences::{
-        AppSettings, BlockExplorer, CUSTOM_ESPLORA_LABEL, ProviderPreset, ProviderSelection,
+        AppSettings, BlockExplorer, CUSTOM_PROVIDER_LABEL, ProviderPreset, ProviderSelection,
         ProviderSelectionError,
     },
 };
@@ -13,7 +13,7 @@ use super::theme;
 
 pub(super) const TITLE: &str = "Einstellungen";
 pub(super) const APPLY: &str = "Übernehmen";
-pub(super) const API_URL: &str = "API-Basis-URL";
+pub(super) const API_URL: &str = "Host:Port oder API-URL";
 pub(super) const BLOCK_EXPLORER: &str = "Blockchain-Explorer";
 pub(super) const TIME_ZONE: &str = "Zeitzone";
 pub(super) const DIRECT_MODE: &str = "Direkte Verbindung";
@@ -22,7 +22,7 @@ pub(super) const CHECK_TOR: &str = "Tor-Verbindung prüfen";
 const SOCKS_ADDRESS: &str = "Tor SOCKS-Adresse (siehe README)";
 const SOCKS_PORT: &str = "SOCKS-Port";
 const INVALID_URL: &str =
-    "Gib eine vollständige HTTP- oder HTTPS-URL ohne Zugangsdaten, Query oder Fragment ein.";
+    "Gib Host:Port oder eine HTTP(S)-URL ohne Zugangsdaten, Query oder Fragment ein.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -240,7 +240,7 @@ impl Dialog {
             );
         }
         if let Some(description) = match self.mode {
-            Mode::Direct => Some("Esplora im LAN oder Internet direkt abrufen."),
+            Mode::Direct => Some("Anbieter im LAN oder Internet direkt abrufen."),
             Mode::Tor => None,
             Mode::Offline => Some("Die Beispieladresse mit lokalen Daten untersuchen."),
         } {
@@ -300,27 +300,20 @@ impl Dialog {
             if ui
                 .radio_value(
                     &mut self.online_provider,
-                    ProviderSelection::CustomEsplora,
-                    CUSTOM_ESPLORA_LABEL,
+                    ProviderSelection::Custom,
+                    CUSTOM_PROVIDER_LABEL,
                 )
                 .changed()
             {
                 self.error = None;
             }
         });
-        if self.online_provider == ProviderSelection::CustomEsplora {
+        if self.online_provider == ProviderSelection::Custom {
             let hint = match self.mode {
-                Mode::Direct => "https://esplora.example/api oder http://192.168.1.20/api",
-                _ => "https://esplora.example/api",
+                Mode::Direct => "192.168.1.20:50001",
+                _ => "server.example:50002",
             };
-            if text_field(
-                ui,
-                API_URL,
-                &mut self.draft.provider.custom_esplora_url,
-                hint,
-            )
-            .changed()
-            {
+            if text_field(ui, API_URL, &mut self.draft.provider.custom_endpoint, hint).changed() {
                 self.error = None;
             }
         } else if let Some(endpoint) = self

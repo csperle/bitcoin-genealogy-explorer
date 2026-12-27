@@ -717,6 +717,7 @@ fn tor_check_uses_https_get_through_the_shared_socks_route() {
         HttpRoute::Tor(socks),
         client_builder(Duration::from_millis(800))
             .tls_certs_only([reqwest::Certificate::from_pem(CA).unwrap()]),
+        Duration::from_millis(800),
     )
     .unwrap();
     let transport = network

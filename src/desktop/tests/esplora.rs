@@ -53,10 +53,10 @@ fn edit_custom_url(app: &mut Harness<'_, ExplorerApp>, endpoint: &str) {
         app.get_by_label(settings_ui::DIRECT_MODE).click();
         app.run();
     }
-    app.get_by_role_and_label(Role::RadioButton, CUSTOM_ESPLORA_LABEL)
+    app.get_by_role_and_label(Role::RadioButton, CUSTOM_PROVIDER_LABEL)
         .scroll_to_me();
     app.run();
-    app.get_by_role_and_label(Role::RadioButton, CUSTOM_ESPLORA_LABEL)
+    app.get_by_role_and_label(Role::RadioButton, CUSTOM_PROVIDER_LABEL)
         .click();
     app.run();
     edit_network_field(app, settings_ui::API_URL, endpoint);

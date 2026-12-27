@@ -6,7 +6,7 @@ Die native Linux-Desktop-App macht die Abstammung der Zahlungseingänge einer Bi
 
 ## 2. Grundlegende Anforderungen
 
-Die erste Version nutzt für Online-Analysen eine [Esplora-API](#14-datenanbieter). Massgeblich sind der [Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit), die [vollständige Input-Rückverfolgung](#32-rückverfolgung-der-herkunft) und die [schrittweise Bedienung ohne feste Tiefengrenze](#5-ablauf-einer-analyse). Eine Wallet-Verbindung ist nicht erforderlich.
+Online-Analysen verwenden [Esplora oder electrs](#14-datenanbieter). Massgeblich sind der [Stichtag](#10-blockchain-stichtag-und-reproduzierbarkeit), die [vollständige Input-Rückverfolgung](#32-rückverfolgung-der-herkunft) und die [schrittweise Bedienung ohne feste Tiefengrenze](#5-ablauf-einer-analyse). Eine Wallet-Verbindung ist nicht erforderlich.
 
 ## 3. Fachliche Rückverfolgungslogik
 
@@ -243,9 +243,13 @@ Beim Programmstart ist «Direkte Verbindung» mit Blockstream (`https://blockstr
 
 Unter «Einstellungen / API-Abrufe» stehen für die Sitzung drei Optionen zur Wahl.
 
-- **Direkte Verbindung.** Blockstream oder eine eigene HTTP(S)-Esplora-URL im Internet oder LAN. Eine numerische private IP in der URL wird automatisch als LAN-Ziel verwendet.
-- **Über Tor.** Blockstream oder eine eigene externe HTTP(S)-Esplora-URL über den konfigurierten SOCKS-Endpunkt. Für [zulässige Ziele](#141-adressen-und-routenbindung) und [Einrichtung](#142-tor-einrichten) gelten die folgenden Regeln.
+- **Direkte Verbindung.** Blockstream oder ein eigener Anbieter im Internet oder LAN. Eine numerische private IP in der URL wird automatisch als LAN-Ziel verwendet.
+- **Über Tor.** Blockstream oder ein eigener externer Anbieter über den konfigurierten SOCKS-Endpunkt. Für [zulässige Ziele](#141-adressen-und-routenbindung) und [Einrichtung](#142-tor-einrichten) gelten die folgenden Regeln.
 - **Offline-Beispieldaten.** Die App verwendet lokale Beispieldaten und füllt das Adressfeld bei «Übernehmen» mit der Taproot-Beispieladresse. Eine [zweite Beispieladresse](../README.md#offline-ausprobieren) deckt die auffälligen Transaktionsmuster ab. Andere gültige Adressen haben im Beispiel keine überprüfbare Abdeckung.
+
+«Eigener Anbieter» akzeptiert [Host und Port oder eine API-URL](../README.md#eigene-adresse-untersuchen). Erst nach Freigabe prüft die App am angegebenen Ziel mit [server.version](https://electrum-protocol.readthedocs.io/en/latest/protocol-methods.html#server-version) auf Electrum 1.4. Ohne erfolgreiche Aushandlung prüft sie den Esplora-Stichtag unter `/` und bei fehlendem Endpunkt oder ungültiger Antwort unter `/api`. Ein expliziter URL-Pfad legt die Esplora-Basis fest. Die erkannte API bleibt für Historie und Layer gebunden.
+
+Bei electrs prüft die App das Mainnet über den Genesis-Hash, die Historie über den Skriptstatus und die Blockpositionen über Merkle-Beweise zu den gelieferten Blockheadern. Für Vorgänger benötigt sie die ausführliche Transaktionsantwort von electrs mit Blockhash und Bestätigungen.
 
 «Übernehmen» validiert ohne Netzwerkzugriff. Fehler erscheinen im Dialog und lassen die bisherige Konfiguration bestehen. Letzte bestätigte eigene URL und SOCKS-Endpunkt bleiben beim Umschalten erhalten.
 
@@ -293,7 +297,7 @@ Massgeblich ist folgende Rangfolge: Ein laufender Prüfauftrag färbt die LED ge
 
 - «SOCKS-Verbindung noch nicht geprüft»: Noch kein Verbindungsversuch für diese Route abgeschlossen.
 - «SOCKS-Verbindung wird aufgebaut»: Erster Versuch oder erneuter Aufbau nach Verbindungsfehler.
-- «SOCKS-Verbindung erfolgreich»: HTTP-Antwort über SOCKS empfangen, auch bei HTTP-Fehler oder späterem Body-Timeout.
+- «SOCKS-Verbindung erfolgreich»: HTTP-Antwort über SOCKS empfangen, auch bei HTTP-Fehler oder späterem Body-Timeout. Bei Electrum zählt der abgeschlossene Verbindungsaufbau einschliesslich eines allfälligen TLS-Handshakes.
 - «Verbindungsaufbau über SOCKS fehlgeschlagen»: Eindeutiger Aufbaufehler, Ursache kann auch TLS sein.
 - «SOCKS-Zustand nicht bestimmbar»: Fehler ohne eindeutig beobachtete Phase.
 

@@ -17,7 +17,7 @@ use egui::{Role, vec2};
 use crate::{
     data_provider::Preset,
     example::{self, ExampleSource},
-    preferences::{CUSTOM_ESPLORA_LABEL, ProviderId},
+    preferences::{CUSTOM_PROVIDER_LABEL, ProviderId},
 };
 use egui_kittest::{
     Harness,

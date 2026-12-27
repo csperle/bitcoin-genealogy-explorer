@@ -4,6 +4,7 @@ mod ancestry_source;
 mod client;
 mod history;
 mod http_transport;
+pub(crate) use http_transport::Stream;
 mod response;
 
 pub use ancestry_source::EsploraInputSource;

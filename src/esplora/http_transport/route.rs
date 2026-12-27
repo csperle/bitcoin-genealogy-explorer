@@ -78,6 +78,7 @@ fn parse_base_url(input: &str) -> io::Result<Url> {
     if !explicit_scheme
         || !matches!(url.scheme(), "http" | "https")
         || url.host().is_none()
+        || url.port() == Some(0)
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
