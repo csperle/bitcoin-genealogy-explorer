@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    rpc::{Prefetched, Request, check_cancelled},
+    *,
+};
 use crate::{
     HistoricalTransaction, OutPoint, Output, OutputId, OutputMetadata, TransactionIdentity,
     transaction_pattern::{self, TransactionPattern},
@@ -51,13 +54,20 @@ impl Rpc {
     }
 
     pub(super) fn block(&mut self, height: u32, cancelled: &AtomicBool) -> Result<Header> {
-        if cancelled.load(Ordering::Relaxed) {
-            return Err(HistoryError::Interrupted(HistoryIssue::Cancelled));
-        }
+        self.block_prefetched(height, &Prefetched::default(), cancelled)
+    }
+
+    pub(super) fn block_prefetched(
+        &mut self,
+        height: u32,
+        prefetched: &Prefetched,
+        cancelled: &AtomicBool,
+    ) -> Result<Header> {
+        check_cancelled(cancelled)?;
         if let Some(header) = self.cached_header(height) {
             return Ok(header);
         }
-        let raw: String = self.call("blockchain.block.header", json!([height]), cancelled)?;
+        let raw: String = self.read(Request::Header(height), prefetched, cancelled)?;
         let header = header(&raw)?;
         self.cache_header(height, header);
         Ok(header)
@@ -70,12 +80,31 @@ impl Rpc {
         cutoff: ChainCutoff,
         cancelled: &AtomicBool,
     ) -> Result<Confirmed> {
-        let raw: String = self.call(
-            "blockchain.transaction.get",
-            json!([hex::encode(txid), false]),
-            cancelled,
-        )?;
-        self.verify(&raw, txid, height, cutoff, cancelled)
+        self.transaction_prefetched(txid, height, cutoff, &Prefetched::default(), cancelled)
+    }
+
+    pub(super) fn transaction_prefetched(
+        &mut self,
+        txid: [u8; 32],
+        height: u32,
+        cutoff: ChainCutoff,
+        prefetched: &Prefetched,
+        cancelled: &AtomicBool,
+    ) -> Result<Confirmed> {
+        let raw: String = self.read(Request::Raw(txid), prefetched, cancelled)?;
+        self.verify(&raw, txid, height, cutoff, prefetched, cancelled)
+    }
+
+    pub(super) fn verification_requests(
+        &self,
+        txid: [u8; 32],
+        height: u32,
+    ) -> impl Iterator<Item = Request> + use<> {
+        self.cached_header(height)
+            .is_none()
+            .then_some(Request::Header(height))
+            .into_iter()
+            .chain([Request::Proof(txid, height)])
     }
 
     pub(super) fn verify(
@@ -84,6 +113,7 @@ impl Rpc {
         txid: [u8; 32],
         height: u32,
         cutoff: ChainCutoff,
+        prefetched: &Prefetched,
         cancelled: &AtomicBool,
     ) -> Result<Confirmed> {
         let tx: Transaction =
@@ -96,16 +126,12 @@ impl Rpc {
         {
             return Err(INCONSISTENT);
         }
-        let header = self.block(height, cancelled)?;
+        let header = self.block_prefetched(height, prefetched, cancelled)?;
         let block_hash = hash(&header.block_hash().to_string())?;
         if height == cutoff.height && block_hash != cutoff.hash {
             return Err(INCONSISTENT);
         }
-        let proof: Proof = self.call(
-            "blockchain.transaction.get_merkle",
-            json!([hex::encode(txid), height]),
-            cancelled,
-        )?;
+        let proof: Proof = self.read(Request::Proof(txid, height), prefetched, cancelled)?;
         if proof.block_height != height
             || (proof.pos == 0) != tx.is_coinbase()
             || proof.merkle.len() > 32

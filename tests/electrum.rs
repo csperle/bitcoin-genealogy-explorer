@@ -118,75 +118,88 @@ impl Electrs {
                         }
                         Err(error) => panic!("read: {error}"),
                     }
-                    let request: Value = serde_json::from_str(&line).unwrap();
-                    thread_requests.lock().unwrap().push(request.clone());
-                    let method = request["method"].as_str().unwrap();
-                    if wrong_id_pending
-                        && method == "blockchain.transaction.get"
-                        && request["params"][1] == json!(false)
-                    {
-                        wrong_id_pending = false;
-                        let wrong = json!({
-                            "jsonrpc": "2.0",
-                            "id": request["id"].as_u64().unwrap() + 1000,
-                            "result": raw.clone(),
-                        });
-                        writeln!(stream, "{wrong}").unwrap();
+                    let message: Value = serde_json::from_str(&line).unwrap();
+                    let requests = message
+                        .as_array()
+                        .map_or_else(|| std::slice::from_ref(&message), Vec::as_slice);
+                    let mut responses = Vec::new();
+                    for request in requests {
+                        thread_requests.lock().unwrap().push(request.clone());
+                        let method = request["method"].as_str().unwrap();
+                        if wrong_id_pending
+                            && method == "blockchain.transaction.get"
+                            && request["params"][1] == json!(false)
+                        {
+                            wrong_id_pending = false;
+                            let wrong = json!({
+                                "jsonrpc": "2.0",
+                                "id": request["id"].as_u64().unwrap() + 1000,
+                                "result": raw.clone(),
+                            });
+                            writeln!(stream, "{wrong}").unwrap();
+                        }
+                        let result = match method {
+                            "server.version" => json!(["electrs", "1.4"]),
+                            "server.features" => {
+                                json!({"genesis_hash": block.block_hash().to_string(), "protocol_min": "1.4", "protocol_max": "1.4"})
+                            }
+                            "blockchain.headers.subscribe" => {
+                                if include_spend {
+                                    json!({"height": 101, "hex": spending_hex})
+                                } else {
+                                    json!({"height": 100, "hex": header})
+                                }
+                            }
+                            "blockchain.block.header" => {
+                                if include_spend && request["params"][0] == 101 {
+                                    json!(spending_hex)
+                                } else {
+                                    json!(header)
+                                }
+                            }
+                            "blockchain.scripthash.subscribe" => {
+                                let mut status = format!("{txid}:100:");
+                                if include_spend {
+                                    status.push_str(&format!("{spending_id}:101:"));
+                                }
+                                json!(sha256::Hash::hash(status.as_bytes()).to_string())
+                            }
+                            "blockchain.scripthash.get_history" => {
+                                if include_spend {
+                                    json!([{"tx_hash":txid,"height":100},{"tx_hash":spending_id,"height":101}])
+                                } else {
+                                    json!([{ "tx_hash": txid, "height": 100 }])
+                                }
+                            }
+                            "blockchain.transaction.get" if request["params"][1] == json!(true) => {
+                                json!({"hex": raw, "blockhash": block.block_hash().to_string(), "confirmations": if include_spend{2}else{1}})
+                            }
+                            "blockchain.transaction.get" => {
+                                if include_spend && request["params"][0] == spending_id {
+                                    json!(spending_raw)
+                                } else {
+                                    json!(raw)
+                                }
+                            }
+                            "blockchain.transaction.get_merkle" => {
+                                if request["params"][0] == spending_id {
+                                    json!({"block_height":101,"pos":1,"merkle":[txid]})
+                                } else {
+                                    json!({"block_height": request["params"][1], "pos": 0, "merkle": if invalid_proof { vec!["11".repeat(32)] } else { vec![] }})
+                                }
+                            }
+                            _ => panic!("unexpected method: {method}"),
+                        };
+                        let response =
+                            json!({"jsonrpc": "2.0", "id": request["id"], "result": result});
+                        responses.push(response);
                     }
-                    let result = match method {
-                        "server.version" => json!(["electrs", "1.4"]),
-                        "server.features" => {
-                            json!({"genesis_hash": block.block_hash().to_string(), "protocol_min": "1.4", "protocol_max": "1.4"})
-                        }
-                        "blockchain.headers.subscribe" => {
-                            if include_spend {
-                                json!({"height": 101, "hex": spending_hex})
-                            } else {
-                                json!({"height": 100, "hex": header})
-                            }
-                        }
-                        "blockchain.block.header" => {
-                            if include_spend && request["params"][0] == 101 {
-                                json!(spending_hex)
-                            } else {
-                                json!(header)
-                            }
-                        }
-                        "blockchain.scripthash.subscribe" => {
-                            let mut status = format!("{txid}:100:");
-                            if include_spend {
-                                status.push_str(&format!("{spending_id}:101:"));
-                            }
-                            json!(sha256::Hash::hash(status.as_bytes()).to_string())
-                        }
-                        "blockchain.scripthash.get_history" => {
-                            if include_spend {
-                                json!([{"tx_hash":txid,"height":100},{"tx_hash":spending_id,"height":101}])
-                            } else {
-                                json!([{ "tx_hash": txid, "height": 100 }])
-                            }
-                        }
-                        "blockchain.transaction.get" if request["params"][1] == json!(true) => {
-                            json!({"hex": raw, "blockhash": block.block_hash().to_string(), "confirmations": if include_spend{2}else{1}})
-                        }
-                        "blockchain.transaction.get" => {
-                            if include_spend && request["params"][0] == spending_id {
-                                json!(spending_raw)
-                            } else {
-                                json!(raw)
-                            }
-                        }
-                        "blockchain.transaction.get_merkle" => {
-                            if request["params"][0] == spending_id {
-                                json!({"block_height":101,"pos":1,"merkle":[txid]})
-                            } else {
-                                json!({"block_height": request["params"][1], "pos": 0, "merkle": if invalid_proof { vec!["11".repeat(32)] } else { vec![] }})
-                            }
-                        }
-                        _ => panic!("unexpected method: {method}"),
-                    };
-                    let response = json!({"jsonrpc": "2.0", "id": request["id"], "result": result});
-                    writeln!(stream, "{response}").unwrap();
+                    if message.is_array() {
+                        responses.reverse();
+                        writeln!(stream, "{}", json!(responses)).unwrap();
+                    } else {
+                        writeln!(stream, "{}", responses[0]).unwrap();
+                    }
                 }
             }
         });
@@ -751,7 +764,7 @@ fn electrum_reconnects_once_when_a_used_connection_closes() {
         let requests = match index {
             0 => 3,
             1 => 3,
-            2 => 4,
+            2 => 5,
             _ => panic!("unexpected connection {index}"),
         };
         for _ in 0..requests {
@@ -765,6 +778,10 @@ fn electrum_reconnects_once_when_a_used_connection_closes() {
                     reply(reader, &request, json!({"height": 100, "hex": header}))
                 }
                 "blockchain.scripthash.subscribe" if index == 1 => {
+                    // Only the second connection's status matches the returned history.
+                    reply(reader, &request, json!("00".repeat(32)))
+                }
+                "blockchain.scripthash.subscribe" if index == 2 => {
                     reply(reader, &request, Value::Null)
                 }
                 "blockchain.scripthash.get_history" if index == 2 => {
@@ -793,6 +810,7 @@ fn electrum_reconnects_once_when_a_used_connection_closes() {
             "blockchain.scripthash.subscribe".to_owned(),
             "server.version".to_owned(),
             "server.features".to_owned(),
+            "blockchain.scripthash.subscribe".to_owned(),
             "blockchain.scripthash.get_history".to_owned(),
             "blockchain.block.header".to_owned(),
         ]
@@ -878,7 +896,7 @@ fn electrum_cancellation_during_reconnect_does_not_retry_again() {
         let requests = match index {
             0 => 3,
             1 => 3,
-            2 => 3,
+            2 => 4,
             _ => panic!("unexpected connection {index}"),
         };
         for _ in 0..requests {
@@ -891,7 +909,7 @@ fn electrum_cancellation_during_reconnect_does_not_retry_again() {
                 "blockchain.headers.subscribe" if index == 0 => {
                     reply(reader, &request, json!({"height": 100, "hex": header}))
                 }
-                "blockchain.scripthash.subscribe" if index == 1 => {
+                "blockchain.scripthash.subscribe" if index != 0 => {
                     reply(reader, &request, Value::Null)
                 }
                 "blockchain.scripthash.get_history" if index == 2 => {
@@ -931,6 +949,7 @@ fn electrum_cancellation_during_reconnect_does_not_retry_again() {
             "blockchain.scripthash.subscribe".to_owned(),
             "server.version".to_owned(),
             "server.features".to_owned(),
+            "blockchain.scripthash.subscribe".to_owned(),
             "blockchain.scripthash.get_history".to_owned(),
         ]
     );
@@ -1334,6 +1353,33 @@ fn electrum_input_resolution_resumes_after_cancellation() {
 
 #[test]
 fn electrum_history_loads_each_block_header_once() {
+    check_history_batch(HistoryBatch::Supported);
+}
+
+#[test]
+fn electrum_history_falls_back_to_single_requests_when_batches_are_unsupported() {
+    check_history_batch(HistoryBatch::Rejected);
+}
+
+#[test]
+fn electrum_history_falls_back_when_the_server_closes_on_batches() {
+    check_history_batch(HistoryBatch::Disconnected);
+}
+
+#[test]
+fn electrum_history_rejects_heights_outside_u32_even_above_cutoff() {
+    check_history_batch(HistoryBatch::InvalidHeight);
+}
+
+#[derive(Clone, Copy)]
+enum HistoryBatch {
+    Supported,
+    Rejected,
+    Disconnected,
+    InvalidHeight,
+}
+
+fn check_history_batch(scenario: HistoryBatch) {
     let block = genesis_block(Network::Bitcoin);
     let genesis = &block.txdata[0];
     let first = genesis.clone();
@@ -1357,53 +1403,85 @@ fn electrum_history_loads_each_block_header_once() {
     let header_hex = hex::encode(serialize(&header));
     let real_genesis_hash = block.block_hash().to_string();
     let script = genesis.output[0].script_pubkey.clone();
-    let mut status_input = String::new();
-    for txid in [&first_txid, &second_txid] {
-        status_input.push_str(&format!("{txid}:100:"));
+    let mut entries = vec![
+        json!({"tx_hash": first_txid, "height": 100}),
+        json!({"tx_hash": second_txid, "height": 100}),
+    ];
+    if matches!(scenario, HistoryBatch::InvalidHeight) {
+        entries.push(json!({"tx_hash": second_txid, "height": u64::from(u32::MAX) + 1}));
     }
+    let status_input: String = entries
+        .iter()
+        .map(|entry| {
+            format!(
+                "{}:{}:",
+                entry["tx_hash"].as_str().unwrap(),
+                entry["height"]
+            )
+        })
+        .collect();
     let status = sha256::Hash::hash(status_input.as_bytes()).to_string();
     let header_requests = Arc::new(AtomicUsize::new(0));
+    let batches = Arc::new(AtomicUsize::new(0));
     let thread_header_requests = Arc::clone(&header_requests);
+    let thread_batches = Arc::clone(&batches);
     let server = RpcServer::start(move |_index, reader, stop| {
-        while let Some(request) = next_request(reader, stop) {
-            let method = request["method"].as_str().unwrap();
-            let result = match method {
-                "server.version" => json!(["electrs", "1.4"]),
-                "server.features" => json!({"genesis_hash": real_genesis_hash}),
-                "blockchain.headers.subscribe" => json!({"height": 100, "hex": header_hex}),
-                "blockchain.scripthash.subscribe" => json!(status),
-                "blockchain.scripthash.get_history" => json!([
-                    {"tx_hash": first_txid, "height": 100},
-                    {"tx_hash": second_txid, "height": 100},
-                ]),
-                "blockchain.block.header" => {
-                    thread_header_requests.fetch_add(1, Ordering::Relaxed);
-                    assert_eq!(request["params"][0], json!(100));
-                    json!(header_hex)
+        while let Some(message) = next_request(reader, stop) {
+            if message.is_array() {
+                thread_batches.fetch_add(1, Ordering::Relaxed);
+                assert_eq!(message.as_array().unwrap().len(), 5);
+                if matches!(scenario, HistoryBatch::Disconnected) {
+                    break;
                 }
-                "blockchain.transaction.get" => {
-                    let requested = request["params"][0].as_str().unwrap();
-                    if requested == first_txid {
-                        json!(first_raw)
-                    } else if requested == second_txid {
-                        json!(second_raw)
-                    } else {
-                        panic!("unexpected transaction: {requested}");
+                if matches!(scenario, HistoryBatch::Rejected) {
+                    writeln!(
+                        reader.get_mut(),
+                        "{}",
+                        json!({
+                            "jsonrpc": "2.0", "id": null,
+                            "error": {"code": -32600, "message": "invalid request"},
+                        })
+                    )
+                    .unwrap();
+                    continue;
+                }
+            }
+            reply_to_message(reader, &message, |request| {
+                let method = request["method"].as_str().unwrap();
+                match method {
+                    "server.version" => json!(["electrs", "1.4"]),
+                    "server.features" => json!({"genesis_hash": real_genesis_hash}),
+                    "blockchain.headers.subscribe" => json!({"height": 100, "hex": header_hex}),
+                    "blockchain.scripthash.subscribe" => json!(status),
+                    "blockchain.scripthash.get_history" => json!(entries),
+                    "blockchain.block.header" => {
+                        thread_header_requests.fetch_add(1, Ordering::Relaxed);
+                        assert_eq!(request["params"][0], json!(100));
+                        json!(header_hex)
                     }
-                }
-                "blockchain.transaction.get_merkle" => {
-                    let requested = request["params"][0].as_str().unwrap();
-                    if requested == first_txid {
-                        json!({"block_height": 100, "pos": 0, "merkle": [second_txid]})
-                    } else if requested == second_txid {
-                        json!({"block_height": 100, "pos": 1, "merkle": [first_txid]})
-                    } else {
-                        panic!("unexpected proof: {requested}");
+                    "blockchain.transaction.get" => {
+                        let requested = request["params"][0].as_str().unwrap();
+                        if requested == first_txid {
+                            json!(first_raw)
+                        } else if requested == second_txid {
+                            json!(second_raw)
+                        } else {
+                            panic!("unexpected transaction: {requested}");
+                        }
                     }
+                    "blockchain.transaction.get_merkle" => {
+                        let requested = request["params"][0].as_str().unwrap();
+                        if requested == first_txid {
+                            json!({"block_height": 100, "pos": 0, "merkle": [second_txid]})
+                        } else if requested == second_txid {
+                            json!({"block_height": 100, "pos": 1, "merkle": [first_txid]})
+                        } else {
+                            panic!("unexpected proof: {requested}");
+                        }
+                    }
+                    method => panic!("unexpected method: {method}"),
                 }
-                method => panic!("unexpected method: {method}"),
-            };
-            reply(reader, &request, result);
+            });
         }
     });
     let mut provider = server.provider();
@@ -1411,8 +1489,187 @@ fn electrum_history_loads_each_block_header_once() {
     let cutoff = provider.latest_cutoff(&cancelled).unwrap();
     assert_eq!(cutoff.height, 100);
     let history = provider.history(script.as_bytes(), cutoff);
-    assert_eq!(history.status, HistoryStatus::CompleteAccordingToSource);
+    if matches!(scenario, HistoryBatch::InvalidHeight) {
+        assert_eq!(
+            history.status,
+            HistoryStatus::Unverifiable(HistoryIssue::InvalidResponse)
+        );
+        assert_eq!(
+            history.outputs[1].metadata.history_spend_status,
+            SpendStatus::Unknown
+        );
+    } else {
+        assert_eq!(history.status, HistoryStatus::CompleteAccordingToSource);
+    }
     assert_eq!(history.outputs.len(), 2);
     assert_eq!(header_requests.load(Ordering::Relaxed), 1);
-    assert_eq!(server.finish(), 2);
+    let expected_connections = match scenario {
+        HistoryBatch::Rejected => 3,
+        HistoryBatch::Disconnected => 4,
+        _ => 2,
+    };
+    assert_eq!(
+        batches.load(Ordering::Relaxed),
+        if matches!(scenario, HistoryBatch::Disconnected) {
+            2
+        } else {
+            1
+        }
+    );
+    assert_eq!(server.finish(), expected_connections);
+}
+
+fn reply_to_message(
+    reader: &mut BufReader<TcpStream>,
+    message: &Value,
+    mut result: impl FnMut(&Value) -> Value,
+) {
+    if let Some(requests) = message.as_array() {
+        let mut responses: Vec<_> = requests
+            .iter()
+            .map(|request| json!({"jsonrpc":"2.0","id":request["id"],"result":result(request)}))
+            .collect();
+        responses.reverse();
+        writeln!(reader.get_mut(), "{}", json!(responses)).unwrap();
+    } else {
+        reply(reader, message, result(message));
+    }
+}
+
+#[test]
+fn electrum_layer_batches_distinct_predecessors_and_verifies_shared_transaction_once() {
+    check_predecessor_group(false);
+}
+
+#[test]
+fn electrum_layer_uses_the_fetched_predecessors_after_a_group_tip_failure() {
+    check_predecessor_group(true);
+}
+
+fn check_predecessor_group(fail_group_tip: bool) {
+    use bitcoin_genealogy_explorer::{HistoricalTransaction, InputResolution, TransactionIdentity};
+
+    let genesis = genesis_block(Network::Bitcoin);
+    let original = &genesis.txdata[0];
+    let mut first = original.clone();
+    first.output.push(first.output[0].clone());
+    let first_id = first.compute_txid();
+    let second_id = original.compute_txid();
+    let mut first_header = genesis.header;
+    first_header.merkle_root = first_id.to_raw_hash().into();
+
+    let mut spending = original.clone();
+    spending.input = [(first_id, 0), (second_id, 0), (first_id, 1)]
+        .into_iter()
+        .map(|(txid, vout)| {
+            let mut input = original.input[0].clone();
+            input.previous_output = bitcoin::OutPoint::new(txid, vout);
+            input
+        })
+        .collect();
+    let spending_id = spending.compute_txid();
+    let mut spending_header = genesis.header;
+    spending_header.merkle_root = bitcoin::merkle_tree::calculate_root(
+        [second_id.to_raw_hash(), spending_id.to_raw_hash()].into_iter(),
+    )
+    .unwrap()
+    .into();
+    let spending_id = spending_id.to_string();
+    let identity_txid = hex::decode(&spending_id).unwrap().try_into().unwrap();
+    let tip_calls = Arc::new(AtomicUsize::new(0));
+    let batch_sizes = Arc::new(Mutex::new(Vec::new()));
+    let server_tip_calls = Arc::clone(&tip_calls);
+    let server_batch_sizes = Arc::clone(&batch_sizes);
+    let server = RpcServer::start(move |_index, reader, stop| {
+        while let Some(message) = next_request(reader, stop) {
+            if let Some(batch) = message.as_array() {
+                server_batch_sizes.lock().unwrap().push(batch.len());
+            }
+            if message["method"] == "blockchain.headers.subscribe" {
+                let tip_call = server_tip_calls.fetch_add(1, Ordering::Relaxed);
+                if fail_group_tip && tip_call == 1 {
+                    reply_error(reader, &message);
+                    continue;
+                }
+            }
+            reply_to_message(reader, &message, |request| {
+                match request["method"].as_str().unwrap() {
+                    "server.version" => json!(["electrs", "1.4"]),
+                    "server.features" => json!({"genesis_hash": genesis.block_hash().to_string()}),
+                    "blockchain.headers.subscribe" => {
+                        json!({"height": 102, "hex": hex::encode(serialize(&spending_header))})
+                    }
+                    "blockchain.block.header" => {
+                        let header = match request["params"][0].as_u64() {
+                            Some(100) => first_header,
+                            Some(101) => genesis.header,
+                            Some(102) => spending_header,
+                            height => panic!("unexpected header height: {height:?}"),
+                        };
+                        json!(hex::encode(serialize(&header)))
+                    }
+                    "blockchain.transaction.get" if request["params"][1] == true => {
+                        let (tx, header, confirmations) =
+                            if request["params"][0] == first_id.to_string() {
+                                (&first, first_header, 3)
+                            } else {
+                                assert_eq!(request["params"][0], second_id.to_string());
+                                (&genesis.txdata[0], genesis.header, 2)
+                            };
+                        json!({"hex": hex::encode(serialize(tx)), "blockhash":header.block_hash().to_string(), "confirmations": confirmations})
+                    }
+                    "blockchain.transaction.get" => {
+                        assert_eq!(request["params"][0], spending_id);
+                        json!(hex::encode(serialize(&spending)))
+                    }
+                    "blockchain.transaction.get_merkle" => {
+                        if request["params"][0] == spending_id {
+                            json!({"block_height":102,"pos":1,"merkle":[second_id.to_string()]})
+                        } else {
+                            json!({"block_height":request["params"][1],"pos":0,"merkle":[]})
+                        }
+                    }
+                    method => panic!("unexpected method: {method}"),
+                }
+            });
+        }
+    });
+
+    let mut provider = server.provider();
+    let cancelled = AtomicBool::new(false);
+    let cutoff = provider.latest_cutoff(&cancelled).unwrap();
+    let id = TransactionIdentity {
+        occurrence: HistoricalTransaction {
+            block_hash: cutoff.hash,
+            position: 1,
+        },
+        txid: identity_txid,
+        block_height: cutoff.height,
+    };
+    let mut source = provider.input_source(cutoff).unwrap();
+    let inputs = source.inputs(id, &cancelled, &mut |_| {}).unwrap();
+    let indexed: Vec<_> = inputs.iter().copied().enumerate().collect();
+    let mut resolved = Vec::new();
+    source.resolve_inputs(id, &indexed, &cancelled, &mut |event| {
+        if let InputResolution::Finished {
+            input_index,
+            result,
+        } = event
+        {
+            let output = result.unwrap();
+            assert_eq!(output.txid, inputs[input_index].txid);
+            resolved.push((input_index, output.block_height, output.id.index));
+        }
+    });
+
+    assert_eq!(resolved, [(0, 100, 0), (1, 101, 0), (2, 100, 1)]);
+    if fail_group_tip {
+        assert_eq!(*batch_sizes.lock().unwrap(), [2]);
+        assert_eq!(tip_calls.load(Ordering::Relaxed), 4);
+        assert_eq!(server.finish(), 3);
+    } else {
+        assert_eq!(*batch_sizes.lock().unwrap(), [2, 4]);
+        assert_eq!(tip_calls.load(Ordering::Relaxed), 2); // Initial cutoff and group tip.
+        assert_eq!(server.finish(), 2);
+    }
 }
