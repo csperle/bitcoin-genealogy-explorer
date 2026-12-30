@@ -28,11 +28,10 @@ mod graph_search;
 mod graph_view;
 mod history_loader;
 mod layer_worker;
+mod messages;
 mod network_settings;
 mod output_details;
 mod output_format;
-mod privacy_notice;
-mod restart_notice;
 mod run_types;
 mod settings;
 mod status_bar;
@@ -177,10 +176,18 @@ impl ExplorerApp {
             ANALYSIS_COMPLETE
         } else if matches!(
             self.session.history_load,
+            HistoryLoad::CutoffFailed(
+                HistoryError::Unverifiable(HistoryIssue::Cancelled)
+                    | HistoryError::Interrupted(HistoryIssue::Cancelled)
+            )
+        ) {
+            messages::ANALYSIS_CANCELLED
+        } else if matches!(
+            self.session.history_load,
             HistoryLoad::Unavailable | HistoryLoad::CutoffFailed(_)
         ) || matches!(self.session.layer_trace, LayerTrace::Unavailable)
         {
-            "Datenquelle nicht verfügbar"
+            messages::SOURCE_UNAVAILABLE
         } else if self.session.analysis.is_some() {
             ANALYSIS_STARTED
         } else {
@@ -258,18 +265,26 @@ impl ExplorerApp {
             return;
         };
         let decision = match pending.confirmation {
-            StartConfirmation::ReplaceAnalysis => restart_notice::show(ui),
-            StartConfirmation::OnlinePrivacy => privacy_notice::show(
+            StartConfirmation::ReplaceAnalysis => messages::restart(
+                ui,
+                self.session
+                    .analysis
+                    .as_ref()
+                    .expect("analysis being replaced")
+                    .address(),
+                pending.request.address(),
+            ),
+            StartConfirmation::OnlinePrivacy => messages::online_privacy(
                 ui,
                 pending.provider.label(),
                 pending.provider.online_endpoint().expect("online provider"),
                 self.uses_tor(),
             ),
         };
-        if let Some(confirmed) = decision
+        if let Some(decision) = decision
             && let Some(pending) = self.pending_start.take()
         {
-            if confirmed {
+            if matches!(decision, messages::Decision::Confirm { .. }) {
                 match pending.confirmation {
                     StartConfirmation::ReplaceAnalysis => {
                         self.start_with_privacy_notice(pending, ui.ctx());
@@ -372,30 +387,11 @@ impl ExplorerApp {
     }
 
     fn show_proxy_failure(&mut self, ui: &mut egui::Ui) {
-        let Some((step, endpoint)) = &self.unreachable_proxy else {
-            return;
-        };
-        let step = match step {
-            FailedStep::Cutoff => "Stichtagsermittlung".to_owned(),
-            FailedStep::History => "Historienabruf".to_owned(),
-            FailedStep::Layer(layer) => format!("Layer {layer}"),
-            FailedStep::Node(layer) => format!("Knoten in Layer {layer}"),
-        };
-        let endpoint = endpoint.socket_addr();
-        let hint = if endpoint.ip().is_loopback() {
-            "Prüfe, ob der Tor-Dienst läuft."
-        } else {
-            "Prüfe, ob der Tor-Dienst läuft, im LAN erreichbar ist und den Zugriff erlaubt."
-        };
-        ui.horizontal_wrapped(|ui| {
-            ui.colored_label(
-                theme::ERROR,
-                format!("{step} · SOCKS-Endpunkt {endpoint} ist nicht erreichbar. {hint}"),
-            );
-            if ui.button("Einstellungen öffnen").clicked() {
-                self.open_settings();
-            }
-        });
+        if let Some((step, endpoint)) = &self.unreachable_proxy
+            && messages::proxy_failure(ui, step, endpoint.socket_addr())
+        {
+            self.open_settings();
+        }
     }
 
     fn address_form(&mut self, ui: &mut egui::Ui) {
@@ -476,34 +472,11 @@ impl ExplorerApp {
                     }
                     HistoryLoad::CutoffFailed(_)
                         if matches!(self.unreachable_proxy, Some((FailedStep::Cutoff, _))) => {}
-                    HistoryLoad::CutoffFailed(status) => {
-                        let message = match status {
-                            HistoryError::Unverifiable(HistoryIssue::Cancelled)
-                            | HistoryError::Interrupted(HistoryIssue::Cancelled) => {
-                                "Ermittlung des Stichtags abgebrochen.".to_owned()
-                            }
-                            HistoryError::Unverifiable(issue)
-                            | HistoryError::Interrupted(issue) => {
-                                format!(
-                                    "Stichtag konnte nicht ermittelt werden. {}",
-                                    analysis_view::history_issue(*issue)
-                                )
-                            }
-                        };
-                        ui.colored_label(theme::ERROR, message);
-                    }
-                    HistoryLoad::Unavailable => {
-                        ui.colored_label(theme::ERROR, "Die Historienabfrage ist nicht verfügbar.");
-                    }
+                    HistoryLoad::CutoffFailed(error) => messages::cutoff_error(ui, *error),
+                    HistoryLoad::Unavailable => messages::history_unavailable(ui),
                 }
-                if let Some(error) = &self.address_error {
-                    let message = match error {
-                        MainnetAddressError::InvalidAddress => "Ungültige Bitcoin-Adresse.",
-                        MainnetAddressError::WrongNetwork => {
-                            "Die Adresse gehört nicht zum Bitcoin Mainnet."
-                        }
-                    };
-                    ui.colored_label(theme::ERROR, message);
+                if let Some(error) = self.address_error {
+                    messages::address_error(ui, error);
                 }
             });
     }
@@ -721,7 +694,7 @@ impl eframe::App for ExplorerApp {
                         },
                     );
                     if let Some(link) = browser_link {
-                        self.browser.request(ui, link, self.uses_tor());
+                        self.browser.request(ui, link);
                     }
                     if let Some(target) = trace_target {
                         self.trace(target);

@@ -49,7 +49,7 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
                     app.set_size(vec2(500.0, 360.0));
                     app.run();
                     super::super::load_history(&mut app);
-                    assert!(app.query_by_label(privacy_notice::TITLE).is_none());
+                    assert!(app.query_by_label(messages::PRIVACY_TITLE).is_none());
                     app.get_by_label(ROOT_A).click();
                     app.run();
                     let offline = Arc::clone(app.state().session.analysis.as_ref().unwrap());
@@ -57,18 +57,24 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
                     assert!(first_paths.lock().unwrap().is_empty());
                     super::request_history(&mut app);
                     app.run();
-                    app.get_by_label(super::restart_notice::WARNING);
-                    assert!(app.query_by_label(privacy_notice::TITLE).is_none());
+                    app.get_by_label(super::messages::RESTART_WARNING);
+                    assert!(app.query_by_label(messages::PRIVACY_TITLE).is_none());
                     assert!(first_paths.lock().unwrap().is_empty());
                     app.get_by_role_and_label(Role::Button, "Abbrechen").click();
                     app.run();
-                    assert!(app.query_by_label(super::restart_notice::WARNING).is_none());
+                    assert!(
+                        app.query_by_label(super::messages::RESTART_WARNING)
+                            .is_none()
+                    );
                     assert!(first_paths.lock().unwrap().is_empty());
                     submit_history(&mut app);
                     app.run();
-                    let title = app.get_by_label(privacy_notice::TITLE).rect();
+                    let title = app.get_by_label(messages::PRIVACY_TITLE).rect();
                     let provider = app.get_by_label("Anbieter A").rect();
-                    let confirm = app.get_by_label(privacy_notice::CONTINUE).rect();
+                    app.get_by_label("Direkte Verbindung");
+                    app.get_by_label(first_url.trim_end_matches('/'));
+                    app.get_by_label_contains("bis zum Ende der Sitzung");
+                    let confirm = app.get_by_label(messages::PRIVACY_ACTION).rect();
                     assert!(title.bottom() < provider.top());
                     assert!(provider.bottom() < confirm.top());
                     assert!(
@@ -84,7 +90,7 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
                     );
                     app.get_by_role_and_label(Role::Button, "Abbrechen").click();
                     app.run();
-                    assert!(app.query_by_label(privacy_notice::TITLE).is_none());
+                    assert!(app.query_by_label(messages::PRIVACY_TITLE).is_none());
                     assert!(first_paths.lock().unwrap().is_empty());
                     assert!(Arc::ptr_eq(
                         &offline,
@@ -98,9 +104,9 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
 
                     submit_history(&mut app);
                     app.run();
-                    app.get_by_label(privacy_notice::TITLE);
+                    app.get_by_label(messages::PRIVACY_TITLE);
                     assert!(first_paths.lock().unwrap().is_empty());
-                    app.get_by_label(privacy_notice::CONTINUE).click();
+                    app.get_by_label(messages::PRIVACY_ACTION).click();
                     app.step();
                     finish_history(&mut app);
                     assert_eq!(first_paths.lock().unwrap()[0], "/blocks/tip/hash");
@@ -108,7 +114,7 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
                     app.get_by_label("Anbieter A  ·  Stichtag: Block 200");
 
                     submit_history(&mut app);
-                    assert!(app.query_by_label(privacy_notice::TITLE).is_none());
+                    assert!(app.query_by_label(messages::PRIVACY_TITLE).is_none());
                     finish_history(&mut app);
 
                     select_provider(&mut app, "Anbieter B");
@@ -116,7 +122,7 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
                     app.run();
                     app.get_by_label("Anbieter B");
                     assert!(second_paths.lock().unwrap().is_empty());
-                    app.get_by_label(privacy_notice::CONTINUE).click();
+                    app.get_by_label(messages::PRIVACY_ACTION).click();
                     app.step();
                     finish_history(&mut app);
                     assert_eq!(second_paths.lock().unwrap()[0], "/blocks/tip/hash");
@@ -124,4 +130,51 @@ fn acknowledges_each_online_endpoint_before_its_first_request() {
             );
         },
     );
+}
+
+#[test]
+fn long_endpoint_keeps_the_privacy_disclosure_visible_after_reopening() {
+    let mut app = app_harness(crate::create_app);
+    let endpoint = format!("https://example.test/api/{}", "segment/".repeat(45));
+    apply_custom_url(&mut app, &endpoint);
+    app.state_mut().address = example::ADDRESS.to_owned();
+    let size = vec2(500.0, 360.0);
+    app.set_size(size);
+    app.run();
+
+    request_history(&mut app);
+    app.run();
+    let dialog = app.get_by_label(messages::PRIVACY_TITLE).parent().unwrap();
+    let provider_before_scroll = dialog.get_by_label("Eigener Anbieter").rect();
+    let endpoint_label = app.get_by_label(endpoint.trim_end_matches('/')).rect();
+    app.hover_at(egui::pos2(
+        endpoint_label.center().x,
+        provider_before_scroll.bottom() + 20.0,
+    ));
+    app.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -220.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    app.run();
+    app.key_press(egui::Key::Escape);
+    app.run();
+    assert!(app.query_by_label(messages::PRIVACY_TITLE).is_none());
+
+    request_history(&mut app);
+    app.run();
+    let summary = app.get_by_label_contains("kann der Anbieter deine IP-Adresse");
+    let dialog = app.get_by_label(messages::PRIVACY_TITLE).parent().unwrap();
+    let provider = dialog.get_by_label("Eigener Anbieter");
+    let route = dialog.get_by_label("Direkte Verbindung");
+    let confirm = dialog.get_by_role_and_label(Role::Button, messages::PRIVACY_ACTION);
+    assert!((provider.rect().top() - provider_before_scroll.top()).abs() < 12.0);
+    let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    for node in [summary, provider, route, confirm] {
+        assert!(viewport.contains_rect(node.rect()));
+        assert!(node.rect().height() >= 12.0);
+    }
+    assert!(!app.state().session.history_load.is_running());
 }

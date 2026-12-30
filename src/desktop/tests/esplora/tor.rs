@@ -54,7 +54,7 @@ fn tor_route_switch_waits_for_completion_and_invalidates_the_old_run_even_after_
                         Err(ProviderSelectionError::NetworkBusy)
                     );
                     assert!(first_paths.lock().unwrap().is_empty());
-                    app.get_by_label(privacy_notice::CONTINUE).click();
+                    app.get_by_label(messages::PRIVACY_ACTION).click();
                     app.step();
                     finish_history(&mut app);
                     let old_run = app.state().session.run.as_ref().unwrap().id;
@@ -120,9 +120,9 @@ fn tor_route_switch_waits_for_completion_and_invalidates_the_old_run_even_after_
 
                     request_history(&mut app);
                     app.run();
-                    app.get_by_label(restart_notice::CONTINUE);
+                    app.get_by_label(messages::RESTART_ACTION);
                     assert_eq!(first_paths.lock().unwrap().len(), first_count);
-                    app.get_by_label(restart_notice::CONTINUE).click();
+                    app.get_by_label(messages::RESTART_ACTION).click();
                     app.step();
                     let (send, receive) = mpsc::channel();
                     send.send((
@@ -241,7 +241,7 @@ fn tor_settings_show_readme_pointer_and_validate_locally() {
     apply_custom_url(&mut app, TOR_API);
     submit_history(&mut app);
     app.run();
-    app.get_by_label(privacy_notice::CONTINUE).click();
+    app.get_by_label(messages::PRIVACY_ACTION).click();
     app.step();
     wait_for_history(&mut app);
     app.get_by_label_contains(&format!("SOCKS-Endpunkt {endpoint} ist nicht erreichbar."));
@@ -427,7 +427,7 @@ fn long_status_bar_content_fits_compact_window_on_one_line() {
             set_tor_route(&mut app, endpoint.ip(), endpoint.port());
             submit_history(&mut app);
             app.run();
-            app.get_by_label(privacy_notice::CONTINUE).click();
+            app.get_by_label(messages::PRIVACY_ACTION).click();
             app.step();
             finish_history(&mut app);
             trace_layer(&mut app, FIRST_LAYER);
@@ -614,7 +614,7 @@ fn tor_check_and_analysis_exclude_each_other_and_the_block_survives_endpoint_cha
             );
             app.state_mut().start_tor_check(&context);
             assert!(!app.state().tor_checks.is_running());
-            app.get_by_label(privacy_notice::CONTINUE).click();
+            app.get_by_label(messages::PRIVACY_ACTION).click();
             app.step();
             let mut cutoff = cutoff_request.recv_timeout(server::WAIT).unwrap();
             assert!(

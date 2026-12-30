@@ -40,6 +40,11 @@ impl AnalysisStart {
         })
     }
 
+    /// The validated address associated with this request.
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
     /// Resolves the cutoff and loads layer zero on the calling worker.
     /// An error here means the cutoff could not be established.
     pub fn load_cancellable(

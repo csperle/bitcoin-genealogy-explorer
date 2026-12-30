@@ -170,7 +170,7 @@ fn submit_history(app: &mut Harness<'_, ExplorerApp>) {
     if !app.state().session.history_load.is_running() {
         app.run();
     }
-    if let Some(confirm) = app.query_by_label(restart_notice::CONTINUE) {
+    if let Some(confirm) = app.query_by_label(messages::RESTART_ACTION) {
         confirm.click();
         app.step();
     }

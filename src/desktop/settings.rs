@@ -9,7 +9,7 @@ use crate::{
     },
 };
 
-use super::theme;
+use super::{messages, theme};
 
 pub(super) const TITLE: &str = "Einstellungen";
 pub(super) const APPLY: &str = "Übernehmen";
@@ -21,9 +21,6 @@ pub(super) const TOR_MODE: &str = "Über Tor";
 pub(super) const CHECK_TOR: &str = "Tor-Verbindung prüfen";
 const SOCKS_ADDRESS: &str = "Tor SOCKS-Adresse (siehe README)";
 const SOCKS_PORT: &str = "SOCKS-Port";
-const INVALID_URL: &str =
-    "Gib Host:Port oder eine HTTP(S)-URL ohne Zugangsdaten, Query oder Fragment ein.";
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Direct,
@@ -175,7 +172,7 @@ impl Dialog {
                     .inner;
 
                 if let Some(error) = self.error {
-                    ui_error(contents, error);
+                    messages::settings_error(contents, error);
                 }
                 let (apply, cancel) = contents
                     .allocate_ui_with_layout(
@@ -357,21 +354,4 @@ fn text_field(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str) ->
             .hint_text(hint),
     )
     .labelled_by(label.id)
-}
-
-fn ui_error(ui: &mut egui::Ui, error: ProviderSelectionError) {
-    let message = match error {
-        ProviderSelectionError::InvalidCustomUrl => INVALID_URL,
-        ProviderSelectionError::InternalTorApi => {
-            "Tor erfordert eine externe API. Wähle für eine private LAN-API «Direkte Verbindung»."
-        }
-        ProviderSelectionError::InvalidSocks => {
-            "Gib eine numerische Loopback- oder private LAN-IP und einen SOCKS-Port von 1 bis 65535 ein."
-        }
-        ProviderSelectionError::NetworkBusy => "Warte auf den Abschluss des laufenden Auftrags.",
-        ProviderSelectionError::Unavailable => {
-            "Der Datenanbieter konnte nicht eingerichtet werden."
-        }
-    };
-    ui.colored_label(theme::ERROR, message);
 }

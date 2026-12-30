@@ -1,8 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bitcoin_genealogy_explorer::{
-    Analysis, Ancestry, HistoryIssue, HistoryStatus, LayerInputProgress,
-};
+use bitcoin_genealogy_explorer::{Analysis, Ancestry, LayerInputProgress};
 use eframe::egui::{self, RichText, vec2};
 
 use super::{
@@ -10,6 +8,7 @@ use super::{
     browser::Link,
     graph_view::GraphView,
     layer_worker::{LayerTrace, TraceTarget},
+    messages,
     output_format::{number, quantity},
     theme,
 };
@@ -36,19 +35,6 @@ pub(super) fn show(
         });
     }
 
-    let history = match analysis.history_status() {
-        HistoryStatus::CompleteAccordingToSource => {
-            "Historie vollständig gemäss Datenquelle.".to_owned()
-        }
-        HistoryStatus::Unverifiable(issue) => format!(
-            "Vollständigkeit der Historie nicht überprüfbar. {}",
-            history_issue(issue)
-        ),
-        HistoryStatus::Interrupted(issue @ HistoryIssue::Cancelled) => history_issue(issue),
-        HistoryStatus::Interrupted(issue) => {
-            format!("Abruf der Historie unterbrochen. {}", history_issue(issue))
-        }
-    };
     let requested_layer = theme::panel(theme::SURFACE)
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
@@ -66,45 +52,31 @@ pub(super) fn show(
             ui.horizontal_wrapped(|ui| {
                 let route_changed = matches!(trace, LayerTrace::RouteChanged);
                 if route_changed {
-                    ui.weak("Netzwerkroute geändert. Starte eine neue Analyse für weitere Abrufe.");
+                    messages::route_changed(ui);
                 }
-                if can_trace && !graph.nodes().is_empty() {
-                    let requested = if route_changed {
-                        None
-                    } else if matches!(trace, LayerTrace::Unavailable) {
-                        ui.colored_label(
-                            theme::ERROR,
-                            "Die Layer-Untersuchung ist nicht verfügbar.",
-                        );
+                let requested = if can_trace && !graph.nodes().is_empty() && !route_changed {
+                    if matches!(trace, LayerTrace::Unavailable) {
+                        messages::layer_unavailable(ui);
                         None
                     } else {
                         layer_controls(ui, graph, display.can_fetch)
-                    };
+                    }
+                } else {
+                    None
+                };
+                if can_trace && !graph.nodes().is_empty() {
                     show_path_status(ui, graph);
                     ui.add_space(4.0);
-                    ui.label(RichText::new(history).small().color(theme::MUTED));
-                    requested
-                } else {
-                    ui.colored_label(
-                        if can_trace {
-                            theme::MUTED
-                        } else {
-                            theme::ACCENT
-                        },
-                        history,
-                    );
-                    None
                 }
+                messages::status_of_history(ui, analysis.history_status());
+                requested
             })
             .inner
         })
         .inner;
 
     if !can_trace && !graph.nodes().is_empty() {
-        ui.colored_label(
-            theme::ACCENT,
-            "Vorläufiger Layer 0 · Rückverfolgung gesperrt.",
-        );
+        messages::trace_blocked(ui);
     }
 
     let (requested_node, link) = workspace(ui, analysis, view, trace, statistics_open, display);
@@ -330,23 +302,5 @@ fn show_path_status(ui: &mut egui::Ui, graph: &Ancestry) {
         );
     } else {
         ui.weak("Abstammungspfade offen");
-    }
-}
-
-pub(super) fn history_issue(issue: HistoryIssue) -> String {
-    match issue {
-        HistoryIssue::Cancelled => "Abruf der Historie abgebrochen.".to_owned(),
-        HistoryIssue::Unavailable => "Keine Daten aus der Quelle verfügbar.".to_owned(),
-        HistoryIssue::HttpStatus(code) => format!("Die Quelle meldet HTTP-Status {code}."),
-        HistoryIssue::InvalidResponse => "Die Antwort der Quelle ist ungültig.".to_owned(),
-        HistoryIssue::InconsistentHistory => {
-            "Die Daten der Quelle sind widersprüchlich.".to_owned()
-        }
-        HistoryIssue::CoverageMismatch => {
-            "Die Treffer stimmen nicht mit den Quellenstatistiken überein.".to_owned()
-        }
-        HistoryIssue::AmbiguousCursor => {
-            "Die nächste Seite ist nicht eindeutig bestimmbar.".to_owned()
-        }
     }
 }

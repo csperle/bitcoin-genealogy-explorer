@@ -116,6 +116,8 @@ fn shows_the_current_run_during_cutoff_lookup_cancellation_and_failure() {
     respond.send(Ok(example::CUTOFF)).unwrap();
     wait_for_history(&mut app);
     app.get_by_label("Ermittlung des Stichtags abgebrochen.");
+    app.get_by_label("Analyse abgebrochen");
+    assert!(app.query_by_label("Datenquelle nicht verfügbar").is_none());
     assert!(app.state().session.analysis.is_none());
     assert_eq!(history_calls.load(Ordering::Relaxed), 1);
 
@@ -325,7 +327,7 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     assert!(app.query_by_label(RESTART_ANALYSIS).is_none());
     let submitted_at = SystemTime::now();
     submit_history(&mut app);
-    assert!(app.query_by_label(restart_notice::WARNING).is_none());
+    assert!(app.query_by_label(messages::RESTART_WARNING).is_none());
     let (script, cutoff) = requests.recv_timeout(WORKER_TIMEOUT).unwrap();
     assert_eq!(cutoff, example::CUTOFF);
     let before_response = SystemTime::now();
@@ -353,12 +355,12 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     app.run();
     app.key_press(egui::Key::Enter);
     app.run();
-    app.get_by_label(restart_notice::WARNING);
+    app.get_by_label(messages::RESTART_WARNING);
     assert!(requests.try_recv().is_err());
     assert_eq!(analysis(app.state()).started_at(), initial_start);
     app.get_by_role_and_label(Role::Button, "Abbrechen").click();
     app.run();
-    assert!(app.query_by_label(restart_notice::WARNING).is_none());
+    assert!(app.query_by_label(messages::RESTART_WARNING).is_none());
     app.get_by_label("Output #0 von 2  ·  Layer 0");
     assert_eq!(
         app.get_by_role_and_label(Role::Button, ROOT_A).rect(),
@@ -367,10 +369,10 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
 
     request_history(&mut app);
     app.run();
-    app.get_by_label(restart_notice::WARNING);
+    app.get_by_label(messages::RESTART_WARNING);
     app.key_press(egui::Key::Escape);
     app.run();
-    assert!(app.query_by_label(restart_notice::WARNING).is_none());
+    assert!(app.query_by_label(messages::RESTART_WARNING).is_none());
     assert_eq!(analysis(app.state()).started_at(), initial_start);
     assert!(!app.state().session.history_load.is_running());
     assert!(requests.try_recv().is_err());
@@ -404,7 +406,28 @@ fn starts_each_history_load_with_a_fresh_graph_and_shows_its_outcome() {
     app.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     app.event(egui::Event::Text(other_address.to_owned()));
     app.run();
-    submit_history(&mut app);
+    app.set_size(vec2(500.0, 360.0));
+    app.run();
+    request_history(&mut app);
+    app.run();
+    app.get_by_label(messages::RESTART_WARNING);
+    app.get_by_label("Bisherige Adresse");
+    app.get_by_label("Neue Analyse starten?")
+        .parent()
+        .unwrap()
+        .get_by_label(example::ADDRESS);
+    app.get_by_label("Neue Adresse");
+    app.get_by_label(other_address);
+    let confirm = app.get_by_role_and_label(Role::Button, messages::RESTART_ACTION);
+    let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(500.0, 360.0));
+    assert!(viewport.contains_rect(confirm.rect()));
+    confirm.click_button(egui::PointerButton::Middle);
+    app.run();
+    app.get_by_label(messages::RESTART_WARNING);
+    assert!(requests.try_recv().is_err());
+    app.get_by_role_and_label(Role::Button, messages::RESTART_ACTION)
+        .click();
+    app.run();
     let (other_script, cutoff) = requests.recv_timeout(WORKER_TIMEOUT).unwrap();
     assert_eq!(
         hex::encode(other_script),
@@ -546,7 +569,7 @@ fn invalid_address_preserves_the_loaded_analysis() {
     app.key_press(egui::Key::Enter);
     app.run();
     app.get_by_label("Ungültige Bitcoin-Adresse.");
-    assert!(app.query_by_label(restart_notice::WARNING).is_none());
+    assert!(app.query_by_label(messages::RESTART_WARNING).is_none());
     app.get_by_label("Angezeigte Analyse");
     app.get_by_label("Output #0 von 2  ·  Layer 0");
     assert_eq!(analysis(app.state()).address(), example::ADDRESS);

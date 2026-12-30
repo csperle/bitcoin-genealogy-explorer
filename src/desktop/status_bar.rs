@@ -1,9 +1,14 @@
 use bitcoin_genealogy_explorer::esplora::{SocksStatus, TorCheckOutcome, TorSocksEndpoint};
 use eframe::egui::{self, Color32, Pos2, RichText, vec2};
 
-use super::{theme, tor_checks::CheckStatus};
+use super::{
+    messages::{SOCKS_FAILED, SOCKS_UNKNOWN, Severity, TOR_CHECK_FAILED, TOR_EXIT_NOT_RECOGNIZED},
+    theme,
+    tor_checks::CheckStatus,
+};
 
-pub(super) const BLOCKED: &str = "Online-Analyse für diesen SOCKS-Endpunkt gesperrt";
+pub(super) use super::messages::TOR_BLOCKED as BLOCKED;
+
 const CHECK_NOW: &str = "Jetzt prüfen";
 const CHECK_AGAIN: &str = "Erneut prüfen";
 const BUSY_HINT: &str = "Warte auf den Abschluss des laufenden Auftrags.";
@@ -121,9 +126,9 @@ fn present(tor: &TorView) -> Presentation {
             )
         } else if tor.blocked {
             (
-                theme::ERROR,
-                "Tor-Ausgang nicht erkannt",
-                theme::ERROR,
+                Severity::Alert.color(),
+                TOR_EXIT_NOT_RECOGNIZED,
+                Severity::Alert.color(),
                 BLOCKED.to_owned(),
                 Some(CHECK_AGAIN),
             )
@@ -136,12 +141,12 @@ fn present(tor: &TorView) -> Presentation {
                     ) {
                         format!("SOCKS {} nicht erreichbar", endpoint.socket_addr())
                     } else {
-                        "Verbindungsaufbau über SOCKS fehlgeschlagen".to_owned()
+                        SOCKS_FAILED.to_owned()
                     };
                     (
-                        theme::ERROR,
-                        "Verbindungsaufbau über SOCKS fehlgeschlagen",
-                        theme::ERROR,
+                        Severity::Alert.color(),
+                        SOCKS_FAILED,
+                        Severity::Alert.color(),
                         message,
                         Some(CHECK_AGAIN),
                     )
@@ -155,9 +160,9 @@ fn present(tor: &TorView) -> Presentation {
                 ),
                 (SocksStatus::Unknown, _) => (
                     YELLOW,
-                    "SOCKS-Zustand nicht bestimmbar",
-                    YELLOW,
-                    "SOCKS-Zustand nicht bestimmbar".to_owned(),
+                    SOCKS_UNKNOWN,
+                    Severity::Warning.color(),
+                    SOCKS_UNKNOWN.to_owned(),
                     Some(CHECK_AGAIN),
                 ),
                 (_, CheckStatus::Finished(result))
@@ -165,9 +170,9 @@ fn present(tor: &TorView) -> Presentation {
                 {
                     (
                         YELLOW,
-                        "Tor-Prüfung fehlgeschlagen",
-                        YELLOW,
-                        "Tor-Prüfung fehlgeschlagen".to_owned(),
+                        TOR_CHECK_FAILED,
+                        Severity::Warning.color(),
+                        TOR_CHECK_FAILED.to_owned(),
                         Some(CHECK_AGAIN),
                     )
                 }
@@ -214,8 +219,8 @@ fn connection_label(socks: SocksStatus) -> &'static str {
         SocksStatus::Unchecked => "SOCKS-Verbindung noch nicht geprüft",
         SocksStatus::Connecting => "SOCKS-Verbindung wird aufgebaut",
         SocksStatus::Responded => "SOCKS-Verbindung erfolgreich",
-        SocksStatus::ConnectFailed => "Verbindungsaufbau über SOCKS fehlgeschlagen",
-        SocksStatus::Unknown => "SOCKS-Zustand nicht bestimmbar",
+        SocksStatus::ConnectFailed => SOCKS_FAILED,
+        SocksStatus::Unknown => SOCKS_UNKNOWN,
     }
 }
 
@@ -225,12 +230,11 @@ fn check_lines(check: CheckStatus, blocked: bool) -> Vec<&'static str> {
         CheckStatus::Running => vec!["Tor-Prüfung läuft"],
         CheckStatus::Finished(result) => match result.outcome {
             TorCheckOutcome::Recognized => vec!["Tor-Prüfung erfolgreich"],
-            TorCheckOutcome::NotRecognized => vec!["Tor-Ausgang nicht erkannt"],
-            TorCheckOutcome::Failed if blocked => vec![
-                "Zuletzt kein Tor-Ausgang erkannt",
-                "Tor-Prüfung fehlgeschlagen",
-            ],
-            TorCheckOutcome::Failed => vec!["Tor-Prüfung fehlgeschlagen"],
+            TorCheckOutcome::NotRecognized => vec![TOR_EXIT_NOT_RECOGNIZED],
+            TorCheckOutcome::Failed if blocked => {
+                vec!["Zuletzt kein Tor-Ausgang erkannt", TOR_CHECK_FAILED]
+            }
+            TorCheckOutcome::Failed => vec![TOR_CHECK_FAILED],
         },
     }
 }
@@ -432,6 +436,8 @@ mod tests {
             false,
         ));
         assert_eq!(failed.led_name, "Tor-Prüfung fehlgeschlagen");
+        assert_eq!(failed.led_color, YELLOW);
+        assert_eq!(failed.message_color, Severity::Warning.color());
         assert_eq!(
             failed.message.as_deref(),
             Some("Tor-Prüfung fehlgeschlagen")
@@ -458,6 +464,8 @@ mod tests {
 
         let unknown = present(&view(SocksStatus::Unknown, CheckStatus::Unchecked, false));
         assert_eq!(unknown.led_name, "SOCKS-Zustand nicht bestimmbar");
+        assert_eq!(unknown.led_color, YELLOW);
+        assert_eq!(unknown.message_color, Severity::Warning.color());
         assert_eq!(unknown.primary, Some("Erneut prüfen"));
     }
 

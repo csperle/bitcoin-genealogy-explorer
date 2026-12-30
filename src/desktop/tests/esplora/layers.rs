@@ -326,7 +326,7 @@ fn changing_api_on_the_same_socks_route_preserves_the_running_provider() {
             assert_eq!(app.state().preferences.route, Some(HttpRoute::Direct));
             submit_history(&mut app);
             app.run();
-            app.get_by_label(privacy_notice::TITLE);
+            app.get_by_label(messages::PRIVACY_TITLE);
             app.get_by_label_contains(
                 "Bei einer direkten Verbindung kann der Anbieter deine IP-Adresse",
             );

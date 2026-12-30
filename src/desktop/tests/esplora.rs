@@ -16,7 +16,7 @@ use std::{
 
 use fixtures::*;
 
-use super::super::{browser as browser_ui, privacy_notice, settings as settings_ui};
+use super::super::settings as settings_ui;
 use super::*;
 
 #[path = "../../../tests/support/esplora_http.rs"]
@@ -76,10 +76,10 @@ fn confirm_custom_url(
 ) {
     submit_history(app);
     app.run();
-    app.get_by_label(privacy_notice::TITLE);
+    app.get_by_label(messages::PRIVACY_TITLE);
     app.get_by_label(endpoint.trim_end_matches('/'));
     assert!(paths.lock().unwrap().is_empty());
-    app.get_by_label(privacy_notice::CONTINUE).click();
+    app.get_by_label(messages::PRIVACY_ACTION).click();
     app.step();
     finish_history(app);
 }
@@ -108,7 +108,7 @@ fn esplora_app(base_url: &str) -> Harness<'static, ExplorerApp> {
 fn load_history(app: &mut Harness<'_, ExplorerApp>) {
     submit_history(app);
     app.run();
-    if let Some(confirm) = app.query_by_label(privacy_notice::CONTINUE) {
+    if let Some(confirm) = app.query_by_label(messages::PRIVACY_ACTION) {
         confirm.click();
         app.step();
     }

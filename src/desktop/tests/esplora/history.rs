@@ -24,7 +24,7 @@ fn shows_block_list_progress_and_can_cancel_during_an_http_lookup() {
             let mut app = esplora_app(url);
             submit_history(&mut app);
             app.run();
-            app.get_by_label(privacy_notice::CONTINUE).click();
+            app.get_by_label(messages::PRIVACY_ACTION).click();
             app.step();
 
             let mut lookups = [

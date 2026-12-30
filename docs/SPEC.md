@@ -88,7 +88,7 @@ Links unten im Graphenausschnitt schwebt die Symbolschaltfläche «Nach Transakt
 
 Die Minimap ist beim Programmstart eingeschaltet und erscheint, sobald ein Graph sichtbar ist. Der Schalter «Minimap anzeigen» blendet sie ein oder aus und behält die Einstellung für die laufende Programmsitzung bei. Die Minimap zeigt die sichtbaren Layer in vereinfachter Form und markiert den aktuellen Ausschnitt mit einem Rahmen. Ein Klick zentriert die entsprechende Stelle bei gleicher Zoomstufe und erhält die Knotenauswahl.
 
-Unter «Transaktion und Block» öffnen getrennte Links erst bei Aktivierung das gewählte Vorkommen und seinen Block im [eingestellten Explorer](#14-datenanbieter). Ist eine doppelte TXID dort mehrdeutig, biete nur den eindeutig zugehörigen Block an. Fehlt auch dieser, zeige die Einschränkung. Offline-Beispiele erhalten einen Hinweis.
+Unter «Transaktion und Block» führen getrennte Links nach [Bestätigung](#15-datenschutz) zum gewählten Vorkommen und seinem Block im [eingestellten Explorer](#14-datenanbieter). Ist eine doppelte TXID dort mehrdeutig, biete nur den eindeutig zugehörigen Block an. Fehlt auch dieser, zeige die Einschränkung. Offline-Beispiele erhalten einen Hinweis.
 
 Minimap und Hervorhebung lassen beim Umschalten Zoom, Ausschnitt und Auswahl unverändert. Gruppierung, Hervorhebung und Layerfilter erhalten Knotenpositionen und Abstammungsbeziehungen. Die Statistik berücksichtigt stets den gesamten Graphen.
 
@@ -178,7 +178,7 @@ Output-Beträge sind anzeigbare Blockchain-Daten. Summen historischer Outputs od
 
 ## 9. Einzelne Analyseläufe
 
-Pro Sitzung sind unabhängige Läufe für gleiche oder andere Adressen möglich. «Analyse starten» heisst nach dem ersten Lauf «Neue Analyse starten». Ungültige Eingaben lassen die bisherige Analyse samt Adresse sichtbar. Bei sichtbaren Ergebnissen verlangen Klick und Enter nach gültiger Eingabe eine Bestätigung des Verlusts. Die Warnung hebt «Verwerfen und neu starten» rot hervor. «Abbrechen» und Escape erhalten den gesamten Stand. Erst beim tatsächlichen Start verwirft die App Graph, Auswahl und Ansichtsposition und zeigt den Aufbau ab Layer 0. Bei Fehler oder Abbruch zeigt sie den Zustand und die Teilergebnisse des gestarteten Laufs.
+Pro Sitzung sind unabhängige Läufe für gleiche oder andere Adressen möglich. «Analyse starten» heisst nach dem ersten Lauf «Neue Analyse starten». Ungültige Eingaben lassen die bisherige Analyse samt Adresse sichtbar. Bei sichtbaren Ergebnissen verlangen Klick und Enter nach gültiger Eingabe eine Bestätigung des Verlusts. Die Warnung zeigt bei einem Adresswechsel die bisherige und die neue Adresse. «Verwerfen und neu starten» ist die primäre Aktion im Warnungsdialog. «Abbrechen» und Escape erhalten den gesamten Stand. Erst beim tatsächlichen Start verwirft die App Graph, Auswahl und Ansichtsposition und zeigt den Aufbau ab Layer 0. Bei Fehler oder Abbruch zeigt sie den Zustand und die Teilergebnisse des gestarteten Laufs.
 
 Die Anwendung führt keine Sammlung früherer Analysen und speichert Analysen beim Beenden nicht.
 
@@ -203,6 +203,8 @@ Für alle Fälle gelten [dieselben Input-Regeln](#32-rückverfolgung-der-herkunf
 Unterscheide «Noch nicht untersucht», «Untersuchung läuft», «Erfolgreich untersucht», «Coinbase-Endpunkt erreicht», «Vorübergehend nicht abrufbar» und «Nicht eindeutig auflösbar».
 
 Bei Fehler oder Abbruch bleiben ermittelte Daten erhalten. Fehlgeschlagene Schritte sind wiederholbar. Offene Inputs bleiben auch nach Untersuchung tieferer Layer sichtbar und erneut bearbeitbar. Fehlende Daten, Abfrage- oder Netzausfälle und offene Inputs gelten weder als Erfolg noch als Endpunkt.
+
+Warnungen vor Datenverlust oder Datenweitergabe benennen die Auswirkung, den betroffenen Kontext und die bestätigende Aktion. Fehler erscheinen beim betroffenen Feld oder Arbeitsschritt. Dort wird, soweit möglich, der nächste Schritt zum Beheben oder Wiederholen gezeigt. Ein vom Nutzer ausgelöster Abbruch erscheint als Statusmeldung.
 
 Ein Nicht-Coinbase-Knoten ist vollständig untersucht, wenn alle Inputs seiner Transaktion eindeutig als Kanten erfasst sind. Für Coinbase gilt das [Pfadende](#34-ende-eines-suchpfades).
 
@@ -326,13 +328,11 @@ Die Anwendung benötigt ausschliesslich öffentlich verfügbare Blockchain-Infor
 
 Private Schlüssel, Seed-Phrasen oder andere vertrauliche Wallet-Informationen dürfen weder erforderlich sein noch abgefragt werden.
 
-Vor der ersten Datenübermittlung an den [eingestellten Anbieter](#14-datenanbieter) erscheint pro Verbindungsart ein Hinweis. Er nennt den Anbieter und erklärt, dass ihm die abgefragten Adressen und Transaktions-IDs sowie bei direkter Verbindung die IP-Adresse bekannt werden können. Der Hinweis zeigt die API-Basis-URL. Seine Bestätigung gilt je Endpunkt und Verbindungsart für die Sitzung. Bei einem Neustart mit sichtbaren Ergebnissen folgt er der Verlustwarnung. Bis zur Bestätigung bleibt die Analyse erhalten. Offline entfällt der Hinweis.
+Vor der ersten Datenübermittlung an den [eingestellten Anbieter](#14-datenanbieter) erscheint pro Verbindungsart ein Hinweis. Er nennt den Anbieter und erklärt, dass ihm die abgefragten Adressen und Transaktions-IDs sowie bei direkter Verbindung die IP-Adresse bekannt werden können. Der Hinweis zeigt die API-Basis-URL und die gewählte Verbindungsart. Seine Bestätigung gilt je Endpunkt und Verbindungsart für die Sitzung. Bei einem Neustart mit sichtbaren Ergebnissen folgt er der Verlustwarnung. Bis zur Bestätigung bleibt die Analyse erhalten. Offline entfällt der Hinweis.
 
-Die aktuell übernommene Verbindungsart bestimmt den Warnhinweis für Explorer-Links. Der Standardbrowser verwendet seine eigenen Netzwerkeinstellungen.
+Jede Aktivierung eines Explorer-Links öffnet in allen Verbindungsarten den modalen Dialog «Externen Link öffnen», unabhängig davon, wann der Graph geladen wurde. Er zeigt die Zieladresse und nennt die aufgerufenen Transaktions- oder Blockdaten. Die Netzwerkeinstellungen des Browsers gelten für den Aufruf, und die Website kann die IP-Adresse des Browsers erfahren.
 
-- Ohne aktiven Tor-Modus öffnet die erste Aktivierung das Ziel im Standardbrowser.
-- Im Tor-Modus öffnet jede erste Aktivierung den modalen Dialog «Externen Link öffnen», unabhängig davon, wann der Graph geladen wurde. Er zeigt den konkreten Link und erklärt, dass die Netzwerkeinstellungen des Browsers gelten und die Website die IP-Adresse des Browsers erfahren kann. Bei Explorer-Links nennt er zusätzlich die aufgerufenen Transaktions- oder Blockdaten.
-- Bei aktivem Tor übergibt erst die Aktivierung des Links im Dialog die URL einmal an den Browser. «Abbrechen» und Escape schliessen den Dialog ohne Übergabe. Die App ruft das Ziel zur Vorbereitung nicht ab. [Tor Project zu Browsereinstellungen](https://support.torproject.org/about-tor/using-and-sharing/torifying/)
+Erst «Im Browser öffnen» übergibt die angezeigte URL einmal an den Standardbrowser. «Abbrechen» und Escape schliessen den Dialog ohne Übergabe. Die App ruft das Ziel zur Vorbereitung nicht ab. [Tor Project zu Browsereinstellungen](https://support.torproject.org/about-tor/using-and-sharing/torifying/)
 
 Die bereits ermittelten Daten des aktuellen Laufs bleiben auch ohne Netzwerkverbindung untersuchbar. Für Schritte, die zusätzliche Daten benötigen, gelten die [Regeln zur Fehlerbehandlung](#12-fehlerbehandlung-und-vollständigkeit).
 

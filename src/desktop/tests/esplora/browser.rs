@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn explorer_links_use_the_applied_mode_in_the_sidebar_and_detail_dialog() {
+fn explorer_links_require_confirmation_in_both_connection_modes() {
     let responses = fixture();
     let tip = hex::encode(OLD_CUTOFF.hash);
     with_server(
@@ -72,29 +72,29 @@ fn explorer_links_use_the_applied_mode_in_the_sidebar_and_detail_dialog() {
                     ] {
                         app.get_by_role_and_label(Role::Link, link).scroll_to_me();
                         app.run();
-                        let source = app.get_by_role_and_label(Role::Link, link);
-                        if !via_tor {
-                            source.click();
-                            app.step();
-                            assert_browser_output(&app, Some((url, false)));
-                            continue;
-                        }
-
-                        source.click_button(egui::PointerButton::Middle);
+                        app.get_by_role_and_label(Role::Link, link).click();
                         app.step();
                         assert_browser_output(&app, None);
                         app.run();
-                        app.get_by_label(browser_ui::TITLE);
+                        app.get_by_label(messages::BROWSER_TITLE);
                         app.get_by_label_contains(identifier);
                         app.get_by_label_contains("Netzwerkeinstellungen deines Browsers");
                         app.get_by_label_contains("IP-Adresse deines Browsers erfahren");
                         let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                        let address = app.get_by_label(url);
+                        assert!(viewport.contains_rect(address.rect()));
+                        address.click();
+                        app.step();
+                        assert_browser_output(&app, None);
+                        app.run();
                         assert!(
-                            viewport
-                                .contains_rect(app.get_by_role_and_label(Role::Link, url).rect())
+                            viewport.contains_rect(
+                                app.get_by_role_and_label(Role::Button, messages::BROWSER_ACTION)
+                                    .rect()
+                            )
                         );
 
-                        app.get_by_label(browser_ui::TITLE)
+                        app.get_by_label(messages::BROWSER_TITLE)
                             .parent()
                             .unwrap()
                             .get_by_role_and_label(Role::Button, "Abbrechen")
@@ -102,29 +102,30 @@ fn explorer_links_use_the_applied_mode_in_the_sidebar_and_detail_dialog() {
                         app.step();
                         assert_browser_output(&app, None);
                         app.run();
-                        assert!(app.query_by_label(browser_ui::TITLE).is_none());
+                        assert!(app.query_by_label(messages::BROWSER_TITLE).is_none());
 
                         app.get_by_role_and_label(Role::Link, link)
                             .click_button(egui::PointerButton::Middle);
                         app.step();
                         app.run();
-                        app.get_by_label(browser_ui::TITLE);
+                        app.get_by_label(messages::BROWSER_TITLE);
                         app.key_press(egui::Key::Escape);
                         app.step();
                         assert_browser_output(&app, None);
                         app.run();
-                        assert!(app.query_by_label(browser_ui::TITLE).is_none());
+                        assert!(app.query_by_label(messages::BROWSER_TITLE).is_none());
 
                         app.get_by_role_and_label(Role::Link, link)
                             .click_button(egui::PointerButton::Middle);
                         app.step();
                         app.run();
-                        app.get_by_role_and_label(Role::Link, url).click();
+                        app.get_by_role_and_label(Role::Button, messages::BROWSER_ACTION)
+                            .click();
                         app.step();
                         assert_browser_output(&app, Some((url, true)));
                         app.run();
                         assert_browser_output(&app, None);
-                        assert!(app.query_by_label(browser_ui::TITLE).is_none());
+                        assert!(app.query_by_label(messages::BROWSER_TITLE).is_none());
 
                         app.get_by_role_and_label(Role::Link, link).focus();
                         app.run();
@@ -132,12 +133,13 @@ fn explorer_links_use_the_applied_mode_in_the_sidebar_and_detail_dialog() {
                         app.step();
                         assert_browser_output(&app, None);
                         app.run();
-                        app.get_by_role_and_label(Role::Link, url).click_accesskit();
+                        app.get_by_role_and_label(Role::Button, messages::BROWSER_ACTION)
+                            .click_accesskit();
                         app.step();
                         assert_browser_output(&app, Some((url, false)));
                         app.run();
                         assert_browser_output(&app, None);
-                        assert!(app.query_by_label(browser_ui::TITLE).is_none());
+                        assert!(app.query_by_label(messages::BROWSER_TITLE).is_none());
                     }
                 }
             }

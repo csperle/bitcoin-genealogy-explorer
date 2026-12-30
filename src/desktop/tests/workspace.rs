@@ -135,7 +135,7 @@ fn starts_with_direct_blockstream_and_loads_examples_offline() {
     select_provider(&mut app, "Blockstream");
     submit_history(&mut app);
     app.run();
-    app.get_by_label(privacy_notice::TITLE);
+    app.get_by_label(messages::PRIVACY_TITLE);
     app.get_by_label(endpoint);
     assert!(matches!(
         app.state().session.history_load,

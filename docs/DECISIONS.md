@@ -135,7 +135,7 @@
 
 **Kontext.** Ein Anbietername kann verschiedene API-Endpunkte bezeichnen. Explorer-Links können aus mehreren Ansichten und über unterschiedliche Eingabegesten geöffnet werden.
 
-**Entscheidung.** Für den [Datenschutzhinweis](SPEC.md#15-datenschutz) ordnet der Desktop die Zustimmung der normalisierten API-Basis-URL und der Verbindungsart zu. Externe Links durchlaufen eine [zentrale Browser-Aktion](../src/desktop/browser.rs), die den aktuell übernommenen Modus prüft und pro Freigabe genau ein Ziel übergibt.
+**Entscheidung.** Für den [Datenschutzhinweis](SPEC.md#15-datenschutz) ordnet der Desktop die Zustimmung der normalisierten API-Basis-URL und der Verbindungsart zu. Externe Links durchlaufen eine [zentrale Browser-Aktion](../src/desktop/browser.rs), die in jeder Verbindungsart eine Bestätigung verlangt und pro Freigabe genau ein Ziel übergibt.
 
 **Konsequenzen.** Gleiche Anzeigenamen übertragen keine Zustimmung auf andere Ziele. Jede weitere Oberfläche mit externen Links muss die Aktivierung an die zentrale Aktion weitergeben. Die Netzwerkeinstellungen des Browsers bleiben ausserhalb der Kontrolle der App.
 
