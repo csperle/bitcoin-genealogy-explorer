@@ -123,7 +123,7 @@ Die App startet und verwaltet Tor nicht selbst.
    des SOCKS5-Proxys ein.
 5. Trage unter **SOCKS-Port** den zugehörigen TCP-Port ein.
 6. Klicke auf **Übernehmen**.
-7. Kontrolliere die Verbindung mit **Tor-Verbindung prüfen**. Im Tor-Modus zeigt die Statuszeile den Verbindungs- und Prüfstatus an.
+7. Kontrolliere die Verbindung mit **Jetzt prüfen** in der Statuszeile. Dort erscheinen auch der Verbindungs- und Prüfstatus.
 
 > [!IMPORTANT]
 > Die App akzeptiert ausschliesslich numerische Loopback- oder private

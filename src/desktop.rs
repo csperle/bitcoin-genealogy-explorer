@@ -311,20 +311,12 @@ impl ExplorerApp {
 
     fn show_settings(&mut self, ui: &egui::Ui) {
         let busy = self.network_busy();
-        let can_check_tor = self.can_check_tor();
         let Some(dialog) = &mut self.settings_dialog else {
             return;
         };
-        match dialog.show(
-            ui,
-            self.time_zone.label(),
-            busy,
-            can_check_tor,
-            &self.preferences,
-        ) {
+        match dialog.show(ui, self.time_zone.label(), busy) {
             settings::Action::KeepOpen => return,
             settings::Action::Cancel => {}
-            settings::Action::CheckTor => self.start_tor_check(ui.ctx()),
             settings::Action::Apply(draft) => {
                 if let Err(error) = self.apply_settings(draft) {
                     if let Some(dialog) = &mut self.settings_dialog {

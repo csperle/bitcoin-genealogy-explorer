@@ -18,7 +18,6 @@ pub(super) const BLOCK_EXPLORER: &str = "Blockchain-Explorer";
 pub(super) const TIME_ZONE: &str = "Zeitzone";
 pub(super) const DIRECT_MODE: &str = "Direkte Verbindung";
 pub(super) const TOR_MODE: &str = "Über Tor";
-pub(super) const CHECK_TOR: &str = "Tor-Verbindung prüfen";
 const SOCKS_ADDRESS: &str = "Tor SOCKS-Adresse (siehe README)";
 const SOCKS_PORT: &str = "SOCKS-Port";
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,7 +42,6 @@ pub(super) enum Action {
     KeepOpen,
     Cancel,
     Apply(AppSettings),
-    CheckTor,
 }
 
 impl Dialog {
@@ -117,14 +115,7 @@ impl Dialog {
         Ok(draft)
     }
 
-    pub(super) fn show(
-        &mut self,
-        ui: &egui::Ui,
-        time_zone: &str,
-        busy: bool,
-        can_check_tor: bool,
-        applied: &AppSettings,
-    ) -> Action {
+    pub(super) fn show(&mut self, ui: &egui::Ui, time_zone: &str, busy: bool) -> Action {
         let modal = egui::Modal::new(ui.scope_id().with("settings"))
             .frame(theme::panel(theme::SURFACE).inner_margin(egui::Margin::symmetric(16, 12)))
             .backdrop_color(egui::Color32::from_black_alpha(150))
@@ -145,36 +136,24 @@ impl Dialog {
                 let panel =
                     theme::panel(theme::CANVAS).inner_margin(egui::Margin::symmetric(12, 10));
                 let reserved_height = if self.error.is_some() { 168.0 } else { 122.0 };
-                let check = panel
-                    .show(contents, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        let top = ui.cursor().top();
-                        self.api_modes(ui, busy);
-                        let check = self.mode == Mode::Tor
-                            && ui.add_enabled(
-                                can_check_tor && self.matches_applied_network(applied),
-                                egui::Button::new(CHECK_TOR),
-                            )
-                            .on_disabled_hover_text("Übernimm die Netzwerkeinstellungen und warte auf den Abschluss laufender Aufträge.")
-                            .clicked();
-                        let mode_height = ui.cursor().top() - top;
-                        let scroll = &mut ui.spacing_mut().scroll;
-                        scroll.floating = false;
-                        scroll.bar_width = 6.0;
-                        egui::ScrollArea::vertical()
-                            .id_salt("api-settings")
-                            .max_height(
-                                (viewport.height() - reserved_height - mode_height).max(80.0),
-                            )
-                            .show(ui, |ui| self.api_details(ui, busy));
-                        check && self.matches_applied_network(applied)
-                    })
-                    .inner;
+                panel.show(contents, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    let top = ui.cursor().top();
+                    self.api_modes(ui, busy);
+                    let mode_height = ui.cursor().top() - top;
+                    let scroll = &mut ui.spacing_mut().scroll;
+                    scroll.floating = false;
+                    scroll.bar_width = 6.0;
+                    egui::ScrollArea::vertical()
+                        .id_salt("api-settings")
+                        .max_height((viewport.height() - reserved_height - mode_height).max(80.0))
+                        .show(ui, |ui| self.api_details(ui, busy));
+                });
 
                 if let Some(error) = self.error {
                     messages::settings_error(contents, error);
                 }
-                let (apply, cancel) = contents
+                contents
                     .allocate_ui_with_layout(
                         egui::vec2(
                             contents.available_width(),
@@ -187,13 +166,12 @@ impl Dialog {
                             (apply, cancel)
                         },
                     )
-                    .inner;
-                (apply, cancel, check)
+                    .inner
             });
         if !ui.is_enabled() {
             return Action::KeepOpen;
         }
-        let (apply, cancel, check) = modal.inner;
+        let (apply, cancel) = modal.inner;
         if apply {
             match self.submitted_settings() {
                 Ok(draft) => return Action::Apply(draft),
@@ -205,8 +183,6 @@ impl Dialog {
         }
         if cancel || modal.should_close() {
             Action::Cancel
-        } else if check {
-            Action::CheckTor
         } else {
             Action::KeepOpen
         }
@@ -236,13 +212,11 @@ impl Dialog {
                 "Die Netzwerkroute kann nach Abschluss des laufenden Auftrags geändert werden.",
             );
         }
-        if let Some(description) = match self.mode {
-            Mode::Direct => Some("Anbieter im LAN oder Internet direkt abrufen."),
-            Mode::Tor => None,
-            Mode::Offline => Some("Die Beispieladresse mit lokalen Daten untersuchen."),
-        } {
-            ui.weak(description);
-        }
+        ui.weak(match self.mode {
+            Mode::Direct => "Anbieter im LAN oder Internet direkt abrufen.",
+            Mode::Tor => "Externe Anbieter über Tor abrufen.",
+            Mode::Offline => "Die Beispieladresse mit lokalen Daten untersuchen.",
+        });
 
         if self.mode != Mode::Offline {
             ui.add_space(3.0);
@@ -269,14 +243,6 @@ impl Dialog {
                 .response
                 .labelled_by(label.id);
         });
-    }
-
-    fn matches_applied_network(&self, applied: &AppSettings) -> bool {
-        self.submitted_settings().is_ok_and(|mut draft| {
-            draft.normalize_provider(applied).is_ok()
-                && draft.route == applied.route
-                && draft.provider == applied.provider
-        })
     }
 
     fn online_provider(&mut self, ui: &mut egui::Ui) {

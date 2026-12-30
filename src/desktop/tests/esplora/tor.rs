@@ -74,11 +74,6 @@ fn tor_route_switch_waits_for_completion_and_invalidates_the_old_run_even_after_
                     app.get_by_label(settings_ui::TITLE).click();
                     app.run();
                     assert!(app.get_by_label(TOR_MODE).accesskit_node().is_disabled());
-                    assert!(
-                        app.get_by_label(settings_ui::CHECK_TOR)
-                            .accesskit_node()
-                            .is_disabled()
-                    );
                     app.key_press(egui::Key::Escape);
                     app.run();
 
@@ -268,7 +263,7 @@ fn tor_settings_show_readme_pointer_and_validate_locally() {
 }
 
 #[test]
-fn tor_check_button_requires_applied_settings_and_shows_connection_failure() {
+fn tor_settings_describe_the_mode_and_status_bar_check_reports_connection_failure() {
     let unused = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = unused.local_addr().unwrap();
     drop(unused);
@@ -284,13 +279,12 @@ fn tor_check_button_requires_applied_settings_and_shows_connection_failure() {
         assert!(led.top() >= size.y - 20.0 && led.bottom() <= size.y);
     }
     open_network(&mut app);
+    app.get_by_role_and_label(Role::Label, "Anbieter im LAN oder Internet direkt abrufen.");
     app.get_by_label(TOR_MODE).click();
     app.run();
-    assert!(
-        app.get_by_label(settings_ui::CHECK_TOR)
-            .accesskit_node()
-            .is_disabled()
-    );
+    app.get_by_role_and_label(Role::Label, "Externe Anbieter über Tor abrufen.");
+    assert!(app.query_by_label("Tor-Verbindung prüfen").is_none());
+    assert!(app.query_by_label("Jetzt prüfen").is_none());
     app.key_press(egui::Key::Escape);
     app.run();
     set_tor_route(&mut app, endpoint.ip(), endpoint.port());
@@ -326,19 +320,11 @@ fn tor_check_button_requires_applied_settings_and_shows_connection_failure() {
     app.run();
 
     open_network(&mut app);
-    assert!(
-        !app.get_by_label(settings_ui::CHECK_TOR)
-            .accesskit_node()
-            .is_disabled()
-    );
-    edit_network_field(&mut app, "SOCKS-Port", "0");
-    assert!(
-        app.get_by_label(settings_ui::CHECK_TOR)
-            .accesskit_node()
-            .is_disabled()
-    );
-    edit_network_field(&mut app, "SOCKS-Port", &endpoint.port().to_string());
-    app.get_by_label(settings_ui::CHECK_TOR).click();
+    app.get_by_role_and_label(Role::Label, "Externe Anbieter über Tor abrufen.");
+    assert!(app.query_by_label("Tor-Verbindung prüfen").is_none());
+    app.key_press(egui::Key::Escape);
+    app.run();
+    app.get_by_label("Jetzt prüfen").click();
     app.step();
     wait_for_check(&mut app);
     app.get_by_role_and_label(Role::Image, "Verbindungsaufbau über SOCKS fehlgeschlagen");
@@ -623,11 +609,6 @@ fn tor_check_and_analysis_exclude_each_other_and_the_block_survives_endpoint_cha
                     .is_disabled()
             );
             open_network(&mut app);
-            assert!(
-                app.get_by_label(settings_ui::CHECK_TOR)
-                    .accesskit_node()
-                    .is_disabled()
-            );
             app.state_mut().start_tor_check(&context);
             assert!(!app.state().tor_checks.is_running());
             app.key_press(egui::Key::Escape);

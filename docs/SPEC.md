@@ -274,7 +274,7 @@ Analyse und Tor-Prüfung schliessen sich bis zum tatsächlichen Auftragsende aus
 
 ### 14.2 Tor einrichten
 
-Bei «Über Tor» stehen die Felder «Tor SOCKS-Adresse (siehe README)» und «SOCKS-Port» unter den Angaben zum API-Anbieter. Die Feldbeschriftung verweist für die Einrichtung auf die [README](../README.md#tor-einbinden). Die App betreibt Tor nicht selbst und öffnet aus dem Dialog keine externen Links.
+Bei «Über Tor» beschreibt ein kurzer Hinweis unter der Modusauswahl den Abruf externer Anbieter über Tor. Die Felder «Tor SOCKS-Adresse (siehe README)» und «SOCKS-Port» unter den Angaben zum API-Anbieter. Die Feldbeschriftung verweist für die Einrichtung auf die [README](../README.md#tor-einbinden). Die App betreibt Tor nicht selbst und öffnet aus dem Dialog keine externen Links.
 
 Ist der SOCKS-Endpunkt nachweislich unerreichbar, nennt die Meldung Adresse und Port. Bei der [manuellen Tor-Prüfung](#144-manuelle-tor-prüfung) erscheint diese Meldung in der [Statuszeile](#143-socks-status).
 
@@ -310,7 +310,7 @@ Pro paralleler Abrufgruppe zählt das Ergebnis jeder Anfrage nach ihrer möglich
 
 ### 14.4 Manuelle Tor-Prüfung
 
-«Tor-Verbindung prüfen» steht unter «API-Abrufe» bei übernommenem Tor-Modus ohne unübernommene Netzwerkänderungen zur Verfügung. Ein Klick startet eine HTTPS-GET-Anfrage an `check.torproject.org/api/ip` über die [eingestellte Tor-Route](#141-adressen-und-routenbindung). Die Anfrage enthält keine Analysedaten. [Tor Check API](https://lists.torproject.org/mailman3/hyperkitty/list/tor-dev%40lists.torproject.org/message/X7TS4C3C4X2EGVEJJJ3XKT4JSMTLWANY/)
+Die manuelle Prüfung lässt sich nach Übernahme des Tor-Modus über die [Statuszeile](#143-socks-status) starten, sofern kein Analyseauftrag läuft oder aussteht. Ein Klick startet eine HTTPS-GET-Anfrage an `check.torproject.org/api/ip` über die [eingestellte Tor-Route](#141-adressen-und-routenbindung). Die Anfrage enthält keine Analysedaten. [Tor Check API](https://lists.torproject.org/mailman3/hyperkitty/list/tor-dev%40lists.torproject.org/message/X7TS4C3C4X2EGVEJJJ3XKT4JSMTLWANY/)
 
 | Prüfstatus | Meldung | Wirkung auf die Online-Analyse |
 | --- | --- | --- |
@@ -320,7 +320,7 @@ Pro paralleler Abrufgruppe zählt das Ergebnis jeder Anfrage nach ihrer möglich
 | `IsTor: false` | «Tor-Ausgang nicht erkannt» | Sperrt Start, erneuten Abruf und Fortsetzen über diesen SOCKS-Endpunkt |
 | Timeout, HTTP-Fehler oder ungültige Antwort | «Tor-Prüfung fehlgeschlagen» | Bestehender Sperrstatus gilt weiter |
 
-Nur ein boolesches Feld `IsTor` in einer erfolgreich gelesenen Antwort liefert einen positiven oder negativen Befund. Das Ergebnis beschreibt die einzelne Prüfanfrage. Die Prüfung ist freiwillig und ändert Modus und Anbieterwahl nicht. Sie lässt sich in den Einstellungen oder direkt über die [Statuszeile](#143-socks-status) starten, sofern kein Analyseauftrag läuft oder aussteht. Prüfergebnis und Analysesperre gelten getrennt pro [kanonischem SOCKS-Endpunkt](#141-adressen-und-routenbindung) für die Sitzung. Bei einer Sperre «Online-Analyse für diesen SOCKS-Endpunkt gesperrt» anzeigen und die Wiederholungsprüfung anbieten; Korrekturen sind über die Einstellungen erreichbar. Das gilt auch nach einem Prüffehler oder einem Wechsel zwischen Tor-Endpunkten und der Rückkehr zum selben Endpunkt. Beim Übernehmen von «Direkte Verbindung» oder Offline-Beispieldaten wird der Tor-Zustand samt Prüfergebnissen und Sperren verworfen; eine spätere Rückkehr zu Tor beginnt ungeprüft und ungesperrt. Bei direkter Verbindung und Offline-Beispieldaten verschwinden Prüfmeldung, Aktion und Sperrhinweis.
+Nur ein boolesches Feld `IsTor` in einer erfolgreich gelesenen Antwort liefert einen positiven oder negativen Befund. Das Ergebnis beschreibt die einzelne Prüfanfrage. Die Prüfung ist freiwillig und ändert Modus und Anbieterwahl nicht. Prüfergebnis und Analysesperre gelten getrennt pro [kanonischem SOCKS-Endpunkt](#141-adressen-und-routenbindung) für die Sitzung. Bei einer Sperre «Online-Analyse für diesen SOCKS-Endpunkt gesperrt» anzeigen und die Wiederholungsprüfung anbieten; Korrekturen sind über die Einstellungen erreichbar. Das gilt auch nach einem Prüffehler oder einem Wechsel zwischen Tor-Endpunkten und der Rückkehr zum selben Endpunkt. Beim Übernehmen von «Direkte Verbindung» oder Offline-Beispieldaten wird der Tor-Zustand samt Prüfergebnissen und Sperren verworfen; eine spätere Rückkehr zu Tor beginnt ungeprüft und ungesperrt. Bei direkter Verbindung und Offline-Beispieldaten verschwinden Prüfmeldung, Aktion und Sperrhinweis.
 
 ## 15. Datenschutz
 
